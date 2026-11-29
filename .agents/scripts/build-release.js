@@ -2,8 +2,8 @@
  * IVIDS Music - Native Multiplatform Release Packager
  *
  * Updates version metadata in Gradle and Desktop platform services, runs unit tests,
- * compiles Android Mobile APK, Android TV APK, and Windows Desktop EXE/app-image,
- * and constructs an orphan Git tag containing only the 3 compiled binaries.
+ * compiles the universal Android APK (Mobile + TV) and Windows Desktop EXE/app-image,
+ * and constructs an orphan Git tag containing only the 2 compiled binaries.
  *
  * Usage:
  *   node .agents/scripts/build-release.js <versionName> [versionCode] [--skip-commit]

@@ -52,7 +52,7 @@ This document defines the strict, standardized protocol for launching new releas
 - **Isolate Source Code (GitHub Assets)**: Ensure that only the two compiled universal binaries generated at the tag root are advertised as the main release assets:
   1. `IVIDSMusic.apk` (Universal Android Mobile & Android TV native Compose APK)
   2. `IVIDSMusic_PC.exe` (Windows Desktop native Compose/jpackage EXE)
-  (Note: GitHub automatically archives the orphan repository state for this tag, which due to our orphan release flow, will naturally contain ONLY these three compiled binaries and no source code).
+  (Note: GitHub automatically archives the orphan repository state for this tag, which due to our orphan release flow, will naturally contain ONLY these two compiled binaries and no source code).
 - **Automation Helper**: Prefer the scoped publish helper after the local orphan tag exists:
   ```powershell
   # Release-only request: tag + GitHub Release only
@@ -63,5 +63,5 @@ This document defines the strict, standardized protocol for launching new releas
   ```
 - **CLI Authentication Fallback**:
   - If the `gh` tool returns a `401 Unauthorized` or requests login, command the developer to run `gh auth login` and re-run the publish helper command (removing the sandboxed dummy token via `$env:GITHUB_TOKEN=$null` on Windows PowerShell).
-  - Alternatively, if CLI tools are unavailable, guide the developer to create the release manually on GitHub targeting the pushed tag `vX.Y.Z`, uploading the three binaries from the root of the workspace.
+  - Alternatively, if CLI tools are unavailable, guide the developer to create the release manually on GitHub targeting the pushed tag `vX.Y.Z`, uploading the two binaries from the root of the workspace.
 

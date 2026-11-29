@@ -22,7 +22,7 @@ Actual Kotlin Multiplatform / Compose Multiplatform project structure (`composeA
 - `ui/navigation/AppRoute.kt` - `AppRoute`, `SettingsSection`, `AppNavigator`, `NavTransitionType`
 - `ui/i18n/LocalizationManager.kt` - Instant runtime 16-language loader & `LocalStrings`
 - `ui/input/TextInputShortcutGuard.kt` - Prevents global media shortcuts while typing
-- `ui/player/PlayerViewModel.kt` & `NowPlayingSheet.kt` - Playback ViewModel & full-screen Now Playing sheet
+- `ui/player/PlayerViewModel.kt`, `SmartPrefetchCoordinator.kt` & `NowPlayingSheet.kt` - Playback ViewModel, sliding-window prefetching, and full-screen Now Playing sheet
 - `ui/shell/`:
   - `AdaptiveAppShell.kt` - Root adaptive container (`MOBILE`, `DESKTOP`, `TV`), layout metrics & player hosts
   - `MobileShellChrome.kt` - `MobileTopHeader`, `MobileBottomBar`, swipeable `MiniPlayerBar`
@@ -51,7 +51,7 @@ Actual Kotlin Multiplatform / Compose Multiplatform project structure (`composeA
 - `commonTest/.../` - `AudioQualityTest.kt`, `PlaybackQueueControllerTest.kt`, `RecommendationEngineTest.kt`
 
 ## `:core:data` (`core/data/src/`)
-- `commonMain/sqldelight/.../IvidsMusic.sq` - SQLite schema & queries
+- `commonMain/sqldelight/.../IvidsMusic.sq` & `1.sqm` - SQLite schema, migrations & queries
 - `commonMain/.../data/di/DataModule.kt` - Koin data module
 - `commonMain/.../data/local/` - `AppStorageDirectories.kt`, `DataStorePreferencesRepository.kt`, `SqlLibraryRepository.kt`, `SqlScoreRepository.kt`
 - `commonMain/.../data/remote/` - `CompositeMusicDiscoveryRepository.kt`, `DeezerApiClient.kt`, `ItunesApiClient.kt`, `dto/`
@@ -63,6 +63,6 @@ Actual Kotlin Multiplatform / Compose Multiplatform project structure (`composeA
 
 ## `:core:player` (`core/player/src/`)
 - `commonMain/.../player/` - `EngineStateMachine.kt`, `StreamSourceValidator.kt`, `di/PlayerModule.kt`
-- `androidMain/.../player/android/` - `AndroidAudioEngine.kt`, `AndroidPlaybackService.kt`, `AudioCacheProvider.kt`, `PlaybackDataSourceFactory.kt`, `PlaybackErrorMapper.kt`, `StreamHeaderRegistry.kt`
-- `jvmMain/.../player/desktop/` - `DesktopAudioEngine.kt`, `DesktopMediaBackend.kt`, `LocalHeaderProxy.kt`, `DesktopAudioPrefetcher.kt`, `DesktopAudioCacheTranscoder.kt`, `DesktopErrorMapper.kt`, `DesktopNetworkGuard.kt`, `JavaFxRuntime.kt`
+- `androidMain/.../player/android/` - `AndroidAudioEngine.kt`, `AndroidPlaybackService.kt`, `AndroidAudioPrefetcher.kt`, `AudioCacheProvider.kt`, `PlaybackDataSourceFactory.kt`, `PlaybackErrorMapper.kt`, `StreamHeaderRegistry.kt`
+- `jvmMain/.../player/desktop/` - `DesktopAudioEngine.kt`, `DesktopMediaBackend.kt`, `ProgressiveMp3StreamProxy.kt`, `LocalHeaderProxy.kt`, `DesktopAudioPrefetcher.kt`, `DesktopAudioCacheTranscoder.kt`, `DesktopErrorMapper.kt`, `DesktopNetworkGuard.kt`, `JavaFxRuntime.kt`
 - `jvmTest/.../` - `EngineStateMachineTest.kt`, `StreamSourceValidatorTest.kt`, `DesktopAudioCacheTranscoderTest.kt`, `DesktopAudioEngineTest.kt`, `LocalHeaderProxyTest.kt`, `PlayerModuleJvmTest.kt`
