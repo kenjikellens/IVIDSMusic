@@ -92,7 +92,7 @@ function extractAssets(tagName) {
             cwd: ROOT_DIR,
             encoding: 'buffer',
             stdio: ['ignore', 'pipe', 'pipe'],
-            maxBuffer: 100 * 1024 * 1024,
+            maxBuffer: 512 * 1024 * 1024,
         });
         fs.writeFileSync(path.join(tempDir, assetName), assetBuffer);
     }
