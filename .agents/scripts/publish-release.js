@@ -62,42 +62,26 @@ function ensureTag(tagName) {
     }
 }
 
-function ensureOrphanAssetsOnly(tagName) {
+function ensureOrphanTag(tagName) {
     const files = capture('git', ['ls-tree', '--name-only', tagName])
         .split(/\r?\n/)
-        .filter(Boolean)
-        .sort();
-    const expected = [...ASSET_NAMES].sort();
-
-    if (JSON.stringify(files) !== JSON.stringify(expected)) {
-        console.error(`[Error] Tag '${tagName}' does not contain exactly the expected release assets.`);
-        console.error(`Expected: ${expected.join(', ')}`);
-        console.error(`Actual: ${files.join(', ') || '(empty)'}`);
+        .filter(Boolean);
+    if (files.includes('composeApp') || files.includes('core')) {
+        console.error(`[Error] Tag '${tagName}' appears to contain source code instead of an isolated release manifest.`);
         process.exit(1);
     }
 }
 
-/**
- * Extracts the compiled release distribution binaries from the git tag refs into a temporary directory.
- * Returns the absolute path of the generated temporary directory.
- * 
- * @param {string} tagName - The git tag to extract assets from.
- * @returns {string} The path of the temp folder.
- */
-function extractAssets(tagName) {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), `ividsmusic-${tagName}-`));
-
+function ensureRootAssetsExist() {
     for (const assetName of ASSET_NAMES) {
-        const assetBuffer = execFileSync('git', ['show', `${tagName}:${assetName}`], {
-            cwd: ROOT_DIR,
-            encoding: 'buffer',
-            stdio: ['ignore', 'pipe', 'pipe'],
-            maxBuffer: 512 * 1024 * 1024,
-        });
-        fs.writeFileSync(path.join(tempDir, assetName), assetBuffer);
+        const assetPath = path.join(ROOT_DIR, assetName);
+        if (!fs.existsSync(assetPath)) {
+            console.error(`[Error] Missing release asset at workspace root: ${assetPath}`);
+            console.error('Run node .agents/scripts/build-release.js <versionName> first.');
+            process.exit(1);
+        }
     }
-
-    return tempDir;
+    return ASSET_NAMES.map(assetName => path.join(ROOT_DIR, assetName));
 }
 
 function releaseNotes(versionName) {
@@ -139,11 +123,10 @@ function main() {
 
     ensureCommand('gh', ['--version']);
     ensureTag(tagName);
-    ensureOrphanAssetsOnly(tagName);
+    ensureOrphanTag(tagName);
 
     fs.writeFileSync(notesPath, releaseNotes(versionName), 'utf8');
-    const tempAssetDir = extractAssets(tagName);
-    const assetPaths = ASSET_NAMES.map(assetName => path.join(tempAssetDir, assetName));
+    const assetPaths = ensureRootAssetsExist();
 
     if (pushMain) {
         run('git', ['push', 'origin', 'main']);
@@ -163,7 +146,6 @@ function main() {
         notesPath,
     ]);
 
-    fs.rmSync(tempAssetDir, { recursive: true, force: true });
     fs.rmSync(notesPath, { force: true });
 
     console.log(`Published ${title}.`);

@@ -159,13 +159,17 @@ function main() {
         copyDirSync(pcDistAppDir, path.join(ROOT_DIR, 'dist/IVIDSMusic_PC'));
     }
 
-    // 4. Create isolated orphan commit & annotated tag containing ONLY the 2 universal binaries (no workspace reset)
-    const blobApk = capture('git', ['hash-object', '-w', rootApk]);
-    const blobPc = capture('git', ['hash-object', '-w', rootPc]);
-    const treeInput = [
-        `100644 blob ${blobApk}\tIVIDSMusic.apk`,
-        `100644 blob ${blobPc}\tIVIDSMusic_PC.exe`,
-    ].join('\n') + '\n';
+    // 4. Create isolated orphan commit & annotated tag (keeps source code out of tag and avoids GitHub's 100 MB Git blob limit)
+    const releaseManifest = [
+        `IVIDS Music v${targetVersionName}`,
+        '',
+        'Compiled release binaries are attached as GitHub Release assets:',
+        '- IVIDSMusic.apk (Universal Android Mobile & Android TV)',
+        '- IVIDSMusic_PC.exe (Windows Desktop Installer)',
+        '',
+    ].join('\n');
+    const blobManifest = capture('git', ['hash-object', '-w', '--stdin'], releaseManifest);
+    const treeInput = `100644 blob ${blobManifest}\tRELEASE.md\n`;
     const treeHash = capture('git', ['mktree'], treeInput);
     const commitHash = capture('git', ['commit-tree', treeHash, '-m', `Release v${targetVersionName}`]);
     const tagName = `v${targetVersionName}`;
