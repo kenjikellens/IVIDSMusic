@@ -207,3 +207,25 @@ INSERT OR REPLACE INTO discovery_scores(
 
 clearAllScores:
 DELETE FROM discovery_scores;
+
+CREATE TABLE IF NOT EXISTS video_id_cache (
+    track_id TEXT NOT NULL PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);
+
+selectVideoIdByTrackId:
+SELECT video_id FROM video_id_cache WHERE track_id = ?;
+
+upsertVideoId:
+INSERT OR REPLACE INTO video_id_cache(track_id, video_id, updated_at_ms)
+VALUES (?, ?, ?);
+
+pruneOldVideoIds:
+DELETE FROM video_id_cache
+WHERE track_id NOT IN (
+    SELECT track_id
+    FROM video_id_cache
+    ORDER BY updated_at_ms DESC
+    LIMIT 2000
+);

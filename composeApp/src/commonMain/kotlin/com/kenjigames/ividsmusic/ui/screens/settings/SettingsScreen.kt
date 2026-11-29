@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RestartAlt
@@ -50,6 +51,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -98,6 +101,28 @@ fun SettingsScreen(
 
     LaunchedEffect(Unit) {
         viewModel.refreshAudioCacheSize()
+    }
+
+    if (state.showClearCacheConfirm) {
+        ConfirmationDialog(
+            title = strings["clear_cache"],
+            message = strings["clear_cache_desc"],
+            confirmLabel = strings["confirm"],
+            isDestructive = true,
+            onConfirm = viewModel::clearAudioCache,
+            onDismiss = { viewModel.setClearCacheConfirmOpen(false) }
+        )
+    }
+
+    if (state.showClearHistoryConfirm) {
+        ConfirmationDialog(
+            title = strings["clear_history"],
+            message = strings["clear_history_desc"],
+            confirmLabel = strings["confirm"],
+            isDestructive = true,
+            onConfirm = viewModel::confirmClearHistory,
+            onDismiss = { viewModel.setClearHistoryConfirmOpen(false) }
+        )
     }
 
     if (state.showResetScoresConfirm) {
@@ -184,7 +209,7 @@ fun SettingsScreen(
                 HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
             }
             item(key = "sec_audio") {
-                SettingsSectionHeader(title = strings["default_quality"], horizontalPadding = rowHPad)
+                SettingsSectionHeader(title = strings["home_quality"], horizontalPadding = rowHPad)
             }
             item(key = "row_quality") {
                 SettingsListRow(
@@ -286,8 +311,18 @@ fun SettingsScreen(
                     icon = Icons.Rounded.DeleteSweep,
                     title = strings["clear_cache"],
                     subtitle = strings.format("cache_size_label", "size" to formatByteSize(state.audioCacheBytes)),
+                    isDestructive = true,
                     horizontalPadding = rowHPad,
-                    onClick = viewModel::clearAudioCache
+                    onClick = { viewModel.setClearCacheConfirmOpen(true) }
+                )
+            }
+            item(key = "row_clear_history") {
+                SettingsListRow(
+                    icon = Icons.Rounded.History,
+                    title = strings["clear_history"],
+                    isDestructive = true,
+                    horizontalPadding = rowHPad,
+                    onClick = { viewModel.setClearHistoryConfirmOpen(true) }
                 )
             }
             item(key = "row_clear_scores") {
@@ -456,7 +491,7 @@ private fun SettingsSectionHeader(
 
 /**
  * Renders a single borderless, flat full-width settings list row directly on [ObsidianStage] with
- * leading icon, title, optional current-value subtitle, hover/touch feedback, and trailing widget.
+ * leading icon, title, optional current-value subtitle, edge-to-edge touch ripple on mobile, and trailing widget.
  */
 @Composable
 private fun SettingsListRow(
@@ -470,22 +505,24 @@ private fun SettingsListRow(
     extraContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val contentTint = if (isDestructive) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk
     val iconTint = if (isDestructive) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted
 
     val hoverStyle = if (isDestructive) IvidsHoverStyle.DESTRUCTIVE else IvidsHoverStyle.NEUTRAL
-    val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
+    val rowShape: Shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(10.dp)
+    val delayedClick = rememberDelayedOnClick(delayMs = if (isCompactMobile) 70L else 130L, onClick = onClick)
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 58.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rowShape)
             .ividsHoverZoom(
                 hovered = isHovered,
-                shape = RoundedCornerShape(10.dp),
+                shape = rowShape,
                 style = hoverStyle
             )
             .pointerHoverIcon(PointerIcon.Hand)
@@ -542,7 +579,7 @@ private fun SettingsListRow(
 
 /**
  * Renders a full-width, borderless option row inside [SettingsDetailScreen] with crisp white
- * check indicator and zero rounded card wrappers.
+ * check indicator and zero rounded card wrappers on mobile.
  */
 @Composable
 private fun SettingsRadioRow(
@@ -551,8 +588,10 @@ private fun SettingsRadioRow(
     horizontalPadding: Dp,
     onClick: () -> Unit
 ) {
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    val rowShape: Shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(10.dp)
     val bg by animateColorAsState(
         targetValue = if (selected) IvidsColorTokens.GlassSurface else Color.Transparent,
         animationSpec = tween(120, easing = FastOutSlowInEasing),
@@ -563,9 +602,9 @@ private fun SettingsRadioRow(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(rowShape)
             .background(bg)
-            .ividsHoverZoom(hovered = isHovered, shape = RoundedCornerShape(10.dp))
+            .ividsHoverZoom(hovered = isHovered, shape = rowShape)
             .pointerHoverIcon(PointerIcon.Hand)
             .hoverable(interactionSource)
             .tvFocusable(shape = RoundedCornerShape(8.dp))

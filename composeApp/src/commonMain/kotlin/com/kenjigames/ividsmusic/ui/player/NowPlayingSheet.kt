@@ -79,6 +79,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -101,6 +102,8 @@ import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.PlaylistPickerDialog
 import com.kenjigames.ividsmusic.ui.components.formatDurationMillis
+import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
+import com.kenjigames.ividsmusic.ui.components.rememberArtworkHoverColor
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.shell.HorizontalSwipeAction
 import com.kenjigames.ividsmusic.ui.shell.resolveHorizontalSwipeAction
@@ -524,16 +527,29 @@ private fun NowPlayingQueueRow(
     onRemove: () -> Unit
 ) {
     val strings = LocalStrings.current
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val rowShape = if (isCompactMobile) RectangleShape else RoundedCornerShape(12.dp)
+    val queueHoverColor = rememberArtworkHoverColor(
+        artworkUrl = item.coverUrl,
+        fallbackColor = if (isActive) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay,
+        alpha = if (isActive) 0.28f else 0.22f
+    )
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .hoverable(interactionSource)
             .tvFocusable(shape = RoundedCornerShape(12.dp))
             .clickable(onClick = onJump),
-        shape = RoundedCornerShape(12.dp),
+        shape = rowShape,
         color = if (isActive) Color(0x1CFFFFFF) else Color(0x0AFFFFFF)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .ividsHoverZoom(hovered = isHovered, shape = rowShape, hoverColor = queueHoverColor)
+                .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {

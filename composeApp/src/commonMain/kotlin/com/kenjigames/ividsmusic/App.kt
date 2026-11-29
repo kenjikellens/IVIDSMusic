@@ -382,12 +382,9 @@ fun IvidsApp(
                                 viewModel = remember { koin.get<ProfileViewModel>() },
                                 playerViewModel = playerViewModel,
                                 onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
-                                onOpenSettings = { navigator.navigateTo(AppRoute.Settings) },
-                                onOpenDownloader = { navigator.navigateTo(AppRoute.Downloader) },
-                                onOpenGenreSearch = { genre ->
-                                    searchViewModel.submitQuery(genre)
-                                    navigator.navigateTo(AppRoute.Search(genre))
-                                }
+                                onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
+                                onOpenAlbum = { id, _ -> navigator.navigateTo(AppRoute.AlbumDetail(id)) },
+                                onPickAvatarImage = { onPicked -> platformBridge.pickImageFile(onPicked) }
                             )
 
                             is AppRoute.Recommended -> RecommendedScreen(

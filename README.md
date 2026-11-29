@@ -31,11 +31,10 @@ Ad-free, privacy-first music streaming and offline download application built wi
 ```powershell
 .\gradlew.bat :composeApp:desktopTest
 .\gradlew.bat :composeApp:createDistributable
-.\gradlew.bat :composeApp:assembleMobileDebug
-.\gradlew.bat :composeApp:assembleTvDebug
+.\gradlew.bat :composeApp:assembleDebug
 ```
 
-For full release packaging (`IVIDSMusic_Mobile.apk`, `IVIDSMusic_TV.apk`, `IVIDSMusic_PC.exe`, and `dist\IVIDSMusic_PC`), run `build.bat`.
+For full release packaging (`IVIDSMusic.apk`, `IVIDSMusic_PC.exe`, and `dist\IVIDSMusic_PC`), run `build.bat`.
 
 ## Documentation Index
 

@@ -254,5 +254,10 @@
   "year": "वर्ष",
   "year_filter": "रिलीज़ वर्ष",
   "you": "आप",
-  "your_playlists": "आपकी प्लेलिस्ट"
+  "your_playlists": "आपकी प्लेलिस्ट",
+  "profile_change_photo": "फ़ोटो बदलें",
+  "profile_remove_photo": "हटाएं",
+  "clear_history": "सुनने का इतिहास साफ़ करें",
+  "clear_history_desc": "क्या हाल ही में चलाए गए सभी ट्रैक आपके सुनने के इतिहास से हटाएं?",
+  "history_cleared": "सुनने का इतिहास साफ़ किया गया।"
 }

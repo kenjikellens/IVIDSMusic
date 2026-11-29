@@ -5,36 +5,23 @@ echo ============================================================
 echo   IVIDS Music - Native Multiplatform Build Script
 echo ============================================================
 
-echo [1/5] Updating versionCode in composeApp\build.gradle.kts...
+echo [1/4] Updating versionCode in composeApp\build.gradle.kts...
 powershell -NoProfile -Command "$p='composeApp\build.gradle.kts'; if (Test-Path $p) { $c = Get-Content $p -Raw; $c = [regex]::Replace($c, 'versionCode\s*=\s*(\d+)', { param($m) 'versionCode = ' + ([int]$m.Groups[1].Value + 1) }); Set-Content $p $c -NoNewline -Encoding UTF8; Write-Host 'OK versionCode updated.' }"
 
 echo.
-echo [2/5] Compiling Mobile Release APK...
-call gradlew.bat :composeApp:assembleMobileRelease
+echo [2/4] Compiling Universal Android Release APK (Mobile + TV)...
+call gradlew.bat :composeApp:assembleRelease
 if %ERRORLEVEL% NEQ 0 (
-    echo [ERROR] Mobile APK compilation failed!
+    echo [ERROR] Universal Android APK compilation failed!
     exit /b %ERRORLEVEL%
 )
-if exist "composeApp\build\outputs\apk\mobile\release\composeApp-mobile-release.apk" (
-    copy /Y "composeApp\build\outputs\apk\mobile\release\composeApp-mobile-release.apk" "IVIDSMusic_Mobile.apk" >nul
-    copy /Y "composeApp\build\outputs\apk\mobile\release\composeApp-mobile-release.apk" "IVIDSMusic.apk" >nul
-    echo OK Mobile APK compiled and copied to root directory!
+if exist "composeApp\build\outputs\apk\release\composeApp-release.apk" (
+    copy /Y "composeApp\build\outputs\apk\release\composeApp-release.apk" "IVIDSMusic.apk" >nul
+    echo OK Universal APK compiled and copied to IVIDSMusic.apk!
 )
 
 echo.
-echo [3/5] Compiling TV Release APK...
-call gradlew.bat :composeApp:assembleTvRelease
-if %ERRORLEVEL% NEQ 0 (
-    echo [ERROR] TV APK compilation failed!
-    exit /b %ERRORLEVEL%
-)
-if exist "composeApp\build\outputs\apk\tv\release\composeApp-tv-release.apk" (
-    copy /Y "composeApp\build\outputs\apk\tv\release\composeApp-tv-release.apk" "IVIDSMusic_TV.apk" >nul
-    echo OK TV APK compiled and copied to root directory!
-)
-
-echo.
-echo [4/5] Building Windows Desktop App Image & Installer (.exe)...
+echo [3/4] Building Windows Desktop App Image and Installer (.exe)...
 call gradlew.bat :composeApp:createDistributable
 if %ERRORLEVEL% NEQ 0 (
     echo [ERROR] Windows Desktop distributable build failed!
@@ -60,7 +47,7 @@ if %ERRORLEVEL% EQU 0 (
 )
 
 echo.
-echo [5/5] Cleaning temporary staging directories...
+echo [4/4] Cleaning temporary staging directories...
 if exist "..\ividsmusic_release_temp" (
     rmdir /s /q "..\ividsmusic_release_temp"
     echo OK Deleted temporary release directory
@@ -69,7 +56,7 @@ if exist "..\ividsmusic_release_temp" (
 echo.
 echo ============================================================
 echo   SUCCESS: All native binaries built!
-echo   - Mobile APK : IVIDSMusic_Mobile.apk / IVIDSMusic.apk
-echo   - TV APK     : IVIDSMusic_TV.apk
-echo   - Desktop PC : dist\IVIDSMusic_PC\IVIDS Music.exe / IVIDSMusic_PC.exe
+echo   - Android APK (Universal): IVIDSMusic.apk
+echo   - Desktop PC Installer   : IVIDSMusic_PC.exe
+echo   - Desktop PC Portable    : dist\IVIDSMusic_PC\IVIDS Music.exe
 echo ============================================================

@@ -78,6 +78,7 @@ import com.kenjigames.ividsmusic.ui.components.IvidsScrubber
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.formatDurationMillis
 import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
+import com.kenjigames.ividsmusic.ui.components.rememberArtworkHoverColor
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
@@ -547,6 +548,11 @@ private fun QueueTrackCard(
         animationSpec = tween(160, easing = FastOutSlowInEasing),
         label = "QueueCardBg"
     )
+    val queueHoverColor = rememberArtworkHoverColor(
+        artworkUrl = item.coverUrl,
+        fallbackColor = if (isActive) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay,
+        alpha = if (isActive) 0.28f else 0.22f
+    )
 
     Surface(
         modifier = Modifier
@@ -561,7 +567,7 @@ private fun QueueTrackCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .ividsHoverZoom(hovered = isHovered, shape = RoundedCornerShape(10.dp))
+                .ividsHoverZoom(hovered = isHovered, shape = RoundedCornerShape(10.dp), hoverColor = queueHoverColor)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)

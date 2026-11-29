@@ -89,8 +89,8 @@ android {
         applicationId = "com.kenjigames.ividsmusic"
         minSdk = 24
         targetSdk = 36
-        versionCode = 32
-        versionName = "0.2.5"
+        versionCode = 33
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -106,18 +106,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-        }
-    }
-
-    flavorDimensions += "device"
-    productFlavors {
-        create("mobile") {
-            dimension = "device"
-            buildConfigField("boolean", "IS_TV", "false")
-        }
-        create("tv") {
-            dimension = "device"
-            buildConfigField("boolean", "IS_TV", "true")
         }
     }
 
@@ -179,8 +167,8 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.AppImage)
             packageName = "IVIDS Music"
-            packageVersion = "0.2.5"
-            description = "IVIDS Music â€” High-Fidelity Native Music Player & Downloader"
+            packageVersion = "0.3.0"
+            description = "IVIDS Music — High-Fidelity Native Music Player & Downloader"
             vendor = "KenjiGames"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
 

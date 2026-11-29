@@ -70,6 +70,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -326,8 +327,7 @@ fun <T> IvidsSegmentedBar(
                 .background(baseBg)
                 .ividsHoverZoom(
                     hovered = !isSelected && isHovered,
-                    shape = RoundedCornerShape(8.dp),
-                    hoverColor = Color(0x28FFFFFF)
+                    shape = RoundedCornerShape(8.dp)
                 )
                 .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.95f)
                 .pointerHoverIcon(PointerIcon.Hand)
@@ -581,11 +581,13 @@ fun IvidsSelectableDialogItem(
     commitDelayMs: Long = 90L,
     content: @Composable RowScope.() -> Unit
 ) {
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val scope = rememberCoroutineScope()
     var pendingSelection by remember { mutableStateOf(false) }
     val visualSelected = selected || pendingSelection
+    val itemShape = if (isCompactMobile) RectangleShape else RoundedCornerShape(12.dp)
 
     val bg by animateColorAsState(
         targetValue = if (visualSelected) Color(0xFF262626) else Color.Transparent,
@@ -608,18 +610,22 @@ fun IvidsSelectableDialogItem(
             }
         },
         interactionSource = interactionSource,
-        shape = RoundedCornerShape(12.dp),
+        shape = itemShape,
         color = bg,
         modifier = modifier
             .fillMaxWidth()
-            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.975f)
+            .ividsTouchFeedback(
+                interactionSource = interactionSource,
+                enabled = !isCompactMobile,
+                pressedScale = 0.975f
+            )
             .pointerHoverIcon(PointerIcon.Hand)
             .tvFocusable(shape = RoundedCornerShape(12.dp))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .ividsHoverZoom(hovered = isHovered, shape = RoundedCornerShape(12.dp))
+                .ividsHoverZoom(hovered = isHovered, shape = itemShape)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,

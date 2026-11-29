@@ -198,6 +198,13 @@ class NewPipeStreamResolver(
         }
     }
 
+    /**
+     * Pre-initializes NewPipeExtractor on [ioDispatcher] at app startup so the first Play click has zero cold-init overhead.
+     */
+    suspend fun warmUp() = withContext(ioDispatcher) {
+        runCatching { ensureInitialized() }
+    }
+
     private fun ensureInitialized() {
         if (initialized.get()) return
         synchronized(this) {

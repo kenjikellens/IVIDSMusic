@@ -254,5 +254,10 @@
   "year": "Ano",
   "year_filter": "Ano de lançamento",
   "you": "Você",
-  "your_playlists": "Suas playlists"
+  "your_playlists": "Suas playlists",
+  "profile_change_photo": "Alterar foto",
+  "profile_remove_photo": "Remover",
+  "clear_history": "Limpar histórico de reprodução",
+  "clear_history_desc": "Remover todas as faixas reproduzidas recentemente do histórico?",
+  "history_cleared": "Histórico de reprodução limpo."
 }

@@ -228,6 +228,7 @@ class DesktopNativeToolsManager(
                 if (resp.code in REDIRECT_CODES && hop < MAX_REDIRECTS) {
                     val loc = resp.header("Location") ?: return null
                     val next = NetworkSecurityGuard.validateRedirectTarget(currentUrl, loc) ?: return null
+                    if (!next.scheme.equals("https", ignoreCase = true)) return null
                     currentUrl = next.toString()
                     return@repeat
                 }

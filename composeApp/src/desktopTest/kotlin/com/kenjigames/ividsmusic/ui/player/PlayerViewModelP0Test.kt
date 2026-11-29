@@ -177,6 +177,88 @@ class PlayerViewModelP0Test {
         vm.dispose()
     }
 
+    /** Confirms enqueueNext immediately reschedules prefetching for the newly inserted next track. */
+    @Test
+    fun enqueueNextReschedulesPrefetchWindowImmediately() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = FakeAudioEngine()
+        val prefetchedIds = mutableListOf<String>()
+        val prewarmedIds = mutableListOf<String>()
+        val prefetcher = object : StreamPrefetcher {
+            override suspend fun prefetch(track: Track, preferredQuality: AudioQuality) {
+                prefetchedIds += track.id
+            }
+
+            override suspend fun prewarmUrl(track: Track, preferredQuality: AudioQuality) {
+                prewarmedIds += track.id
+            }
+        }
+        val t3 = Track("t3", "Inserted Next", "Artist C", durationSeconds = 180)
+        val vm = PlayerViewModel(
+            audioEngine = engine,
+            queueController = PlaybackQueueController(),
+            resolveStream = ResolveTrackStreamUseCase(FakeLibraryRepository(), FakeStreamResolver()),
+            libraryRepository = FakeLibraryRepository(),
+            recommendationEngine = RecommendationEngine(
+                FakeScoreRepository(),
+                FakeDiscoveryRepository(),
+                clockMs = { 1_000L }
+            ),
+            preferencesRepository = FakePreferencesRepository(UserPreferences(autoplayEnabled = false)),
+            offlineDownloadManager = FakeDownloadManager(),
+            toastController = ToastController(),
+            sessionRepository = FakeSessionRepository(null),
+            streamPrefetcher = prefetcher
+        )
+
+        vm.playTrack(trackOne, listOf(trackOne, trackTwo))
+        runCurrent()
+        vm.enqueueNext(t3)
+        advanceTimeBy(400L)
+        runCurrent()
+        assertEquals(listOf("t3"), prefetchedIds)
+        assertEquals(listOf("t2"), prewarmedIds)
+        vm.dispose()
+    }
+
+    /** Verifies proactive autoplay seeds radio tracks and prefetches the next track before playback ends. */
+    @Test
+    fun proactiveAutoplaySeedsAndPrefetchesBeforeTrackEnds() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val radioTrack = Track("r1", "Radio Pick", "Artist B", durationSeconds = 190)
+        val discovery = object : MusicDiscoveryRepository by FakeDiscoveryRepository() {
+            override suspend fun getRelatedTracks(trackId: String, limit: Int) = AppResult.Success(listOf(radioTrack))
+        }
+        val prefetchedIds = mutableListOf<String>()
+        val prefetcher = object : StreamPrefetcher {
+            override suspend fun prefetch(track: Track, preferredQuality: AudioQuality) {
+                prefetchedIds += track.id
+            }
+        }
+        val vm = PlayerViewModel(
+            audioEngine = FakeAudioEngine(),
+            queueController = PlaybackQueueController(),
+            resolveStream = ResolveTrackStreamUseCase(FakeLibraryRepository(), FakeStreamResolver()),
+            libraryRepository = FakeLibraryRepository(),
+            recommendationEngine = RecommendationEngine(FakeScoreRepository(), discovery) { 1_000L },
+            preferencesRepository = FakePreferencesRepository(UserPreferences(autoplayEnabled = true)),
+            offlineDownloadManager = FakeDownloadManager(),
+            toastController = ToastController(),
+            sessionRepository = FakeSessionRepository(null),
+            streamPrefetcher = prefetcher,
+            discoveryRepository = discovery
+        )
+
+        vm.playTrack(trackOne, listOf(trackOne))
+        runCurrent()
+        advanceTimeBy(3_000L)
+        runCurrent()
+
+        assertEquals(listOf("t1", "r1"), vm.uiState.value.queue.map { it.id })
+        assertEquals(listOf("r1"), prefetchedIds)
+        vm.dispose()
+    }
+
     /** Verifies [PlayerViewModel.moveQueueTrack] reorders queued tracks and saves the session. */
     @Test
     fun moveQueueTrackReordersAndPersistsSession() = runTest {
@@ -322,7 +404,7 @@ class PlayerViewModelP0Test {
             state.value = state.value.copy(volume = volume, isMuted = isMuted)
             return AppResult.Success(Unit)
         }
-        override suspend fun updateProfile(displayName: String, bio: String) = AppResult.Success(Unit)
+        override suspend fun updateProfile(displayName: String, bio: String, avatarUri: String?) = AppResult.Success(Unit)
         override suspend fun addListeningSeconds(seconds: Long) = AppResult.Success(Unit)
         override suspend fun addRecentSearch(query: String) = AppResult.Success(Unit)
         override suspend fun removeRecentSearch(query: String) = AppResult.Success(Unit)

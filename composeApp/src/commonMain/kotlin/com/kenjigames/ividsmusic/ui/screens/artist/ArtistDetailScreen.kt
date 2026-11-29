@@ -49,7 +49,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -74,6 +75,7 @@ fun ArtistDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
 
     FramedScreenContainer(
@@ -82,16 +84,17 @@ fun ArtistDetailScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 22.dp),
+            contentPadding = ividsListScreenPadding(top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
             if (state.isLoading) {
-                item(key = "artist_loading") { IvidsVinylLoadingBox(label = strings["loading"]) }
+                item(key = "artist_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
             } else if (state.errorMessage != null && state.artist == null) {
                 item(key = "artist_error") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = IvidsColorTokens.DangerCoral.copy(alpha = 0.12f)
+                        color = IvidsColorTokens.DangerCoral.copy(alpha = 0.12f),
+                        modifier = Modifier.padding(horizontal = gutter)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -106,7 +109,10 @@ fun ArtistDetailScreen(
             } else {
                 state.artist?.let { artist ->
                     item(key = "artist_hero") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = gutter),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             LivingAlbumHero(
                                 eyebrow = strings["view_artist"],
                                 title = artist.name,
@@ -199,9 +205,13 @@ fun ArtistDetailScreen(
                                 Text(
                                     text = strings.format("albums_from_artist", "artist" to artist.name),
                                     style = MaterialTheme.typography.headlineSmall,
-                                    color = IvidsColorTokens.ChalkInk
+                                    color = IvidsColorTokens.ChalkInk,
+                                    modifier = Modifier.padding(horizontal = gutter)
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = gutter),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
                                     items(state.albums, key = { "aa_${it.id}" }) { album ->
                                         MusicCard(
                                             title = album.title,
@@ -220,7 +230,8 @@ fun ArtistDetailScreen(
                             Text(
                                 text = strings.format("popular_songs_from_artist", "artist" to artist.name),
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = IvidsColorTokens.ChalkInk
+                                color = IvidsColorTokens.ChalkInk,
+                                modifier = Modifier.padding(horizontal = gutter)
                             )
                         }
                         itemsIndexed(state.topTracks, key = { idx, t -> "at_${idx}_${t.id}" }) { idx, track ->
@@ -248,9 +259,13 @@ fun ArtistDetailScreen(
                                 Text(
                                     text = strings["top_artists"],
                                     style = MaterialTheme.typography.headlineSmall,
-                                    color = IvidsColorTokens.ChalkInk
+                                    color = IvidsColorTokens.ChalkInk,
+                                    modifier = Modifier.padding(horizontal = gutter)
                                 )
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = gutter),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
                                     items(state.relatedArtists, key = { "ra_${it.id}" }) { peer ->
                                         MusicCard(
                                             title = peer.name,

@@ -1,9 +1,13 @@
 package com.kenjigames.ividsmusic.platform
 
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kenjigames.ividsmusic.BuildConfig
 import kotlinx.coroutines.CancellationException
@@ -29,8 +33,11 @@ actual class PlatformBridge(private val context: Context) {
     actual val isDesktop: Boolean = false
 
     actual val isTvDevice: Boolean
-        get() = BuildConfig.IS_TV ||
-            context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        get() {
+            val uiModeManager = context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+            val isTvUiMode = uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION
+            return isTvUiMode || context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+        }
 
     actual val appVersion: String
         get() = runCatching {
@@ -43,6 +50,23 @@ actual class PlatformBridge(private val context: Context) {
      */
     actual fun pickDirectory(currentPath: String?, onPicked: (String?) -> Unit) {
         onPicked(null)
+    }
+
+    /**
+     * Launches the registered Android photo picker via [MainActivity] and invokes [onPicked] with a local URI.
+     */
+    actual fun pickImageFile(onPicked: (String?) -> Unit) {
+        val launcher = imagePickerLauncher
+        if (launcher != null) launcher(onPicked) else onPicked(null)
+    }
+
+    companion object {
+        private var imagePickerLauncher: (((String?) -> Unit) -> Unit)? = null
+
+        /** Registers or clears the active Activity image-picker callback used by [pickImageFile]. */
+        internal fun registerImagePicker(launcher: (((String?) -> Unit) -> Unit)?) {
+            imagePickerLauncher = launcher
+        }
     }
 
     /**
@@ -112,8 +136,10 @@ actual class AppUpdateChecker(
                     val url = obj["browser_download_url"]?.jsonPrimitive?.content ?: continue
                     if (!name.endsWith(".apk")) continue
                     chosenUrl = url
+                    val isUniversal = name == "ividsmusic.apk" ||
+                        (!name.contains("tv") && !name.contains("mobile"))
                     val matchesFlavor = if (preferTv) name.contains("tv") else name.contains("mobile")
-                    if (matchesFlavor) break
+                    if (isUniversal || matchesFlavor) break
                 }
 
                 _state.value = if (chosenUrl != null) {
@@ -147,6 +173,7 @@ actual class AppUpdateChecker(
                 _state.value = AppUpdateState.Downloading(0f)
                 val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
                 val apkFile = File(updateDir, "IVIDSMusic-update.apk")
+                if (apkFile.exists()) apkFile.delete()
                 connection = (URI.create(current.downloadUrl.trim()).toURL().openConnection() as HttpURLConnection).apply {
                     connectTimeout = 12_000
                     readTimeout = 20_000
@@ -170,6 +197,28 @@ actual class AppUpdateChecker(
                                 (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                             )
                         }
+                    }
+                }
+                if (!apkFile.exists() || apkFile.length() <= 0L) {
+                    _state.value = AppUpdateState.Error("Downloaded update package is empty")
+                    return@withContext
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !context.packageManager.canRequestPackageInstalls()
+                ) {
+                    val permOpened = runCatching {
+                        val settingsIntent = Intent(
+                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                            Uri.parse("package:${context.packageName}")
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(settingsIntent)
+                        true
+                    }.getOrDefault(false)
+                    if (permOpened) {
+                        _state.value = AppUpdateState.ReadyToInstall("Allow unknown app installs, then tap Update")
+                        return@withContext
                     }
                 }
                 val contentUri = FileProvider.getUriForFile(

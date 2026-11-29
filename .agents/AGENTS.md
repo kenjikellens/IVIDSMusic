@@ -4,11 +4,11 @@ Every AI agent and developer working on IVIDS Music must follow these rules stri
 
 ## 1. Platform Architecture & Build Parity
 
-Build across the shared Kotlin Multiplatform modules (`:composeApp`, `:core:domain`, `:core:data`, `:core:player`) targeting three runtimes: Windows Desktop (`IVIDSMusic_PC.exe`), Android Mobile (`IVIDSMusic_Mobile.apk`), and Android TV (`IVIDSMusic_TV.apk`).
+Build across the shared Kotlin Multiplatform modules (`:composeApp`, `:core:domain`, `:core:data`, `:core:player`) targeting Windows Desktop (`IVIDSMusic_PC.exe`) and a universal Android Mobile + TV package (`IVIDSMusic.apk`).
 
 Switch the adaptive UI cleanly via `ShellMode`: render Mobile chrome (`< 600.dp`) with top header, bottom bar, and swipeable `MiniPlayerBar`, and Desktop/TV chrome (`>= 600.dp`) with `SidebarNavigationRail` (collapsible below `880.dp`), `DesktopTopBar`, `DesktopPlayerDeck`, and `QueueSideSheet`. Keep Desktop reading width constrained inside ergonomic containers (`880.dp` to `1360.dp`).
 
-Run `:composeApp:desktopTest`, `:composeApp:createDistributable`, and `:composeApp:assembleMobileDebug` after UI or core changes so Windows Desktop and Android builds stay verified in sync.
+Run `:composeApp:desktopTest`, `:composeApp:createDistributable`, and `:composeApp:assembleDebug` after UI or core changes so Windows Desktop and Android builds stay verified in sync.
 
 ## 2. Clean Kotlin Architecture & OOP Composition
 
@@ -40,7 +40,7 @@ Never use raw Unicode emojis inside UI components or strings. Use Material Round
 
 Never run `git commit` or `git push` autonomously; leave all edits in the working tree unless explicitly instructed to commit, push, or publish a release.
 
-Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only `IVIDSMusic_Mobile.apk`, `IVIDSMusic_TV.apk`, and `IVIDSMusic_PC.exe` at root with descriptive release titles and changelogs.
+Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only `IVIDSMusic.apk` and `IVIDSMusic_PC.exe` at root with descriptive release titles and changelogs.
 
 ## 7. Implementation Plans & Documentation
 

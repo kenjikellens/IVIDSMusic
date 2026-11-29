@@ -12,6 +12,19 @@ object DesktopAudioPrefetcher {
     fun findAvailableFfmpegPath(): String? = DesktopAudioCacheTranscoder.findFfmpegExecutable()
 
     /**
+     * Returns `true` when a valid transcoded `.mp3` file already exists on disk for [mediaUri] / [cacheKeyHint].
+     */
+    fun isCachedOnDisk(mediaUri: String, cacheKeyHint: String? = null): Boolean =
+        DesktopAudioCacheTranscoder.findCachedFileUri(mediaUri, cacheKeyHint) != null
+
+    /**
+     * Pre-warms the OpenJFX toolkit on Desktop so the first Play click has zero toolkit startup delay.
+     */
+    fun warmUpRuntime() {
+        JavaFxRuntime.ensureStarted()
+    }
+
+    /**
      * Resolves and transcodes a remote stream into the local JavaFX `.mp3` cache using [cacheKeyHint].
      * Safe no-op when `ffmpeg` is absent or the target file is already cached.
      */

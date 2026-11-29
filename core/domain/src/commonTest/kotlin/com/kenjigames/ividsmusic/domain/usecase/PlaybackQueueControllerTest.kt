@@ -131,4 +131,24 @@ class PlaybackQueueControllerTest {
         assertEquals("3", controller.peekNext()?.id)
         assertEquals(1, controller.state.value.currentIndex)
     }
+
+    /** Verifies peekUpcoming returns distinct N+1 and N+2 tracks and remainingCountAfterCurrent tracks tail distance. */
+    @Test
+    fun peekUpcomingAndRemainingCountTrackSlidingWindow() {
+        val controller = PlaybackQueueController(Random(5))
+        controller.setQueue(tracks, startIndex = 0)
+
+        assertEquals(listOf("2", "3"), controller.peekUpcoming(2).map { it.id })
+        assertEquals(3, controller.remainingCountAfterCurrent())
+
+        controller.jumpTo(2)
+        assertEquals(listOf("4"), controller.peekUpcoming(2).map { it.id })
+        assertEquals(1, controller.remainingCountAfterCurrent())
+
+        controller.setRepeatMode(RepeatMode.ALL)
+        assertEquals(listOf("4", "1"), controller.peekUpcoming(2).map { it.id })
+
+        controller.setRepeatMode(RepeatMode.ONE)
+        assertEquals(listOf("3"), controller.peekUpcoming(2).map { it.id })
+    }
 }

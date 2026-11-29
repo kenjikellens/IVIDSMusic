@@ -7,11 +7,11 @@ All screens run from shared Kotlin composables in `composeApp/src/commonMain/kot
 - **Pure Neutral Palette (`IvidsColorTokens.kt`)**: Zero-tint neutral black/charcoal (`#000000` / `#090909` ObsidianStage, `#0A0A0A` AbyssRail, `#141414` GlassSurface, `#1C1C1C` ElevatedDeck, `#4DD0E1` PrimaryCyan for active controls, `#FFFFFF` ChalkInk).
 - **Strictly Borderless UI**: Cards, pills, switches, segmented chips, and dialogs avoid borders/outlines and rely on tonal surface contrast (only TV D-pad focus uses `tvFocusable` focus rings).
 - **Orthogonal Composition (`IvidsInteraction.kt`, `IvidsControls.kt`, `IvidsLoaders.kt`)**:
-  - Style roles (`IvidsHoverStyle`: `NEUTRAL`, `ON_LIGHT`, `PRIMARY_ACCENT`, `DESTRUCTIVE`) stay decoupled from `Modifier.ividsHoverZoom`, `Modifier.ividsTouchFeedback`, and press-only `ividsPressRipple`.
+  - Style roles (`IvidsHoverStyle`: `NEUTRAL`, `ON_LIGHT`, `PRIMARY_ACCENT`, `DESTRUCTIVE`) stay decoupled from `Modifier.ividsHoverZoom`, `Modifier.ividsTouchFeedback`, and press-only `ividsPressRipple`. When `Dynamic Album Tint` (`LocalDynamicTintEnabled`) is enabled, neutral hover/ripple overlays and artwork backdrops subtly incorporate `LocalDynamicAccent`; Desktop hover zoom and row shrink-on-tap are automatically disabled on compact mobile touch viewports.
   - Shared primitives (`IvidsIconButton`, `IvidsPrimaryButton`, `IvidsPlayCircleButton`, `IvidsTonalPill`, `IvidsSegmentedBar`, `IvidsSwitch`, `IvidsScrubber`, `IvidsVinylLoader`, `IvidsVinylLoadingBox`) are reused everywhere.
 - **Adaptive Shell (`ui/shell/`)**:
-  - **Mobile (`< 600dp`, `MobileShellChrome.kt`)**: Top header (`MobileTopHeader`), 5-tab bottom navigation (`MobileBottomBar`), and swipeable `MiniPlayerBar` opening `NowPlayingSheet`.
-  - **Desktop & TV (`DesktopShellChrome.kt`, `DesktopPlayerChrome.kt`)**: Collapsible `SidebarNavigationRail` (236dp expanded / 78dp compact), centered search pill `DesktopTopBar` with left-pinned back button, persistent 88dp `DesktopPlayerDeck`, and toggleable `QueueSideSheet`.
+  - **Mobile (`< 600dp`, `MobileShellChrome.kt`)**: Edge-to-edge status/cutout/navigation/IME-aware chrome with aligned `MobileTopHeader`, flat full-cell `MobileBottomBar` (no rounded pill capsules), directional swipeable `MiniPlayerBar`, and full-bleed `0.dp`-radius list rows across Settings, Queue, and Track lists while cards retain rounded corners.
+  - **Desktop & TV (`DesktopShellChrome.kt`, `DesktopPlayerChrome.kt`)**: Collapsible `SidebarNavigationRail` (236dp expanded / 78dp compact), centered search pill `DesktopTopBar` with left-pinned back button, persistent 88dp `DesktopPlayerDeck`, and toggleable `QueueSideSheet`. Universal Android APK (`IVIDSMusic.apk`) adapts dynamically via `FEATURE_LEANBACK` / `UI_MODE_TYPE_TELEVISION`.
 
 ## Navigation Routes (`AppRoute.kt`)
 

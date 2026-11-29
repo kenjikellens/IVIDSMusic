@@ -436,6 +436,55 @@ class NativeDownloadManager(
     }
 
     /**
+     * Executes [startUrl] with manual SSRF-safe redirect validation up to [MAX_REDIRECTS] hops
+     * using a non-auto-redirecting OkHttp client, updating [activeCalls] for cancellation.
+     */
+    private fun executeWithValidatedRedirects(
+        downloadId: String,
+        startUrl: String,
+        headers: Map<String, String>,
+        extraHeaders: Map<String, String> = emptyMap()
+    ): okhttp3.Response {
+        val noRedirectClient = okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        var currentUrl = NetworkSecurityGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateStreamHosts)?.toString()
+            ?: throw IllegalArgumentException("Invalid download URL scheme or host")
+        repeat(MAX_REDIRECTS + 1) { hop ->
+            val reqBuilder = Request.Builder().url(currentUrl)
+            for ((k, v) in headers) {
+                val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
+                if (cleanName.isNotEmpty()) {
+                    reqBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
+                }
+            }
+            for ((k, v) in extraHeaders) {
+                val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
+                if (cleanName.isNotEmpty()) {
+                    reqBuilder.header(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
+                }
+            }
+            val call = noRedirectClient.newCall(reqBuilder.build())
+            activeCalls[downloadId] = call
+            val response = call.execute()
+            if (response.code in REDIRECT_CODES && hop < MAX_REDIRECTS) {
+                val location = response.header("Location")
+                response.close()
+                if (location.isNullOrBlank()) {
+                    throw DownloadHttpException(response.code, "Redirect missing Location header")
+                }
+                val nextUri = NetworkSecurityGuard.validateRedirectTarget(currentUrl, location)
+                    ?: throw IllegalArgumentException("Blocked unsafe download redirect target")
+                currentUrl = nextUri.toString()
+                return@repeat
+            }
+            return response
+        }
+        throw DownloadHttpException(310, "Too many redirects downloading audio stream")
+    }
+
+    /**
      * Streams [source] into [partFile] after validating its HTTP(S) URL and sanitizing headers,
      * automatically switching to bounded 512 KB range chunks for YouTube `googlevideo.com` URLs.
      */
@@ -451,21 +500,8 @@ class NativeDownloadManager(
             streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
             return@withContext
         }
-        val reqBuilder = Request.Builder().url(safeUrl)
-        for ((k, v) in source.headers) {
-            val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
-            if (cleanName.isNotEmpty()) {
-                reqBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
-            }
-        }
-        val noRedirectClient = okHttpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-        val call = noRedirectClient.newCall(reqBuilder.build())
-        activeCalls[downloadId] = call
 
-        call.execute().use { response ->
+        executeWithValidatedRedirects(downloadId, safeUrl, source.headers).use { response ->
             if (response.code == 403) {
                 streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
                 return@withContext
@@ -546,21 +582,12 @@ class NativeDownloadManager(
                 ensureActive()
                 val chunkEnd = totalBytes?.let { minOf(it - 1L, cursor + RANGE_CHUNK_BYTES - 1L) }
                     ?: (cursor + RANGE_CHUNK_BYTES - 1L)
-                val reqBuilder = Request.Builder()
-                    .url(source.url)
-                    .header("User-Agent", DEFAULT_DOWNLOAD_USER_AGENT)
-                    .header("Range", "bytes=$cursor-$chunkEnd")
-                for ((k, v) in source.headers) {
-                    val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
-                    if (cleanName.isNotEmpty()) {
-                        reqBuilder.header(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
-                    }
-                }
-                val call = okHttpClient.newCall(reqBuilder.build())
-                activeCalls[downloadId] = call
-
+                val rangeHeaders = mapOf(
+                    "User-Agent" to DEFAULT_DOWNLOAD_USER_AGENT,
+                    "Range" to "bytes=$cursor-$chunkEnd"
+                )
                 var chunkReadBytes = 0L
-                call.execute().use { response ->
+                executeWithValidatedRedirects(downloadId, source.url, source.headers, rangeHeaders).use { response ->
                     if (!response.isSuccessful) {
                         throw DownloadHttpException(response.code, "HTTP ${response.code} downloading audio chunk")
                     }
@@ -701,6 +728,8 @@ class NativeDownloadManager(
     private class DownloadHttpException(val statusCode: Int, message: String) : Exception(message)
 
     companion object {
+        private const val MAX_REDIRECTS = 5
+        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         private const val DEFAULT_BUFFER_BYTES = 16 * 1024
         private const val RANGE_CHUNK_BYTES = 524_288L
         private const val PROGRESS_EMIT_INTERVAL_MS = 120L

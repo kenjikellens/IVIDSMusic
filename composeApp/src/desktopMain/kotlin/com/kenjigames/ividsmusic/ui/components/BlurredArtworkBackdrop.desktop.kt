@@ -38,37 +38,48 @@ internal fun fetchBoundedDesktopImageBytes(
     imageUrl: String,
     maxBytes: Int = DESKTOP_BLUR_MAX_BYTES
 ): ByteArray? {
-    if (!isValidExternalHttpUrl(imageUrl)) return null
-    var connection: HttpURLConnection? = null
-    return try {
-        connection = (URI.create(imageUrl.trim()).toURL().openConnection() as HttpURLConnection).apply {
-            connectTimeout = 4_000
-            readTimeout = 4_000
-            setRequestProperty("User-Agent", "IVIDS-Music-Desktop")
-        }
-        if (connection.responseCode !in 200..299 || connection.contentLengthLong > maxBytes) {
-            return null
-        }
-        connection.inputStream.use { input ->
-            val out = ByteArrayOutputStream()
-            val buf = ByteArray(8192)
-            var total = 0
-            while (true) {
-                val read = input.read(buf)
-                if (read <= 0) break
-                total += read
-                if (total > maxBytes) return null
-                out.write(buf, 0, read)
+    var currentUrl = imageUrl.trim()
+    repeat(4) {
+        if (!isValidExternalHttpUrl(currentUrl)) return null
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URI.create(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4_000
+                readTimeout = 4_000
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "IVIDS-Music-Desktop")
             }
-            out.toByteArray().takeIf { it.isNotEmpty() }
+            val code = connection.responseCode
+            if (code in 301..303 || code == 307 || code == 308) {
+                val location = connection.getHeaderField("Location")?.trim() ?: return null
+                currentUrl = URI.create(currentUrl).resolve(location).toString()
+                return@repeat
+            }
+            if (code !in 200..299 || connection.contentLengthLong > maxBytes) {
+                return null
+            }
+            return connection.inputStream.use { input ->
+                val out = ByteArrayOutputStream()
+                val buf = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val read = input.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) return null
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return null
+        } finally {
+            connection?.disconnect()
         }
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (_: Exception) {
-        null
-    } finally {
-        connection?.disconnect()
     }
+    return null
 }
 
 /**

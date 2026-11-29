@@ -114,6 +114,25 @@ class SqlLibraryRepository(
         queries.selectTrackById(trackId).executeAsOneOrNull()?.let(::mapTrack)
     }
 
+    /** Looks up a persisted YouTube video ID mapping for [trackId] on [ioDispatcher], or `null` if absent. */
+    override suspend fun getCachedVideoId(trackId: String): String? = withContext(ioDispatcher) {
+        if (trackId.isBlank()) return@withContext null
+        runCatching { queries.selectVideoIdByTrackId(trackId).executeAsOneOrNull() }.getOrNull()
+    }
+
+    /** Persists a verified YouTube [videoId] mapping for [trackId] and trims older mappings beyond 2,000 rows. */
+    override suspend fun cacheVideoId(trackId: String, videoId: String) {
+        if (trackId.isBlank() || videoId.isBlank()) return
+        withContext(ioDispatcher) {
+            runCatching {
+                database.transaction {
+                    queries.upsertVideoId(track_id = trackId, video_id = videoId, updated_at_ms = clockMs())
+                    queries.pruneOldVideoIds()
+                }
+            }
+        }
+    }
+
     /** Returns every row currently stored in `tracks` for local startup reconciliation. */
     suspend fun getAllPersistedTracks(): List<Track> = withContext(ioDispatcher) {
         queries.selectAllTracks().executeAsList().map(::mapTrack)

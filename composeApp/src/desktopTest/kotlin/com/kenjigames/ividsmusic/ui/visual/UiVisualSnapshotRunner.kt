@@ -360,6 +360,24 @@ class UiVisualSnapshotRunner {
                 }
             }
 
+            renderPng(outDir, "after_mobile_settings.png", 390, 844, strings) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.MOBILE,
+                    currentRoute = AppRoute.Settings,
+                    canNavigateBack = true,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    SettingsScreen(viewModel = settingsVm, onOpenSection = {})
+                }
+            }
+
             listOf(
                 "after_desktop_home.png",
                 "after_desktop_search.png",
@@ -369,7 +387,8 @@ class UiVisualSnapshotRunner {
                 "after_desktop_settings.png",
                 "after_desktop_now_playing.png",
                 "after_mobile_home.png",
-                "after_mobile_library.png"
+                "after_mobile_library.png",
+                "after_mobile_settings.png"
             ).forEach { name ->
                 val f = File(outDir, name)
                 assertTrue(f.exists() && f.length() > 1_000L, "Expected non-empty snapshot $name")
@@ -507,7 +526,7 @@ class UiVisualSnapshotRunner {
             override suspend fun setAutoUpdateEnabled(enabled: Boolean) = AppResult.Success(Unit)
             override suspend fun setUpdateMode(mode: UpdateMode) = AppResult.Success(Unit)
             override suspend fun setLayoutMode(mode: LayoutMode) = AppResult.Success(Unit)
-            override suspend fun updateProfile(displayName: String, bio: String) = AppResult.Success(Unit)
+            override suspend fun updateProfile(displayName: String, bio: String, avatarUri: String?) = AppResult.Success(Unit)
             override suspend fun setVolumeState(volume: Float, isMuted: Boolean) = AppResult.Success(Unit)
             override suspend fun addListeningSeconds(seconds: Long) = AppResult.Success(Unit)
             override suspend fun addRecentSearch(query: String) = AppResult.Success(Unit)

@@ -52,7 +52,8 @@ import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -78,6 +79,7 @@ fun SongDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
 
     FramedScreenContainer(
@@ -86,16 +88,17 @@ fun SongDetailScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 22.dp),
+            contentPadding = ividsListScreenPadding(top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             if (state.isLoading) {
-                item(key = "song_loading") { IvidsVinylLoadingBox(label = strings["loading"]) }
+                item(key = "song_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
             } else if (state.track == null) {
                 item(key = "song_empty") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = IvidsColorTokens.GlassSurface
+                        color = IvidsColorTokens.GlassSurface,
+                        modifier = Modifier.padding(horizontal = gutter)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(22.dp),
@@ -115,7 +118,10 @@ fun SongDetailScreen(
                 val isLiked = track.id in likedIds || track.isLiked
 
                 item(key = "song_hero") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = gutter),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         LivingAlbumHero(
                             eyebrow = strings["song"],
                             title = track.title,
@@ -198,9 +204,13 @@ fun SongDetailScreen(
                             Text(
                                 text = strings.format("albums_from_artist", "artist" to track.artist),
                                 style = MaterialTheme.typography.headlineSmall,
-                                color = IvidsColorTokens.ChalkInk
+                                color = IvidsColorTokens.ChalkInk,
+                                modifier = Modifier.padding(horizontal = gutter)
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = gutter),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                                 items(state.artistAlbums, key = { "sa_${it.id}" }) { album ->
                                     MusicCard(
                                         title = album.title,
@@ -219,7 +229,8 @@ fun SongDetailScreen(
                         Text(
                             text = strings["similar_tracks"],
                             style = MaterialTheme.typography.headlineSmall,
-                            color = IvidsColorTokens.ChalkInk
+                            color = IvidsColorTokens.ChalkInk,
+                            modifier = Modifier.padding(horizontal = gutter)
                         )
                     }
                     itemsIndexed(state.similarTracks, key = { idx, t -> "sim_${idx}_${t.id}" }) { idx, sim ->

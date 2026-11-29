@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -354,7 +355,10 @@ class CompositeStreamResolver(
     private val platformFallback: PlatformStreamFallback
 ) : StreamResolver {
 
-    /** Resolves a local or remote audio stream for [track] across all 4 ordered tiers. */
+    private val inFlightMutex = Mutex()
+    private val inFlightResolves = LinkedHashMap<String, CompletableDeferred<AppResult<StreamSource>>>()
+
+    /** Resolves a local or remote audio stream for [track] across all 4 ordered tiers with singleflight deduplication. */
     override suspend fun resolve(
         track: Track,
         preferredQuality: AudioQuality
@@ -376,21 +380,58 @@ class CompositeStreamResolver(
             return AppResult.Success(cached)
         }
 
-        // Tier 3: NewPipeExtractor
+        var isOwner = false
+        val deferred = inFlightMutex.withLock {
+            inFlightResolves[cacheKey] ?: CompletableDeferred<AppResult<StreamSource>>().also { created ->
+                inFlightResolves[cacheKey] = created
+                isOwner = true
+            }
+        }
+
+        if (!isOwner) {
+            return deferred.await()
+        }
+
+        try {
+            val outcome = resolveRemoteTiers(cacheKey, track, preferredQuality)
+            deferred.complete(outcome)
+            return outcome
+        } catch (cancel: CancellationException) {
+            deferred.cancel(cancel)
+            throw cancel
+        } catch (error: Exception) {
+            val failure = AppResult.Failure(
+                DomainError.StreamNotFound(error.message ?: "Stream resolution failed for '${track.title}'")
+            )
+            deferred.complete(failure)
+            return failure
+        } finally {
+            inFlightMutex.withLock {
+                if (inFlightResolves[cacheKey] === deferred) {
+                    inFlightResolves.remove(cacheKey)
+                }
+            }
+        }
+    }
+
+    /** Executes remote extraction tiers 3, 4a, and 4b in order and populates [streamTtlCache] on success. */
+    private suspend fun resolveRemoteTiers(
+        cacheKey: String,
+        track: Track,
+        preferredQuality: AudioQuality
+    ): AppResult<StreamSource> {
         val tier3 = primaryExtractor.resolveTrack(track, preferredQuality)
         if (tier3 is AppResult.Success) {
             streamTtlCache.put(cacheKey, track.id, tier3.data)
             return tier3
         }
 
-        // Tier 4a: Parallel 3.5s Invidious race
         val tier4a = invidiousFallback.resolveTrack(track, preferredQuality)
         if (tier4a is AppResult.Success) {
             streamTtlCache.put(cacheKey, track.id, tier4a.data)
             return tier4a
         }
 
-        // Tier 4b: Desktop yt-dlp.exe fallback (no-op on Android)
         val tier4b = platformFallback.resolveTrack(track, preferredQuality)
         if (tier4b is AppResult.Success) {
             streamTtlCache.put(cacheKey, track.id, tier4b.data)
@@ -447,6 +488,20 @@ class CompositeStreamResolver(
     /** Invalidates cached stream entries for [trackId] so subsequent playback fetches fresh stream URLs. */
     override fun invalidate(trackId: String) {
         streamTtlCache.invalidateTrackNonBlocking(trackId)
+        if (inFlightMutex.tryLock()) {
+            try {
+                val prefix = "track:$trackId:"
+                val iterator = inFlightResolves.entries.iterator()
+                while (iterator.hasNext()) {
+                    val entry = iterator.next()
+                    if (entry.key.startsWith(prefix)) {
+                        iterator.remove()
+                    }
+                }
+            } finally {
+                inFlightMutex.unlock()
+            }
+        }
     }
 }
 

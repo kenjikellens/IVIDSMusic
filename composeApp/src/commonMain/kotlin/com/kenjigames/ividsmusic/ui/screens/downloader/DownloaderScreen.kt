@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.DownloadItem
@@ -63,7 +64,9 @@ import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -87,6 +90,8 @@ fun DownloaderScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
 
     FramedScreenContainer(
@@ -95,21 +100,23 @@ fun DownloaderScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 24.dp),
+            contentPadding = ividsListScreenPadding(top = 24.dp),
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             item(key = "dl_header") {
                 Text(
                     text = strings["home_header"],
                     style = MaterialTheme.typography.headlineMedium,
-                    color = IvidsColorTokens.ChalkInk
+                    color = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.padding(horizontal = gutter)
                 )
             }
 
             item(key = "dl_config_panel") {
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = IvidsColorTokens.GlassSurface
+                    color = IvidsColorTokens.GlassSurface,
+                    modifier = Modifier.padding(horizontal = gutter)
                 ) {
                     Column(
                         modifier = Modifier.fillMaxWidth().padding(20.dp),
@@ -214,7 +221,7 @@ fun DownloaderScreen(
             if (state.previewTracks.isNotEmpty()) {
                 item(key = "dl_preview_header") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -239,7 +246,7 @@ fun DownloaderScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { viewModel.togglePreviewSelection(track.id) },
-                        shape = RoundedCornerShape(12.dp),
+                        shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(12.dp),
                         color = IvidsColorTokens.GlassSurface
                     ) {
                         Row(
@@ -265,17 +272,27 @@ fun DownloaderScreen(
 
             if (state.activeDownloads.isNotEmpty()) {
                 item(key = "dl_active_header") {
-                    Text(strings["status_downloading"], style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
+                    Text(
+                        strings["status_downloading"],
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = IvidsColorTokens.ChalkInk,
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
                 }
                 items(state.activeDownloads, key = { "dl_${it.id}" }) { item ->
-                    ActiveDownloadRow(item = item, onCancel = { viewModel.cancelDownload(item.id) })
+                    ActiveDownloadRow(
+                        item = item,
+                        onCancel = { viewModel.cancelDownload(item.id) },
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
                 }
             }
 
             item(key = "dl_storage_bar") {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = IvidsColorTokens.GlassSurface
+                    color = IvidsColorTokens.GlassSurface,
+                    modifier = Modifier.padding(horizontal = gutter)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -310,7 +327,12 @@ fun DownloaderScreen(
 
             if (state.savedTracks.isNotEmpty()) {
                 item(key = "dl_saved_header") {
-                    Text(strings["saved_tracks"], style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
+                    Text(
+                        strings["saved_tracks"],
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = IvidsColorTokens.ChalkInk,
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
                 }
                 itemsIndexed(state.savedTracks, key = { idx, t -> "sav_${idx}_${t.id}" }) { idx, track ->
                     TrackRowItem(
@@ -348,7 +370,8 @@ fun DownloaderScreen(
 @Composable
 private fun ActiveDownloadRow(
     item: DownloadItem,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val (statusLabel, progress, canCancel) = when (val st = item.state) {
@@ -369,7 +392,7 @@ private fun ActiveDownloadRow(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = IvidsColorTokens.GlassSurface,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(

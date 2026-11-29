@@ -254,5 +254,10 @@
   "year": "Anno",
   "year_filter": "Anno di uscita",
   "you": "Tu",
-  "your_playlists": "Le tue playlist"
+  "your_playlists": "Le tue playlist",
+  "profile_change_photo": "Cambia foto",
+  "profile_remove_photo": "Rimuovi",
+  "clear_history": "Cancella cronologia ascolti",
+  "clear_history_desc": "Rimuovere tutti i brani riprodotti di recente dalla cronologia?",
+  "history_cleared": "Cronologia ascolti cancellata."
 }

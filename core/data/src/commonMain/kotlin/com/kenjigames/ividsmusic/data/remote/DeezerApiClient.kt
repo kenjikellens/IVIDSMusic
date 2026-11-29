@@ -17,6 +17,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -149,7 +150,8 @@ class DeezerApiClient(
 
     /** Fetches full track metadata and enriches genre tags via the track's parent Deezer album when available. */
     suspend fun getTrackDetails(trackId: String): AppResult<Track> = safeRequest {
-        val dto = getJson<DeezerTrackDto>("track/$trackId")
+        val safeTrackId = trackId.trim().encodeURLPathPart()
+        val dto = getJson<DeezerTrackDto>("track/$safeTrackId")
         dto.error?.let { err ->
             return@safeRequest AppResult.Failure(
                 DomainError.Network(err.message ?: "Deezer track details error", err.code)
@@ -157,7 +159,7 @@ class DeezerApiClient(
         }
         val albumId = dto.album?.id?.takeIf { it > 0L }?.toString()
         val albumDto = if (albumId != null) {
-            runCatchingNonCancel { getJson<DeezerAlbumDto>("album/$albumId") }
+            runCatchingNonCancel { getJson<DeezerAlbumDto>("album/${albumId.encodeURLPathPart()}") }
         } else {
             null
         }
@@ -187,25 +189,26 @@ class DeezerApiClient(
                 DomainError.StreamNotFound("Artist not found on Deezer: $artistId / $artistNameHint")
             )
 
+        val safeArtistId = resolvedId.trim().encodeURLPathPart()
         coroutineScope {
-            val detailsDeferred = async { getJson<DeezerArtistDto>("artist/$resolvedId") }
+            val detailsDeferred = async { getJson<DeezerArtistDto>("artist/$safeArtistId") }
             val topDeferred = async {
                 runCatchingNonCancel {
-                    getJson<DeezerListResponse<DeezerTrackDto>>("artist/$resolvedId/top") {
+                    getJson<DeezerListResponse<DeezerTrackDto>>("artist/$safeArtistId/top") {
                         parameter("limit", 25)
                     }
                 }
             }
             val albumsDeferred = async {
                 runCatchingNonCancel {
-                    getJson<DeezerListResponse<DeezerAlbumDto>>("artist/$resolvedId/albums") {
+                    getJson<DeezerListResponse<DeezerAlbumDto>>("artist/$safeArtistId/albums") {
                         parameter("limit", 25)
                     }
                 }
             }
             val relatedDeferred = async {
                 runCatchingNonCancel {
-                    getJson<DeezerListResponse<DeezerArtistDto>>("artist/$resolvedId/related") {
+                    getJson<DeezerListResponse<DeezerArtistDto>>("artist/$safeArtistId/related") {
                         parameter("limit", 15)
                     }
                 }
@@ -235,7 +238,7 @@ class DeezerApiClient(
 
     /** Fetches album metadata, genres, release year, and ordered track listing for [albumId]. */
     suspend fun getAlbumDetails(albumId: String): AppResult<AlbumDetails> = safeRequest {
-        val dto = getJson<DeezerAlbumDto>("album/$albumId")
+        val dto = getJson<DeezerAlbumDto>("album/${albumId.trim().encodeURLPathPart()}")
         dto.error?.let { err ->
             return@safeRequest AppResult.Failure(
                 DomainError.Network(err.message ?: "Deezer album details error", err.code)
@@ -257,7 +260,7 @@ class DeezerApiClient(
 
     /** Retrieves radio/related tracks seeded by [trackId] up to [limit] items. */
     suspend fun getRelatedTracks(trackId: String, limit: Int = 15): AppResult<List<Track>> = safeRequest {
-        val payload = getJson<DeezerListResponse<DeezerTrackDto>>("track/$trackId/radio") {
+        val payload = getJson<DeezerListResponse<DeezerTrackDto>>("track/${trackId.trim().encodeURLPathPart()}/radio") {
             parameter("limit", limit)
         }
         payload.error?.let { err ->

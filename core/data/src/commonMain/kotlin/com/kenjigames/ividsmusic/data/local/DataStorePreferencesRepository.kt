@@ -68,12 +68,13 @@ class DataStorePreferencesRepository(
         )
     }
 
-    /** Reactive [UserProfile] flow holding local display name, bio, and total listening time in seconds. */
+    /** Reactive [UserProfile] flow holding local display name, bio, avatar URI, and listening time. */
     override val profile: Flow<UserProfile> = safeData.map { prefs ->
         UserProfile(
             displayName = prefs[KEY_PROFILE_NAME]?.takeIf { it.isNotBlank() } ?: DEFAULT_DISPLAY_NAME,
             bio = prefs[KEY_PROFILE_BIO] ?: "",
-            totalListeningSeconds = (prefs[KEY_LISTENING_SECONDS] ?: 0L).coerceAtLeast(0L)
+            totalListeningSeconds = (prefs[KEY_LISTENING_SECONDS] ?: 0L).coerceAtLeast(0L),
+            avatarUri = prefs[KEY_PROFILE_AVATAR]?.takeIf { it.isNotBlank() } ?: ""
         )
     }
 
@@ -124,13 +125,17 @@ class DataStorePreferencesRepository(
         prefs[KEY_LAYOUT_MODE] = mode.name
     }
 
-    /** Updates local profile [displayName] (max 30 chars) and [bio] (max 120 chars). */
-    override suspend fun updateProfile(displayName: String, bio: String): AppResult<Unit> {
+    /** Updates local profile [displayName] (max 30 chars), [bio] (max 120 chars), and optional [avatarUri]. */
+    override suspend fun updateProfile(displayName: String, bio: String, avatarUri: String?): AppResult<Unit> {
         val cleanName = displayName.trim().take(MAX_NAME_LENGTH).ifEmpty { DEFAULT_DISPLAY_NAME }
         val cleanBio = bio.trim().take(MAX_BIO_LENGTH)
         return editPrefs { prefs ->
             prefs[KEY_PROFILE_NAME] = cleanName
             prefs[KEY_PROFILE_BIO] = cleanBio
+            if (avatarUri != null) {
+                val cleanAvatar = avatarUri.trim()
+                if (cleanAvatar.isEmpty()) prefs.remove(KEY_PROFILE_AVATAR) else prefs[KEY_PROFILE_AVATAR] = cleanAvatar
+            }
         }
     }
 
@@ -244,6 +249,7 @@ class DataStorePreferencesRepository(
         private val KEY_LAYOUT_MODE = stringPreferencesKey("layout_mode")
         private val KEY_PROFILE_NAME = stringPreferencesKey("profile_display_name")
         private val KEY_PROFILE_BIO = stringPreferencesKey("profile_bio")
+        private val KEY_PROFILE_AVATAR = stringPreferencesKey("profile_avatar_uri")
         private val KEY_LISTENING_SECONDS = longPreferencesKey("total_listening_seconds")
         private val KEY_CUSTOM_SAVE_DIR = stringPreferencesKey("custom_save_directory")
         private val KEY_VOLUME = floatPreferencesKey("playback_volume")

@@ -254,5 +254,10 @@
   "year": "Año",
   "year_filter": "Año de lanzamiento",
   "you": "Tú",
-  "your_playlists": "Tus listas"
+  "your_playlists": "Tus listas",
+  "profile_change_photo": "Cambiar foto",
+  "profile_remove_photo": "Eliminar",
+  "clear_history": "Borrar historial de reproducción",
+  "clear_history_desc": "¿Eliminar todas las canciones reproducidas recientemente del historial?",
+  "history_cleared": "Historial de reproducción borrado."
 }

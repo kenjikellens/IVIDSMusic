@@ -100,7 +100,7 @@ class PlayerViewModel(
     private var activePlaybackJob: Job? = null
     private var completionJob: Job? = null
     private var accentJob: Job? = null
-    private var prefetchJob: Job? = null
+    private var autoplaySeedJob: Job? = null
     private var volumePersistJob: Job? = null
     private var playbackSessionSeq: Long = 0L
     private var handledEndedSessionSeq: Long = -1L
@@ -108,10 +108,12 @@ class PlayerViewModel(
     private var initialVolumeRestored: Boolean = false
     private var pendingRestorePositionMs: Long = 0L
     private var pendingSeekOnReadyMs: Long = 0L
-    private var prefetchedForTrackId: String? = null
+    private var lastPrefetchedForTrackId: String? = null
+    private var lastAutoplaySeededTrackId: String? = null
     private var lastSessionSaveMs: Long = 0L
     private var lastEngineError: String? = null
     private var lastVolumeAdjustMs: Long = 0L
+    private val prefetchCoordinator = SmartPrefetchCoordinator(streamPrefetcher, scope)
 
     init {
         observeEngineAndQueue()
@@ -155,6 +157,7 @@ class PlayerViewModel(
         if (wasEmpty) {
             launchTrackPlayback(track)
         } else {
+            refreshPrefetchWindow(immediate = true)
             toastController.show("Playing next: ${track.title}")
         }
     }
@@ -168,6 +171,7 @@ class PlayerViewModel(
         if (wasEmpty) {
             launchTrackPlayback(track)
         } else {
+            refreshPrefetchWindow(immediate = true)
             toastController.show("Added to queue: ${track.title}")
         }
     }
@@ -289,6 +293,7 @@ class PlayerViewModel(
      */
     fun toggleShuffle() {
         queueController.toggleShuffle()
+        refreshPrefetchWindow(immediate = true)
         scope.launch { saveSessionNow() }
     }
 
@@ -297,6 +302,7 @@ class PlayerViewModel(
      */
     fun cycleRepeatMode() {
         queueController.cycleRepeatMode()
+        refreshPrefetchWindow(immediate = true)
         scope.launch { saveSessionNow() }
     }
 
@@ -314,6 +320,7 @@ class PlayerViewModel(
      */
     fun moveQueueTrack(fromIndex: Int, toIndex: Int) {
         queueController.moveTrack(fromIndex, toIndex)
+        refreshPrefetchWindow(immediate = true)
         scope.launch { saveSessionNow() }
     }
 
@@ -323,6 +330,11 @@ class PlayerViewModel(
     fun toggleAutoplay() {
         val nextEnabled = !_uiState.value.autoplayEnabled
         _uiState.update { it.copy(autoplayEnabled = nextEnabled) }
+        if (!nextEnabled) {
+            autoplaySeedJob?.cancel()
+        } else {
+            _uiState.value.currentTrack?.let { maybeSeedAutoplayProactively(it) }
+        }
         scope.launch {
             preferencesRepository.setAutoplayEnabled(nextEnabled)
         }
@@ -343,6 +355,7 @@ class PlayerViewModel(
         } else if (wasCurrent) {
             launchTrackPlayback(nextCurrent)
         } else {
+            refreshPrefetchWindow(immediate = true)
             scope.launch { saveSessionNow() }
         }
     }
@@ -352,7 +365,10 @@ class PlayerViewModel(
      */
     fun clearQueue() {
         queueController.clear()
-        prefetchJob?.cancel()
+        prefetchCoordinator.cancelAll()
+        autoplaySeedJob?.cancel()
+        lastPrefetchedForTrackId = null
+        lastAutoplaySeededTrackId = null
         scope.launch {
             audioEngine.stop()
             sessionRepository?.clear()
@@ -461,12 +477,20 @@ class PlayerViewModel(
     }
 
     /**
+     * Pre-warms only the remote stream URL for [track] when opening an album or playlist screen.
+     */
+    fun prewarmTrack(track: Track) {
+        prefetchCoordinator.prewarmEntryTrack(track, _uiState.value.activeQuality)
+    }
+
+    /**
      * Cancels active playback, prefetch, and persistence coroutines when the app terminates.
      */
     fun dispose() {
         activePlaybackJob?.cancel()
         accentJob?.cancel()
-        prefetchJob?.cancel()
+        autoplaySeedJob?.cancel()
+        prefetchCoordinator.cancelAll()
         volumePersistJob?.cancel()
         scope.cancel()
     }
@@ -477,10 +501,11 @@ class PlayerViewModel(
      */
     private fun launchTrackPlayback(track: Track, initialPositionMs: Long = 0L) {
         activePlaybackJob?.cancel()
-        prefetchJob?.cancel()
+        autoplaySeedJob?.cancel()
+        prefetchCoordinator.cancelAll()
         pendingRestorePositionMs = 0L
         pendingSeekOnReadyMs = initialPositionMs.coerceAtLeast(0L)
-        prefetchedForTrackId = null
+        lastPrefetchedForTrackId = null
         val sessionId = ++playbackSessionSeq
         _uiState.update {
             it.copy(
@@ -494,9 +519,9 @@ class PlayerViewModel(
             )
         }
         extractAccentForTrack(track)
+        scope.launch(Dispatchers.IO) { runCatching { saveSessionNow() } }
 
         activePlaybackJob = scope.launch {
-            saveSessionNow()
             try {
                 val quality = _uiState.value.activeQuality
                 var resolved = resolveStream(track, quality)
@@ -608,8 +633,10 @@ class PlayerViewModel(
                     scope.launch { audioEngine.seekTo(seekTarget) }
                 }
 
-                if (snap.isPlaying && currentTrack != null && prefetchedForTrackId != currentTrack.id) {
-                    scheduleNextTrackPrefetch(currentTrack.id)
+                if (snap.isPlaying && currentTrack != null && lastPrefetchedForTrackId != currentTrack.id) {
+                    lastPrefetchedForTrackId = currentTrack.id
+                    refreshPrefetchWindow(immediate = false)
+                    maybeSeedAutoplayProactively(currentTrack)
                 }
 
                 if (snap.isPlaying && currentTrack != null) {
@@ -748,17 +775,54 @@ class PlayerViewModel(
     }
 
     /**
-     * Schedules background prefetching of the next queued track after 2.5 seconds of stable playback.
+     * Refreshes the sliding-window prefetch (`N+1` audio cache + `N+2` URL prewarm) for the active queue.
      */
-    private fun scheduleNextTrackPrefetch(activeTrackId: String) {
-        val prefetcher = streamPrefetcher ?: return
-        prefetchedForTrackId = activeTrackId
-        prefetchJob?.cancel()
-        prefetchJob = scope.launch {
+    private fun refreshPrefetchWindow(immediate: Boolean = false) {
+        val activeTrack = queueController.state.value.currentTrack ?: return
+        val upcoming = queueController.peekUpcoming(2)
+        val delayMs = if (immediate) QUEUE_MUTATION_PREFETCH_DELAY_MS else PREFETCH_STABILITY_DELAY_MS
+        prefetchCoordinator.scheduleWindow(
+            activeTrackId = activeTrack.id,
+            upcoming = upcoming,
+            quality = _uiState.value.activeQuality,
+            delayMs = delayMs,
+        )
+    }
+
+    /**
+     * Proactively seeds radio tracks into the queue while playback is running whenever `<= 1` track remains
+     * with autoplay enabled and repeat off, then triggers immediate prefetching of the next radio track.
+     */
+    private fun maybeSeedAutoplayProactively(activeTrack: Track) {
+        if (!_uiState.value.autoplayEnabled) return
+        if (queueController.state.value.repeatMode != RepeatMode.OFF) return
+        if (queueController.remainingCountAfterCurrent() > 1) return
+        if (lastAutoplaySeededTrackId == activeTrack.id && autoplaySeedJob?.isActive == true) return
+
+        lastAutoplaySeededTrackId = activeTrack.id
+        autoplaySeedJob?.cancel()
+        autoplaySeedJob = scope.launch {
             delay(PREFETCH_STABILITY_DELAY_MS)
-            val upcoming = queueController.peekNext() ?: return@launch
-            if (upcoming.id == activeTrackId) return@launch
-            runCatching { prefetcher.prefetch(upcoming, _uiState.value.activeQuality) }
+            if (!_uiState.value.autoplayEnabled) return@launch
+            if (queueController.state.value.repeatMode != RepeatMode.OFF) return@launch
+            if (queueController.remainingCountAfterCurrent() > 1) return@launch
+
+            val existingIds = queueController.state.value.queue.map { it.id }.toSet()
+            val related = (discoveryRepository?.getRelatedTracks(activeTrack.id, limit = 10) as? AppResult.Success)
+                ?.data
+                .orEmpty()
+                .filter { it.id !in existingIds }
+            val candidates = related.ifEmpty {
+                (recommendationEngine.generateRecommendations(savedTrackIds = existingIds) as? AppResult.Success)
+                    ?.data
+                    ?.discoveryMix
+                    .orEmpty()
+                    .filter { it.id !in existingIds }
+            }
+            if (candidates.isNotEmpty()) {
+                candidates.take(6).forEach { queueController.addToQueue(it) }
+                refreshPrefetchWindow(immediate = true)
+            }
         }
     }
 
@@ -775,6 +839,7 @@ class PlayerViewModel(
 
     private companion object {
         const val PREFETCH_STABILITY_DELAY_MS = 2_500L
+        const val QUEUE_MUTATION_PREFETCH_DELAY_MS = 300L
         const val VOLUME_PERSIST_DEBOUNCE_MS = 250L
         const val SESSION_AUTOSAVE_INTERVAL_MS = 15_000L
     }

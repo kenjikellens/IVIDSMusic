@@ -21,6 +21,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -43,7 +44,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -66,7 +68,12 @@ fun AlbumDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+
+    LaunchedEffect(state.tracks.firstOrNull()?.id) {
+        state.tracks.firstOrNull()?.let { playerViewModel.prewarmTrack(it) }
+    }
 
     FramedScreenContainer(
         maxWidth = 1360.dp,
@@ -74,16 +81,17 @@ fun AlbumDetailScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 22.dp),
+            contentPadding = ividsListScreenPadding(top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             if (state.isLoading) {
-                item(key = "album_loading") { IvidsVinylLoadingBox(label = strings["loading"]) }
+                item(key = "album_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
             } else if (state.errorMessage != null && state.album == null) {
                 item(key = "album_error") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = IvidsColorTokens.DangerCoral.copy(alpha = 0.12f)
+                        color = IvidsColorTokens.DangerCoral.copy(alpha = 0.12f),
+                        modifier = Modifier.padding(horizontal = gutter)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(18.dp),
@@ -98,7 +106,10 @@ fun AlbumDetailScreen(
             } else {
                 state.album?.let { album ->
                     item(key = "album_hero") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = gutter),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
                             LivingAlbumHero(
                                 eyebrow = strings["albums"],
                                 title = album.title,

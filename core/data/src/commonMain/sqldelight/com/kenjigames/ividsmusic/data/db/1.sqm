@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS video_id_cache (
+    track_id TEXT NOT NULL PRIMARY KEY,
+    video_id TEXT NOT NULL,
+    updated_at_ms INTEGER NOT NULL
+);

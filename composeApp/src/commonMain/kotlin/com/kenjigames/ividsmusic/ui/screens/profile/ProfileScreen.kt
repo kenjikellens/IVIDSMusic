@@ -20,12 +20,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -37,18 +34,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
-import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
+import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.MusicCard
@@ -56,22 +52,21 @@ import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
-import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
 
 /**
  * Displays the framed listener profile page (max 900dp) with an avatar header, compact stat
- * tiles, recent listening carousel, and interactive top genre breakdown.
+ * tiles, and stacked carousels for recently played, top tracks, top artists, and top albums.
  */
 @Composable
 fun ProfileScreen(
     viewModel: ProfileViewModel,
     playerViewModel: PlayerViewModel,
     onOpenSongDetail: (String) -> Unit,
-    onOpenSettings: () -> Unit,
-    onOpenDownloader: () -> Unit,
-    onOpenGenreSearch: (String) -> Unit,
+    onOpenArtist: (String, String) -> Unit,
+    onOpenAlbum: (String, String) -> Unit,
+    onPickAvatarImage: ((String?) -> Unit) -> Unit = { it(null) },
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -79,7 +74,7 @@ fun ProfileScreen(
     val metrics = LocalLayoutMetrics.current
     val displayName = state.profile.displayName.ifBlank { strings["listener"] }
     val avatarInitial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "I"
-    val recentCover = state.recentlyPlayed.firstOrNull()?.track?.coverUrl
+    val avatarUri = state.profile.avatarUri
 
     if (state.isEditModalOpen) {
         AlertDialog(
@@ -88,6 +83,56 @@ fun ProfileScreen(
             title = { Text(strings["profile_edit_title"], color = IvidsColorTokens.ChalkInk) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ProfileAvatarBox(
+                            avatarUrl = state.editAvatarUri,
+                            initial = avatarInitial,
+                            displayName = displayName,
+                            size = 56.dp,
+                            onClick = { onPickAvatarImage { uri -> if (!uri.isNullOrBlank()) viewModel.onEditAvatarChanged(uri) } }
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IvidsTonalPill(
+                                onClick = {
+                                    onPickAvatarImage { uri ->
+                                        if (!uri.isNullOrBlank()) viewModel.onEditAvatarChanged(uri)
+                                    }
+                                },
+                                baseColor = IvidsColorTokens.RecessedTrough,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = strings["profile_change_photo"],
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = IvidsColorTokens.ChalkInk,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            if (state.editAvatarUri.isNotBlank()) {
+                                IvidsTonalPill(
+                                    onClick = { viewModel.onEditAvatarChanged("") },
+                                    baseColor = IvidsColorTokens.RecessedTrough,
+                                    hoverStyle = IvidsHoverStyle.DESTRUCTIVE,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                                ) {
+                                    Text(
+                                        text = strings["profile_remove_photo"],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IvidsColorTokens.SlateMuted,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = state.editName,
                         onValueChange = viewModel::onEditNameChanged,
@@ -111,16 +156,24 @@ fun ProfileScreen(
                 }
             },
             confirmButton = {
-                IvidsPrimaryButton(
-                    onClick = viewModel::saveProfile,
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(strings["profile_save"], color = IvidsColorTokens.ObsidianStage)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { viewModel.setEditModalOpen(false) }) {
-                    Text(strings["close"], color = IvidsColorTokens.SlateMuted)
+                    TextButton(
+                        onClick = { viewModel.setEditModalOpen(false) },
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp)
+                    ) {
+                        Text(strings["close"], color = IvidsColorTokens.SlateMuted)
+                    }
+                    IvidsPrimaryButton(
+                        onClick = viewModel::saveProfile,
+                        modifier = Modifier.height(40.dp),
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp)
+                    ) {
+                        Text(strings["profile_save"], color = IvidsColorTokens.ObsidianStage)
+                    }
                 }
             }
         )
@@ -146,9 +199,9 @@ fun ProfileScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(if (metrics.isCompactMobile) 18.dp else 22.dp))
                     ) {
-                        if (!recentCover.isNullOrBlank()) {
+                        if (avatarUri.isNotBlank()) {
                             BlurredArtworkBackdrop(
-                                artworkUrl = recentCover,
+                                artworkUrl = avatarUri,
                                 tintColor = null,
                                 scrimAlpha = 0.74f,
                                 fallbackColor = IvidsColorTokens.GlassSurface,
@@ -162,28 +215,13 @@ fun ProfileScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 14.dp else 18.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(if (metrics.isCompactMobile) 56.dp else 68.dp)
-                                    .clip(CircleShape)
-                                    .background(IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!recentCover.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = recentCover,
-                                        contentDescription = displayName,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Text(
-                                        text = avatarInitial,
-                                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                                        color = IvidsColorTokens.PrimaryCyan
-                                    )
-                                }
-                            }
+                            ProfileAvatarBox(
+                                avatarUrl = avatarUri,
+                                initial = avatarInitial,
+                                displayName = displayName,
+                                size = if (metrics.isCompactMobile) 56.dp else 68.dp,
+                                onClick = { viewModel.setEditModalOpen(true) }
+                            )
                             Column(
                                 modifier = Modifier.weight(1f),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -213,42 +251,23 @@ fun ProfileScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IvidsTonalPill(
+                                    IvidsPrimaryButton(
                                         onClick = { viewModel.setEditModalOpen(true) },
-                                        baseColor = IvidsColorTokens.RecessedTrough,
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.Edit,
                                             contentDescription = null,
-                                            tint = IvidsColorTokens.ChalkInk,
-                                            modifier = Modifier.size(15.dp)
+                                            tint = IvidsColorTokens.ObsidianStage,
+                                            modifier = Modifier.size(16.dp)
                                         )
                                         Text(
                                             text = strings["edit_profile"],
                                             style = MaterialTheme.typography.labelLarge,
-                                            color = IvidsColorTokens.ChalkInk,
+                                            color = IvidsColorTokens.ObsidianStage,
                                             maxLines = 1,
                                             softWrap = false
                                         )
-                                    }
-                                    if (!metrics.isCompactMobile) {
-                                        IvidsIconButton(onClick = onOpenDownloader, size = 36.dp) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Download,
-                                                contentDescription = strings["nav_downloader"],
-                                                tint = IvidsColorTokens.SlateMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
-                                        IvidsIconButton(onClick = onOpenSettings, size = 36.dp) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Settings,
-                                                contentDescription = strings["settings"],
-                                                tint = IvidsColorTokens.SlateMuted,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                        }
                                     }
                                 }
                             }
@@ -283,7 +302,11 @@ fun ProfileScreen(
                 }
             }
 
-            if (state.recentlyPlayed.isEmpty() && state.topGenres.isEmpty()) {
+            val hasListeningHistory = state.recentlyPlayed.isNotEmpty() ||
+                state.mostPlayedTracks.isNotEmpty() ||
+                state.topArtists.isNotEmpty() ||
+                state.topAlbums.isNotEmpty()
+            if (!hasListeningHistory) {
                 item(key = "profile_empty") {
                     Surface(
                         shape = RoundedCornerShape(18.dp),
@@ -301,21 +324,45 @@ fun ProfileScreen(
             } else {
                 if (state.recentlyPlayed.isNotEmpty()) {
                     item(key = "profile_recent") {
+                        val tracks: List<Track> = state.recentlyPlayed.map { it.track }
+                        ProfileTrackCarousel(
+                            title = strings["recently_played"],
+                            keyPrefix = "pr",
+                            tracks = tracks,
+                            playerViewModel = playerViewModel,
+                            onOpenSongDetail = onOpenSongDetail
+                        )
+                    }
+                }
+
+                if (state.mostPlayedTracks.isNotEmpty()) {
+                    item(key = "profile_top_tracks") {
+                        ProfileTrackCarousel(
+                            title = strings["top_tracks_header"],
+                            keyPrefix = "pt",
+                            tracks = state.mostPlayedTracks,
+                            playerViewModel = playerViewModel,
+                            onOpenSongDetail = onOpenSongDetail
+                        )
+                    }
+                }
+
+                if (state.topArtists.isNotEmpty()) {
+                    item(key = "profile_top_artists") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = strings["recently_played"],
+                                text = strings["top_artists_header"],
                                 style = MaterialTheme.typography.titleLarge,
                                 color = IvidsColorTokens.ChalkInk
                             )
-                            val tracks: List<Track> = state.recentlyPlayed.map { it.track }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                items(tracks, key = { "pr_${it.id}" }) { track ->
+                                items(state.topArtists, key = { "pa_${it.id}_${it.name}" }) { artist ->
                                     MusicCard(
-                                        title = track.title,
-                                        subtitle = track.artist,
-                                        artworkUrl = track.coverUrl,
-                                        onClick = { onOpenSongDetail(track.id) },
-                                        onPlayClick = { playerViewModel.playTrack(track, tracks) }
+                                        title = artist.name,
+                                        subtitle = strings["artists"],
+                                        artworkUrl = artist.coverUrl,
+                                        isCircular = true,
+                                        onClick = { onOpenArtist(artist.id.ifBlank { artist.name }, artist.name) }
                                     )
                                 }
                             }
@@ -323,61 +370,102 @@ fun ProfileScreen(
                     }
                 }
 
-                if (state.topGenres.isNotEmpty()) {
-                    item(key = "profile_genres") {
+                if (state.topAlbums.isNotEmpty()) {
+                    item(key = "profile_top_albums") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Text(
-                                text = strings["top_genres"],
+                                text = strings["top_albums_header"],
                                 style = MaterialTheme.typography.titleLarge,
                                 color = IvidsColorTokens.ChalkInk
                             )
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = IvidsColorTokens.GlassSurface
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    state.topGenres.forEach { (genre, weight) ->
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .pointerHoverIcon(PointerIcon.Hand)
-                                                .clickable { onOpenGenreSearch(genre) }
-                                                .padding(vertical = 4.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                Text(
-                                                    text = genre,
-                                                    style = MaterialTheme.typography.titleSmall,
-                                                    color = IvidsColorTokens.ChalkInk
-                                                )
-                                                Text(
-                                                    text = "${(weight * 100).toInt()}%",
-                                                    style = IvidsTextStyles.tabularBadge(),
-                                                    color = IvidsColorTokens.SlateMuted
-                                                )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                items(state.topAlbums, key = { "pal_${it.id}_${it.title}" }) { album ->
+                                    MusicCard(
+                                        title = album.title,
+                                        subtitle = album.artist,
+                                        artworkUrl = album.coverUrl,
+                                        onClick = {
+                                            if (album.id.isNotBlank()) {
+                                                onOpenAlbum(album.id, album.title)
+                                            } else {
+                                                onOpenSongDetail(album.leadTrack.id)
                                             }
-                                            LinearProgressIndicator(
-                                                progress = { weight },
-                                                color = IvidsColorTokens.PrimaryCyan,
-                                                trackColor = IvidsColorTokens.RecessedTrough,
-                                                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape)
-                                            )
-                                        }
-                                    }
+                                        },
+                                        onPlayClick = { playerViewModel.playTrack(album.leadTrack, listOf(album.leadTrack)) }
+                                    )
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Renders the circular listener avatar using [avatarUrl] or falls back to [initial], opening
+ * avatar selection or profile editing on click.
+ */
+@Composable
+private fun ProfileAvatarBox(
+    avatarUrl: String,
+    initial: String,
+    displayName: String,
+    size: Dp,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (avatarUrl.isNotBlank()) {
+            AsyncImage(
+                model = avatarUrl,
+                contentDescription = displayName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                color = IvidsColorTokens.PrimaryCyan
+            )
+        }
+    }
+}
+
+/**
+ * Renders a titled horizontal carousel of playable [MusicCard] tracks inside [ProfileScreen].
+ */
+@Composable
+private fun ProfileTrackCarousel(
+    title: String,
+    keyPrefix: String,
+    tracks: List<Track>,
+    playerViewModel: PlayerViewModel,
+    onOpenSongDetail: (String) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = IvidsColorTokens.ChalkInk
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(tracks, key = { "${keyPrefix}_${it.id}" }) { track ->
+                MusicCard(
+                    title = track.title,
+                    subtitle = track.artist,
+                    artworkUrl = track.coverUrl,
+                    onClick = { onOpenSongDetail(track.id) },
+                    onPlayClick = { playerViewModel.playTrack(track, tracks) }
+                )
             }
         }
     }

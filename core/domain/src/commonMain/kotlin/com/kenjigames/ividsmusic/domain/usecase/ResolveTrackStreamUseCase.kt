@@ -16,24 +16,34 @@ class ResolveTrackStreamUseCase(
     private val streamResolver: StreamResolver
 ) {
     /**
-     * Hydrates any locally persisted offline file path for [track] and resolves the optimal [StreamSource].
-     * Reads [LibraryRepository.getTrack] without mutating state before invoking [StreamResolver.resolve].
+     * Hydrates any locally persisted offline file path and cached YouTube `videoId` for [track], resolves
+     * the optimal [StreamSource], and persists newly discovered `videoId` mappings in [LibraryRepository].
      */
     suspend operator fun invoke(
         track: Track,
         preferredQuality: AudioQuality = AudioQuality.Q196
     ): AppResult<StreamSource> {
         val persisted = libraryRepository.getTrack(track.id)
-        val hydratedTrack = if (persisted != null && !persisted.localFilePath.isNullOrBlank()) {
-            track.copy(
-                isDownloaded = persisted.isDownloaded,
-                localFilePath = persisted.localFilePath,
-                bitrateKbps = persisted.bitrateKbps ?: track.bitrateKbps
-            )
-        } else {
-            track
+        val cachedVideoId = track.videoId?.takeIf { it.isNotBlank() }
+            ?: persisted?.videoId?.takeIf { it.isNotBlank() }
+            ?: libraryRepository.getCachedVideoId(track.id)?.takeIf { it.isNotBlank() }
+
+        val hydratedTrack = track.copy(
+            isDownloaded = persisted?.isDownloaded ?: track.isDownloaded,
+            localFilePath = persisted?.localFilePath?.takeIf { it.isNotBlank() } ?: track.localFilePath,
+            bitrateKbps = persisted?.bitrateKbps ?: track.bitrateKbps,
+            videoId = cachedVideoId
+        )
+
+        val result = streamResolver.resolve(hydratedTrack, preferredQuality)
+        if (result is AppResult.Success) {
+            val remote = result.data as? StreamSource.RemoteUrl
+            val resolvedVideoId = remote?.videoId?.takeIf { it.isNotBlank() }
+            if (resolvedVideoId != null && resolvedVideoId != cachedVideoId) {
+                libraryRepository.cacheVideoId(track.id, resolvedVideoId)
+            }
         }
-        return streamResolver.resolve(hydratedTrack, preferredQuality)
+        return result
     }
 
     /**

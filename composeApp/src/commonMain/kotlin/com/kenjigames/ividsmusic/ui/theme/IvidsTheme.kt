@@ -56,6 +56,32 @@ fun ividsScreenPadding(top: Dp = 22.dp): PaddingValues {
 }
 
 /**
+ * Returns horizontal margin for cards, headers, and carousels inside screens that use
+ * [ividsListScreenPadding] so mobile list rows can span edge-to-edge (`0.dp` inset).
+ */
+@Composable
+fun ividsContentHorizontalPadding(): Dp {
+    val metrics = LocalLayoutMetrics.current
+    return if (metrics.isCompactMobile) metrics.screenHorizontalPadding else 0.dp
+}
+
+/**
+ * Returns scroll [PaddingValues] without horizontal padding on compact mobile so flat `0.dp`
+ * track rows span full screen width like YouTube Music and Spotify.
+ */
+@Composable
+fun ividsListScreenPadding(top: Dp = 22.dp): PaddingValues {
+    val metrics = LocalLayoutMetrics.current
+    val resolvedTop = if (metrics.isCompactMobile && top > 16.dp) 16.dp else top
+    return PaddingValues(
+        start = if (metrics.isCompactMobile) 0.dp else metrics.screenHorizontalPadding,
+        end = if (metrics.isCompactMobile) 0.dp else metrics.screenHorizontalPadding,
+        top = resolvedTop,
+        bottom = metrics.contentBottomClearance
+    )
+}
+
+/**
  * Applies IVIDS Lumina's layered dark theme, 450ms animated album-art accent color, RTL/LTR layout
  * direction, TV mode flag, and user UI scale factor (keeping 100% 1:1 native crispness on HiDPI).
  */
@@ -110,6 +136,7 @@ fun IvidsTheme(
     CompositionLocalProvider(
         LocalIvidsColors provides extendedColors,
         LocalDynamicAccent provides animatedAccent,
+        LocalDynamicTintEnabled provides dynamicTintEnabled,
         LocalIndication provides remember { ividsPressRipple(IvidsHoverStyle.NEUTRAL) },
         LocalUiScale provides clampedScale,
         LocalIsTvMode provides isTvMode,

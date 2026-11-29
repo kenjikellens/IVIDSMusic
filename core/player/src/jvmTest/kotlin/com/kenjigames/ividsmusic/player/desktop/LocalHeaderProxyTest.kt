@@ -64,6 +64,7 @@ class LocalHeaderProxyTest {
                 "User-Agent" to "IvidsTestAgent/1.0",
                 "Referer" to "https://music.example.com/",
             ),
+            allowPrivateTargetHosts = true,
         )
 
         try {
@@ -146,6 +147,7 @@ class LocalHeaderProxyTest {
         val proxy = LocalHeaderProxy(
             targetUrl = "http://127.0.0.1:${upstreamServer.localPort}/dash.m4a",
             headers = emptyMap(),
+            allowPrivateTargetHosts = true,
         )
         try {
             val headConn = (URI(proxy.localUrl).toURL().openConnection() as HttpURLConnection).apply {

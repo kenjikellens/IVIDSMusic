@@ -195,7 +195,8 @@ data class RecommendationFeed(
 data class UserProfile(
     val displayName: String = "Listener",
     val bio: String = "",
-    val totalListeningSeconds: Long = 0L
+    val totalListeningSeconds: Long = 0L,
+    val avatarUri: String = ""
 )
 
 /**

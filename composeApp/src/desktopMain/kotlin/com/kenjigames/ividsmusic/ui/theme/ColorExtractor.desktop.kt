@@ -62,10 +62,7 @@ actual object ColorExtractor {
                 }
                 try {
                     val bytes = fetchBoundedDesktopImageBytes(imageUrl, MAX_BYTES)
-                        ?: run {
-                            synchronized(cacheLock) { colorCache[imageUrl] = Color.Unspecified }
-                            return@withPermit null
-                        }
+                        ?: return@withPermit null
 
                     val extracted = Image.makeFromEncoded(bytes).use { image ->
                         Bitmap().use { bitmap ->
@@ -79,10 +76,7 @@ actual object ColorExtractor {
                             }
                             sampleDominantArgb(bitmap)
                         }
-                    } ?: run {
-                        synchronized(cacheLock) { colorCache[imageUrl] = Color.Unspecified }
-                        return@withPermit null
-                    }
+                    } ?: return@withPermit null
 
                     val clamped = clampAccentContrast(extracted, Color.Unspecified)
                     synchronized(cacheLock) {
@@ -92,7 +86,6 @@ actual object ColorExtractor {
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (_: Exception) {
-                    synchronized(cacheLock) { colorCache[imageUrl] = Color.Unspecified }
                     null
                 }
             }
@@ -117,8 +110,9 @@ actual object ColorExtractor {
                 val minC = min(r, min(g, b))
                 if (maxC < 28 || minC > 232) continue
                 val sat = (maxC - minC).toDouble() / maxC.toDouble()
+                if (sat < 0.16) continue
                 val key = ((r shr 5) shl 6) or ((g shr 5) shl 3) or (b shr 5)
-                val weight = 1.0 + sat * 3.2
+                val weight = 1.0 + sat * sat * 8.0
                 val prev = buckets[key]
                 if (prev == null) {
                     buckets[key] = weight to argb

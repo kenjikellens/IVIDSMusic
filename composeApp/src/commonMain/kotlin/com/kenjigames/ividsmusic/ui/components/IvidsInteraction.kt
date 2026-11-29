@@ -1,5 +1,6 @@
 package com.kenjigames.ividsmusic.ui.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
@@ -15,6 +16,7 @@ import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -44,7 +46,10 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
+import com.kenjigames.ividsmusic.ui.theme.ColorExtractor
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.LocalDynamicTintEnabled
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -261,8 +266,40 @@ fun rememberDelayedOnClick(
 }
 
 /**
+ * Samples the dominant accent color from [artworkUrl] via [ColorExtractor] for song, album, and
+ * artist hover fills, falling back to [fallbackColor] when disabled, blank, or monochrome.
+ */
+@Composable
+fun rememberArtworkHoverColor(
+    artworkUrl: String?,
+    fallbackColor: Color = IvidsColorTokens.HoverOverlay,
+    alpha: Float = 0.24f
+): Color {
+    val dynamicTintEnabled = LocalDynamicTintEnabled.current
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    var extractedColor by remember(artworkUrl) { mutableStateOf<Color?>(null) }
+
+    LaunchedEffect(artworkUrl, dynamicTintEnabled, isCompactMobile) {
+        extractedColor = if (!dynamicTintEnabled || isCompactMobile || artworkUrl.isNullOrBlank()) {
+            null
+        } else {
+            ColorExtractor.extractCardTintColor(artworkUrl)
+        }
+    }
+
+    val target = extractedColor?.copy(alpha = alpha) ?: fallbackColor
+    val animated by animateColorAsState(
+        targetValue = target,
+        animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+        label = "ArtworkHoverColor"
+    )
+    return animated
+}
+
+/**
  * Draws a hover fill resolved from [style] (or optional [hoverColor] override) that zooms smoothly
  * outward from `0%` at the container's center to `100%` of [shape] without re-layouting children.
+ * Automatically suppresses pointer hover overlays on compact mobile touch viewports.
  */
 fun Modifier.ividsHoverZoom(
     hovered: Boolean,
@@ -271,9 +308,10 @@ fun Modifier.ividsHoverZoom(
     hoverColor: Color? = null,
     enabled: Boolean = true
 ): Modifier = composed {
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val resolvedColor = hoverColor ?: resolveHoverColor(style)
     val progress by animateFloatAsState(
-        targetValue = if (enabled && hovered) 1f else 0f,
+        targetValue = if (enabled && hovered && !isCompactMobile) 1f else 0f,
         animationSpec = tween(durationMillis = 185, easing = FastOutSlowInEasing),
         label = "IvidsHoverZoom"
     )

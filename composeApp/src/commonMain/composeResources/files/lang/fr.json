@@ -254,5 +254,10 @@
   "year": "Année",
   "year_filter": "Année de sortie",
   "you": "Vous",
-  "your_playlists": "Vos playlists"
+  "your_playlists": "Vos playlists",
+  "profile_change_photo": "Changer la photo",
+  "profile_remove_photo": "Supprimer",
+  "clear_history": "Effacer l’historique d’écoute",
+  "clear_history_desc": "Supprimer tous les titres récemment écoutés de votre historique ?",
+  "history_cleared": "Historique d’écoute effacé."
 }

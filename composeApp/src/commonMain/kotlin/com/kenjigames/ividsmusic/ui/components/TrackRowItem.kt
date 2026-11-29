@@ -43,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
@@ -117,14 +119,21 @@ fun TrackRowItem(
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "TrackRowBg"
     )
+    val effectiveHovered = isHovered && !metrics.isCompactMobile
     val playOverlayAlpha by animateFloatAsState(
-        targetValue = if (isHovered && !isCurrentlyPlaying) 1f else 0f,
+        targetValue = if (effectiveHovered && !isCurrentlyPlaying) 1f else 0f,
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "TrackRowPlayOverlay"
     )
-    val thumbSize = if (metrics.isCompactMobile) 42.dp else 46.dp
+    val thumbSize = if (metrics.isCompactMobile) 44.dp else 46.dp
     val iconButtonSize = if (metrics.isCompactMobile) 42.dp else 36.dp
-    val delayedPlay = rememberDelayedOnClick(delayMs = 120L, onClick = onPlay)
+    val rowShape: Shape = if (metrics.isCompactMobile) RectangleShape else RoundedCornerShape(12.dp)
+    val trackHoverColor = rememberArtworkHoverColor(
+        artworkUrl = track.coverUrl,
+        fallbackColor = if (isCurrentlyPlaying) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay,
+        alpha = if (isCurrentlyPlaying) 0.28f else 0.22f
+    )
+    val delayedPlay = rememberDelayedOnClick(delayMs = if (metrics.isCompactMobile) 70L else 120L, onClick = onPlay)
 
     Surface(
         onClick = delayedPlay,
@@ -132,26 +141,30 @@ fun TrackRowItem(
         modifier = modifier
             .fillMaxWidth()
             .onSecondaryClick { menuExpanded = true }
-            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.985f)
+            .ividsTouchFeedback(
+                interactionSource = interactionSource,
+                enabled = !metrics.isCompactMobile,
+                pressedScale = 0.985f
+            )
             .pointerHoverIcon(PointerIcon.Hand)
             .tvFocusable(shape = RoundedCornerShape(12.dp)),
-        shape = RoundedCornerShape(12.dp),
+        shape = rowShape,
         color = rowBg
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .ividsHoverZoom(
-                    hovered = isHovered,
-                    shape = RoundedCornerShape(12.dp),
-                    hoverColor = if (isCurrentlyPlaying) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay
+                    hovered = effectiveHovered,
+                    shape = rowShape,
+                    hoverColor = trackHoverColor
                 )
                 .padding(
-                    horizontal = if (metrics.isCompactMobile) 8.dp else 12.dp,
+                    horizontal = if (metrics.isCompactMobile) 16.dp else 12.dp,
                     vertical = if (metrics.isCompactMobile) 8.dp else 9.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 10.dp else 14.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 14.dp)
         ) {
             if (index != null) {
                 Box(
@@ -167,7 +180,7 @@ fun TrackRowItem(
                                 modifier = Modifier.size(18.dp)
                             )
                         }
-                        isHovered -> {
+                        effectiveHovered -> {
                             Icon(
                                 imageVector = Icons.Rounded.PlayArrow,
                                 contentDescription = strings["play"],
@@ -241,7 +254,11 @@ fun TrackRowItem(
                     Text(
                         text = track.artist,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (isArtistHovered || isHovered) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
+                        color = if ((isArtistHovered && !metrics.isCompactMobile) || effectiveHovered) {
+                            IvidsColorTokens.ChalkInk
+                        } else {
+                            IvidsColorTokens.SlateMuted
+                        },
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
@@ -280,7 +297,7 @@ fun TrackRowItem(
                 Text(
                     text = formatDurationSeconds(track.durationSeconds),
                     style = IvidsTextStyles.tabularTime(),
-                    color = if (isHovered) IvidsColorTokens.ChalkInk.copy(alpha = 0.85f) else IvidsColorTokens.SlateMuted
+                    color = if (effectiveHovered) IvidsColorTokens.ChalkInk.copy(alpha = 0.85f) else IvidsColorTokens.SlateMuted
                 )
             }
 
@@ -314,7 +331,7 @@ fun TrackRowItem(
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
                         contentDescription = strings["more_info"],
-                        tint = if (isHovered) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
+                        tint = if (effectiveHovered) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
                         modifier = Modifier.size(18.dp)
                     )
                 }

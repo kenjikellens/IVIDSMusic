@@ -254,5 +254,10 @@
   "year": "Year",
   "year_filter": "Release Year",
   "you": "You",
-  "your_playlists": "Your Playlists"
+  "your_playlists": "Your Playlists",
+  "profile_change_photo": "Change Photo",
+  "profile_remove_photo": "Remove",
+  "clear_history": "Clear Listening History",
+  "clear_history_desc": "Remove all recently played tracks from your listening history?",
+  "history_cleared": "Listening history cleared."
 }

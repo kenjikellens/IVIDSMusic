@@ -254,5 +254,10 @@
   "year": "Jaar",
   "year_filter": "Jaar van uitgave",
   "you": "Jij",
-  "your_playlists": "Je afspeellijsten"
+  "your_playlists": "Je afspeellijsten",
+  "profile_change_photo": "Foto wijzigen",
+  "profile_remove_photo": "Verwijderen",
+  "clear_history": "Luistergeschiedenis wissen",
+  "clear_history_desc": "Alle recent afgespeelde nummers uit je luistergeschiedenis verwijderen?",
+  "history_cleared": "Luistergeschiedenis gewist."
 }

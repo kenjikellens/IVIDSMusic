@@ -254,5 +254,10 @@
   "year": "Jahr",
   "year_filter": "Erscheinungsjahr",
   "you": "Du",
-  "your_playlists": "Deine Playlists"
+  "your_playlists": "Deine Playlists",
+  "profile_change_photo": "Foto ändern",
+  "profile_remove_photo": "Entfernen",
+  "clear_history": "Wiedergabeverlauf löschen",
+  "clear_history_desc": "Alle kürzlich abgespielten Titel aus dem Wiedergabeverlauf entfernen?",
+  "history_cleared": "Wiedergabeverlauf gelöscht."
 }

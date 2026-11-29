@@ -17,9 +17,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.HorizontalDivider
@@ -35,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
@@ -163,14 +170,34 @@ fun AdaptiveAppShell(
         Box(modifier = modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
             when (shellMode) {
                 ShellMode.MOBILE -> {
-                    Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                    val density = LocalDensity.current
+                    val imeBottomPx = WindowInsets.ime.getBottom(density)
+                    val navBottomPx = WindowInsets.navigationBars.getBottom(density)
+                    val imeVisible = imeBottomPx > navBottomPx
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .displayCutoutPadding()
+                            .then(if (imeVisible) Modifier.imePadding() else Modifier)
+                    ) {
                         MobileTopHeader(
                             currentRoute = currentRoute,
                             canNavigateBack = canNavigateBack,
                             activeDownloadCount = activeDownloadCount,
                             onBack = { navigator.navigateBack() },
-                            onOpenDownloader = { navigator.navigateTo(AppRoute.Downloader) },
-                            onOpenSettings = { navigator.navigateTo(AppRoute.Settings) }
+                            onOpenDownloader = {
+                                if (currentRoute !is AppRoute.Downloader) {
+                                    navigator.navigateTo(AppRoute.Downloader)
+                                }
+                            },
+                            onOpenSettings = {
+                                when (currentRoute) {
+                                    is AppRoute.Settings -> Unit
+                                    is AppRoute.SettingsDetail -> navigator.navigateBack()
+                                    else -> navigator.navigateTo(AppRoute.Settings)
+                                }
+                            }
                         )
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             AnimatedContent(
@@ -201,23 +228,34 @@ fun AdaptiveAppShell(
                             ) { animatedRoute ->
                                 content(animatedRoute, shellMode)
                             }
-                            MiniPlayerHost(
-                                playerViewModel = playerViewModel,
-                                onExpand = { setNowPlayingExpanded(true) },
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            if (!imeVisible) {
+                                MiniPlayerHost(
+                                    playerViewModel = playerViewModel,
+                                    onExpand = { setNowPlayingExpanded(true) },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                        if (!imeVisible) {
+                            MobileBottomBar(
+                                currentRoute = currentRoute,
+                                onSelectRoute = { navigator.switchRootTab(it) }
                             )
                         }
-                        MobileBottomBar(
-                            currentRoute = currentRoute,
-                            onSelectRoute = { navigator.switchRootTab(it) }
-                        )
                     }
                 }
 
                 ShellMode.DESKTOP, ShellMode.TV -> {
-                    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    BoxWithConstraints(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                            .displayCutoutPadding()
+                            .imePadding()
+                    ) {
                         val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {

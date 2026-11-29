@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class LocalHeaderProxy(
     private val targetUrl: String,
     private val headers: Map<String, String>,
+    private val allowPrivateTargetHosts: Boolean = false,
 ) : Closeable {
 
     private val closed = AtomicBoolean(false)
@@ -412,7 +413,7 @@ internal class LocalHeaderProxy(
      * Retains custom request headers across validated hops while blocking unsafe schemes and SSRF downgrades.
      */
     private fun followRedirects(rangeHeader: String?, ifRangeHeader: String?): HttpURLConnection? {
-        val initialUri = DesktopNetworkGuard.validateHttpUri(targetUrl, allowPrivateHosts = true) ?: return null
+        val initialUri = DesktopNetworkGuard.validateHttpUri(targetUrl, allowPrivateHosts = allowPrivateTargetHosts) ?: return null
         var currentUrl = initialUri.toString()
         repeat(MAX_REDIRECTS + 1) { hop ->
             val conn = openConfiguredConnection(currentUrl, rangeHeader, ifRangeHeader)

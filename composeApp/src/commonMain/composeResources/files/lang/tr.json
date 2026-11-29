@@ -254,5 +254,10 @@
   "year": "Yıl",
   "year_filter": "Çıkış Yılı",
   "you": "Siz",
-  "your_playlists": "Çalma Listelerin"
+  "your_playlists": "Çalma Listelerin",
+  "profile_change_photo": "Fotoğrafı Değiştir",
+  "profile_remove_photo": "Kaldır",
+  "clear_history": "Dinleme geçmişini temizle",
+  "clear_history_desc": "Son çalınan tüm parçalar dinleme geçmişinizden kaldırılsın mı?",
+  "history_cleared": "Dinleme geçmişi temizlendi."
 }

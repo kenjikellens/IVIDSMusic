@@ -51,6 +51,9 @@ expect class PlatformBridge {
     /** Opens a platform-native folder picker (Desktop) or returns null when unavailable. */
     fun pickDirectory(currentPath: String?, onPicked: (String?) -> Unit)
 
+    /** Opens a platform-native image picker and returns a persistent local image URI or null. */
+    fun pickImageFile(onPicked: (String?) -> Unit)
+
     /** Opens [url] in the OS default web browser without crashing if no handler exists. */
     fun openExternalUrl(url: String)
 }

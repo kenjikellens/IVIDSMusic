@@ -254,5 +254,10 @@
   "year": "연도",
   "year_filter": "발매 연도",
   "you": "사용자",
-  "your_playlists": "내 플레이리스트"
+  "your_playlists": "내 플레이리스트",
+  "profile_change_photo": "사진 변경",
+  "profile_remove_photo": "제거",
+  "clear_history": "재생 기록 지우기",
+  "clear_history_desc": "최근 재생한 모든 트랙을 재생 기록에서 삭제하시겠습니까?",
+  "history_cleared": "재생 기록을 지웠습니다."
 }

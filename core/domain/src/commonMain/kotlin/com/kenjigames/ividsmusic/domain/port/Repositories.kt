@@ -193,6 +193,12 @@ interface LibraryRepository {
 
     /** Persists a new ordering of [orderedTrackIds] for playlist [playlistId] inside one transaction. */
     suspend fun reorderPlaylistTracks(playlistId: Long, orderedTrackIds: List<String>): AppResult<Unit>
+
+    /** Looks up a persisted YouTube video ID mapping for [trackId], or `null` if not yet cached. */
+    suspend fun getCachedVideoId(trackId: String): String? = null
+
+    /** Persists a verified YouTube [videoId] mapping for [trackId] to skip future search lookups. */
+    suspend fun cacheVideoId(trackId: String, videoId: String) {}
 }
 
 /**
@@ -248,8 +254,8 @@ interface PreferencesRepository {
     /** Persists the shell [LayoutMode] override (`AUTO`, `MOBILE`, `DESKTOP`, or `TV`). */
     suspend fun setLayoutMode(mode: LayoutMode): AppResult<Unit>
 
-    /** Updates the local profile [displayName] and [bio]. */
-    suspend fun updateProfile(displayName: String, bio: String): AppResult<Unit>
+    /** Updates the local profile [displayName], [bio], and optional [avatarUri]. */
+    suspend fun updateProfile(displayName: String, bio: String, avatarUri: String? = null): AppResult<Unit>
 
     /** Persists normalized playback volume (`0.0f..1.0f`) and mute toggle across app launches. */
     suspend fun setVolumeState(volume: Float, isMuted: Boolean): AppResult<Unit>
@@ -288,8 +294,14 @@ interface PlaybackSessionRepository {
  * Coordinates silent background prefetching for the upcoming queue track (URL resolution + optional MP3 cache).
  */
 interface StreamPrefetcher {
-    /** Warms stream caches for [track] targeting [preferredQuality] ahead of track transition. */
+    /** Warms stream caches (URL + audio bytes) for [track] targeting [preferredQuality] ahead of track transition. */
     suspend fun prefetch(track: Track, preferredQuality: AudioQuality)
+
+    /** Resolves only the remote stream URL into the TTL cache without downloading audio bytes. */
+    suspend fun prewarmUrl(track: Track, preferredQuality: AudioQuality) {}
+
+    /** Cancels any active prefetch or prewarm task associated with [trackId]. */
+    fun cancelPrefetch(trackId: String) {}
 }
 
 /**

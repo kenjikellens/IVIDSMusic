@@ -29,7 +29,7 @@ internal object DesktopAudioCacheTranscoder {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val STREAM_BUFFER_BYTES = 16_384
-    private const val RANGE_CHUNK_BYTES = 524_288L
+    private const val RANGE_CHUNK_BYTES = 1_048_576L
     private const val CHUNK_MAX_ATTEMPTS = 3
     private const val FFMPEG_TIMEOUT_SECONDS = 45L
     private const val PROCESS_EXIT_WAIT_SECONDS = 2L
@@ -133,6 +133,54 @@ internal object DesktopAudioCacheTranscoder {
     }
 
     /**
+     * Checks whether a valid transcoded `.mp3` file already exists on disk for [mediaUri] / [cacheKeyHint].
+     * Touches `lastModified` on hit and returns its `file:` URI string, or `null` when not cached.
+     */
+    internal fun findCachedFileUri(
+        mediaUri: String,
+        cacheKeyHint: String? = null,
+        cacheDirOverride: File? = null,
+    ): String? {
+        val cacheDir = resolveCacheDirectory(cacheDirOverride)
+        val key = buildCacheKey(mediaUri, cacheKeyHint)
+        val targetFile = File(cacheDir, "$key.mp3")
+        if (targetFile.exists() && targetFile.isFile && targetFile.length() > MIN_VALID_MP3_BYTES) {
+            targetFile.setLastModified(System.currentTimeMillis())
+            return targetFile.toURI().toASCIIString()
+        }
+        return null
+    }
+
+    /**
+     * Opens a progressive MP3 transcode proxy for remote [mediaUri] when `ffmpeg` is available and not yet cached.
+     * Returns `null` if `ffmpeg` is missing or [mediaUri] is not an HTTP(S) stream.
+     */
+    internal fun openProgressiveStream(
+        mediaUri: String,
+        headers: Map<String, String>,
+        cacheKeyHint: String? = null,
+        cacheDirOverride: File? = null,
+    ): ProgressiveMp3StreamProxy? {
+        if (!mediaUri.startsWith("http://", ignoreCase = true) &&
+            !mediaUri.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val ffmpeg = findFfmpegExecutable() ?: return null
+        val cacheDir = resolveCacheDirectory(cacheDirOverride)
+        val key = buildCacheKey(mediaUri, cacheKeyHint)
+        val targetFile = File(cacheDir, "$key.mp3")
+        return ProgressiveMp3StreamProxy(
+            ffmpegPath = ffmpeg,
+            mediaUri = mediaUri,
+            headers = headers,
+            targetFile = targetFile,
+            cacheDir = cacheDir,
+            maxCacheFiles = DEFAULT_CACHE_LIMIT,
+        )
+    }
+
+    /**
      * Transcodes [mediaUri] into a cached local `.mp3` `file:` URI using singleflight locking on [cacheKeyHint].
      * Returns `null` when [mediaUri] is already directly playable, `ffmpeg` is missing, or transcoding fails.
      */
@@ -231,10 +279,8 @@ internal object DesktopAudioCacheTranscoder {
             "-vn",
             "-c:a",
             "libmp3lame",
-            "-b:a",
-            "192k",
-            "-compression_level",
-            "7",
+            "-q:a",
+            "4",
             partFile.absolutePath,
         ).start()
 
@@ -276,10 +322,8 @@ internal object DesktopAudioCacheTranscoder {
             "-vn",
             "-c:a",
             "libmp3lame",
-            "-b:a",
-            "192k",
-            "-compression_level",
-            "7",
+            "-q:a",
+            "4",
             partFile.absolutePath,
         ).start()
 
@@ -448,9 +492,104 @@ internal object DesktopAudioCacheTranscoder {
     }
 
     /**
+     * Blocking variant of [streamRemoteChunksInto] for dedicated writer threads such as [ProgressiveMp3StreamProxy].
+     * Aborts cleanly as soon as [isAborted] returns `true`.
+     */
+    internal fun streamRemoteChunksBlocking(
+        mediaUri: String,
+        headers: Map<String, String>,
+        sink: BufferedOutputStream,
+        isAborted: () -> Boolean,
+    ) {
+        var cursor = 0L
+        var totalBytes: Long = -1L
+
+        while (!isAborted() && (totalBytes < 0L || cursor < totalBytes)) {
+            val endByte = if (totalBytes > 0L) {
+                minOf(totalBytes - 1L, cursor + RANGE_CHUNK_BYTES - 1L)
+            } else {
+                cursor + RANGE_CHUNK_BYTES - 1L
+            }
+            val result = fetchChunkBlockingWithRetry(
+                mediaUri = mediaUri,
+                headers = headers,
+                cursor = cursor,
+                endByte = endByte,
+                sink = sink,
+                isAborted = isAborted,
+            )
+            if (totalBytes < 0L && result.discoveredTotalBytes > 0L) {
+                totalBytes = result.discoveredTotalBytes
+            }
+            if (result.bytesWritten <= 0L) break
+            cursor += result.bytesWritten
+            if (result.isFullResponse && (totalBytes < 0L || cursor >= totalBytes)) break
+        }
+    }
+
+    /**
+     * Blocking chunk fetcher with 3-attempt retry for [streamRemoteChunksBlocking].
+     */
+    private fun fetchChunkBlockingWithRetry(
+        mediaUri: String,
+        headers: Map<String, String>,
+        cursor: Long,
+        endByte: Long,
+        sink: BufferedOutputStream,
+        isAborted: () -> Boolean,
+    ): ChunkResult {
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        var lastError: Exception? = null
+        repeat(CHUNK_MAX_ATTEMPTS) { attempt ->
+            if (isAborted()) throw IOException("Stream aborted")
+            var conn: HttpURLConnection? = null
+            var bytesWrittenThisAttempt = 0L
+            try {
+                conn = followRedirects(mediaUri, headers, "bytes=$cursor-$endByte")
+                    ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
+                var code = conn.responseCode
+                if (cursor == 0L && (code == 403 || code == 416)) {
+                    conn.disconnect()
+                    conn = followRedirects(mediaUri, headers, rangeHeader = null)
+                        ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
+                    code = conn.responseCode
+                }
+                if (code !in 200..299) {
+                    throw IOException("HTTP $code streaming $mediaUri")
+                }
+                val isFull = (code == 200)
+                val discoveredTotal = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
+                    ?: conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
+                    ?: -1L
+                conn.inputStream.use { input ->
+                    while (!isAborted()) {
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        sink.write(buffer, 0, read)
+                        bytesWrittenThisAttempt += read
+                    }
+                }
+                return ChunkResult(
+                    bytesWritten = bytesWrittenThisAttempt,
+                    discoveredTotalBytes = discoveredTotal,
+                    isFullResponse = isFull,
+                )
+            } catch (ex: Exception) {
+                lastError = ex
+                if (isAborted() || bytesWrittenThisAttempt > 0L || attempt == CHUNK_MAX_ATTEMPTS - 1) {
+                    throw ex
+                }
+            } finally {
+                conn?.disconnect()
+            }
+        }
+        throw lastError ?: IOException("Chunk transfer failed")
+    }
+
+    /**
      * Forcibly terminates [process] and waits up to 2 seconds for Windows file handles to close cleanly.
      */
-    private fun terminateAndAwait(process: Process) {
+    internal fun terminateAndAwait(process: Process) {
         process.destroyForcibly()
         runCatching { process.waitFor(PROCESS_EXIT_WAIT_SECONDS, TimeUnit.SECONDS) }
     }
@@ -501,7 +640,7 @@ internal object DesktopAudioCacheTranscoder {
      * Starts a daemon thread that drains [stream] continuously so child `ffmpeg` processes never block on full pipes.
      * Ignores read errors once the child process terminates.
      */
-    private fun spawnDrainThread(stream: InputStream): Thread {
+    internal fun spawnDrainThread(stream: InputStream): Thread {
         return Thread {
             runCatching { stream.use { it.readBytes() } }
         }.apply {
@@ -514,7 +653,7 @@ internal object DesktopAudioCacheTranscoder {
      * Moves completed [partFile] into [targetFile] atomically where supported, falling back to overwrite move on Windows.
      * Leaves the existing cache invariant intact even on concurrent reads.
      */
-    private fun moveAtomically(partFile: File, targetFile: File) {
+    internal fun moveAtomically(partFile: File, targetFile: File) {
         val src = partFile.toPath()
         val dst = targetFile.toPath()
         try {

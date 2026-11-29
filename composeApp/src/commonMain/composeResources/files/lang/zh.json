@@ -254,5 +254,10 @@
   "year": "年份",
   "year_filter": "发行年份",
   "you": "个人中心",
-  "your_playlists": "你的播放列表"
+  "your_playlists": "你的播放列表",
+  "profile_change_photo": "更换头像",
+  "profile_remove_photo": "移除",
+  "clear_history": "清除收听历史",
+  "clear_history_desc": "确定要从收听历史中删除所有最近播放的曲目吗？",
+  "history_cleared": "收听历史已清除。"
 }

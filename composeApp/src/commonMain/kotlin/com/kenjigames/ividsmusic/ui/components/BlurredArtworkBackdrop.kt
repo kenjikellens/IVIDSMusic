@@ -23,6 +23,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import com.kenjigames.ividsmusic.ui.theme.ColorExtractor
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.LocalDynamicTintEnabled
 
 /**
  * Downloads, downsamples, and pre-blurs artwork at [imageUrl] once on a background dispatcher,
@@ -44,17 +45,18 @@ fun BlurredArtworkBackdrop(
 ) {
     var blurredBitmap by remember(artworkUrl) { mutableStateOf<ImageBitmap?>(null) }
     var extractedTint by remember(artworkUrl) { mutableStateOf<Color?>(null) }
+    val dynamicTintEnabled = LocalDynamicTintEnabled.current
 
-    LaunchedEffect(artworkUrl) {
+    LaunchedEffect(artworkUrl, dynamicTintEnabled) {
         if (artworkUrl.isNullOrBlank()) {
             blurredBitmap = null
             extractedTint = null
         } else {
             blurredBitmap = loadBlurredArtworkBitmap(artworkUrl)
-            extractedTint = ColorExtractor.extractCardTintColor(artworkUrl)
+            extractedTint = if (dynamicTintEnabled) ColorExtractor.extractCardTintColor(artworkUrl) else null
         }
     }
-    val effectiveTint = extractedTint ?: tintColor
+    val effectiveTint = if (dynamicTintEnabled) (extractedTint ?: tintColor) else null
 
     Box(modifier = modifier.clipToBounds().background(fallbackColor)) {
         Crossfade(

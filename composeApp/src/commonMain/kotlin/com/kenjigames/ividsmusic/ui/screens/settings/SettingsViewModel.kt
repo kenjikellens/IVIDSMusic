@@ -6,6 +6,7 @@ import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
+import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
@@ -44,6 +45,8 @@ data class SettingsUiState(
     val updateMode: UpdateMode = UpdateMode.AUTO,
     val appVersion: String = "0.2.5",
     val updateState: AppUpdateState = AppUpdateState.Idle,
+    val showClearCacheConfirm: Boolean = false,
+    val showClearHistoryConfirm: Boolean = false,
     val showResetScoresConfirm: Boolean = false,
     val showResetDefaultsConfirm: Boolean = false
 )
@@ -60,7 +63,8 @@ class SettingsViewModel(
     private val localizationManager: LocalizationManager,
     private val appUpdateChecker: AppUpdateChecker,
     private val platformBridge: PlatformBridge,
-    private val toastController: ToastController
+    private val toastController: ToastController,
+    private val libraryRepository: LibraryRepository? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(
@@ -160,15 +164,44 @@ class SettingsViewModel(
     }
 
     /**
+     * Controls visibility of the destructive audio-cache confirmation modal.
+     */
+    fun setClearCacheConfirmOpen(open: Boolean) {
+        _uiState.update { it.copy(showClearCacheConfirm = open) }
+    }
+
+    /**
      * Clears cached streaming audio files, refreshes the displayed cache byte counter, and notifies user.
      */
     fun clearAudioCache() {
+        _uiState.update { it.copy(showClearCacheConfirm = false) }
         scope.launch {
             when (val res = offlineDownloadManager.clearAudioCache()) {
                 is AppResult.Success -> {
                     refreshAudioCacheSize()
                     toastController.show(localizationManager.strings.value["cache_cleared"])
                 }
+                is AppResult.Failure -> toastController.show(res.error.message, isError = true)
+            }
+        }
+    }
+
+    /**
+     * Controls visibility of the destructive listening-history confirmation modal.
+     */
+    fun setClearHistoryConfirmOpen(open: Boolean) {
+        _uiState.update { it.copy(showClearHistoryConfirm = open) }
+    }
+
+    /**
+     * Deletes all persisted listening history entries in [LibraryRepository] and notifies the user.
+     */
+    fun confirmClearHistory() {
+        _uiState.update { it.copy(showClearHistoryConfirm = false) }
+        val repo = libraryRepository ?: return
+        scope.launch {
+            when (val res = repo.clearHistory()) {
+                is AppResult.Success -> toastController.show(localizationManager.strings.value["history_cleared"])
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
         }

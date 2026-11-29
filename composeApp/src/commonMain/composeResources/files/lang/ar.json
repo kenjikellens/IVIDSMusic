@@ -254,5 +254,10 @@
   "year": "السنة",
   "year_filter": "سنة الإصدار",
   "you": "أنت",
-  "your_playlists": "قوائم التشغيل"
+  "your_playlists": "قوائم التشغيل",
+  "profile_change_photo": "تغيير الصورة",
+  "profile_remove_photo": "إزالة",
+  "clear_history": "مسح سجل الاستماع",
+  "clear_history_desc": "هل تريد إزالة جميع المقاطع المشغلة مؤخراً من سجل الاستماع؟",
+  "history_cleared": "تم مسح سجل الاستماع."
 }

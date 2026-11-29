@@ -254,5 +254,10 @@
   "year": "年",
   "year_filter": "リリース年",
   "you": "ユーザー",
-  "your_playlists": "プレイリスト"
+  "your_playlists": "プレイリスト",
+  "profile_change_photo": "写真を変更",
+  "profile_remove_photo": "削除",
+  "clear_history": "再生履歴を消去",
+  "clear_history_desc": "最近再生したすべての曲を再生履歴から削除しますか？",
+  "history_cleared": "再生履歴を消去しました。"
 }

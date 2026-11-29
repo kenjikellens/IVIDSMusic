@@ -62,5 +62,6 @@ data class IvidsExtendedColors(
 
 val LocalIvidsColors = staticCompositionLocalOf { IvidsExtendedColors() }
 val LocalDynamicAccent = compositionLocalOf { IvidsColorTokens.ChalkInk }
+val LocalDynamicTintEnabled = compositionLocalOf { true }
 val LocalUiScale = compositionLocalOf { 1.0f }
 val LocalIsTvMode = compositionLocalOf { false }

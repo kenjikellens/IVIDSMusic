@@ -254,5 +254,10 @@
   "year": "An",
   "year_filter": "An lansare",
   "you": "Tu",
-  "your_playlists": "Playlisturile tale"
+  "your_playlists": "Playlisturile tale",
+  "profile_change_photo": "Schimbă fotografia",
+  "profile_remove_photo": "Elimină",
+  "clear_history": "Șterge istoricul de ascultare",
+  "clear_history_desc": "Elimini toate piesele redate recent din istoricul tău de ascultare?",
+  "history_cleared": "Istoricul de ascultare a fost șters."
 }

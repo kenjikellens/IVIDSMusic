@@ -91,7 +91,8 @@ fun uiModule(): Module = module {
             localizationManager = get(),
             appUpdateChecker = get(),
             platformBridge = get(),
-            toastController = get()
+            toastController = get(),
+            libraryRepository = get()
         )
     } onClose { it?.dispose() }
 

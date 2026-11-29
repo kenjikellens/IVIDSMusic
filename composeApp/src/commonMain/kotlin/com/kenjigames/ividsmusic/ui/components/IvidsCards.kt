@@ -99,6 +99,11 @@ fun MusicCard(
         label = "MusicCardPlayAlpha"
     )
 
+    val cardHoverColor = rememberArtworkHoverColor(
+        artworkUrl = artworkUrl,
+        fallbackColor = Color(0x1EFFFFFF),
+        alpha = 0.24f
+    )
     val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
     Box(modifier = modifier.width(width)) {
         Surface(
@@ -118,7 +123,7 @@ fun MusicCard(
                 .ividsHoverZoom(
                     hovered = isHovered && !metrics.isCompactMobile,
                     shape = RoundedCornerShape(14.dp),
-                    hoverColor = Color(0x1EFFFFFF)
+                    hoverColor = cardHoverColor
                 )
                 .padding(if (metrics.isCompactMobile) 4.dp else 8.dp)
         ) {
@@ -264,6 +269,11 @@ fun SpotifyQuickPickTile(
         label = "QuickPickPlayAlpha"
     )
 
+    val quickPickHoverColor = rememberArtworkHoverColor(
+        artworkUrl = artworkUrl,
+        fallbackColor = IvidsColorTokens.HoverOverlay,
+        alpha = 0.24f
+    )
     Surface(
         onClick = delayedClick,
         interactionSource = interactionSource,
@@ -280,7 +290,11 @@ fun SpotifyQuickPickTile(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .ividsHoverZoom(hovered = isHovered, shape = RoundedCornerShape(10.dp)),
+                .ividsHoverZoom(
+                    hovered = isHovered,
+                    shape = RoundedCornerShape(10.dp),
+                    hoverColor = quickPickHoverColor
+                ),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(

@@ -292,6 +292,48 @@ class PlaybackQueueController(
     }
 
     /**
+     * Returns up to [count] upcoming distinct [Track] items according to [RepeatMode] without mutating [state].
+     * Used by the sliding-window prefetch coordinator to pre-cache `N+1` audio and pre-warm `N+2` URLs.
+     */
+    fun peekUpcoming(count: Int): List<Track> {
+        if (count <= 0) return emptyList()
+        val current = _state.value
+        if (current.queue.isEmpty() || current.currentIndex !in current.queue.indices) return emptyList()
+        if (current.repeatMode == RepeatMode.ONE) {
+            return listOfNotNull(current.currentTrack)
+        }
+        val result = ArrayList<Track>(count)
+        val seenIds = HashSet<String>(count + 1)
+        current.currentTrack?.id?.let { seenIds.add(it) }
+        val total = current.queue.size
+        var offset = 1
+        while (result.size < count && offset < total) {
+            val idx = current.currentIndex + offset
+            val resolvedIdx = when {
+                idx < total -> idx
+                current.repeatMode == RepeatMode.ALL -> idx % total
+                else -> break
+            }
+            val candidate = current.queue[resolvedIdx]
+            if (seenIds.add(candidate.id)) {
+                result.add(candidate)
+            }
+            offset++
+        }
+        return result
+    }
+
+    /**
+     * Returns how many tracks remain after `currentIndex` in the active queue.
+     * Used to trigger proactive autoplay radio seeding when `<= 1` track remains.
+     */
+    fun remainingCountAfterCurrent(): Int {
+        val current = _state.value
+        if (current.queue.isEmpty() || current.currentIndex < 0) return 0
+        return (current.queue.lastIndex - current.currentIndex).coerceAtLeast(0)
+    }
+
+    /**
      * Hydrates queue order, active index, shuffle flag, and repeat mode from a persisted [snapshot].
      * Coerces invalid indices safely and replaces [state] atomically without starting audio playback.
      */

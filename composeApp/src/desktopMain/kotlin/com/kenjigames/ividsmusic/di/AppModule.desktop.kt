@@ -21,14 +21,21 @@ actual fun platformUiModule(): Module = module {
     single<StreamPrefetcher> {
         val resolver = get<StreamResolver>()
         object : StreamPrefetcher {
-            /** Resolves upcoming track URLs and warms the local JavaFX `.mp3` transcode cache. */
+            /** Resolves upcoming track URLs and warms the local JavaFX `.mp3` transcode cache when not already on disk. */
             override suspend fun prefetch(track: Track, preferredQuality: AudioQuality) {
                 val res = resolver.resolve(track, preferredQuality)
                 val source = (res as? AppResult.Success)?.data
                 if (source is StreamSource.RemoteUrl) {
                     val hint = track.videoId?.takeIf { it.isNotBlank() } ?: track.id
-                    DesktopAudioPrefetcher.prefetchToMp3Cache(source.url, source.headers, hint)
+                    if (!DesktopAudioPrefetcher.isCachedOnDisk(source.url, hint)) {
+                        DesktopAudioPrefetcher.prefetchToMp3Cache(source.url, source.headers, hint)
+                    }
                 }
+            }
+
+            /** Resolves only the remote stream URL into the 30-minute TTL cache without transcoding audio. */
+            override suspend fun prewarmUrl(track: Track, preferredQuality: AudioQuality) {
+                resolver.resolve(track, preferredQuality)
             }
         }
     }

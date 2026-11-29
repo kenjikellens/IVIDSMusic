@@ -54,7 +54,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -81,6 +82,7 @@ fun LibraryScreen(
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(state.playlists, libraryRepository, toastController)
     val filteredLiked = remember(
         state.likedTracks,
@@ -110,13 +112,13 @@ fun LibraryScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = if (metrics.isCompactMobile) 12.dp else 22.dp),
+            contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 12.dp else 22.dp),
             verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 16.dp else 20.dp)
         ) {
             if (!metrics.isCompactMobile) {
                 item(key = "library_desktop_header") {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -149,7 +151,10 @@ fun LibraryScreen(
             }
 
             item(key = "library_controls") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -255,7 +260,8 @@ fun LibraryScreen(
                                 title = strings["library_empty_title"],
                                 description = strings["library_empty_desc"],
                                 actionLabel = strings["explore_music"],
-                                onAction = onExploreMusic
+                                onAction = onExploreMusic,
+                                modifier = Modifier.padding(horizontal = gutter)
                             )
                         }
                     } else {
@@ -291,12 +297,14 @@ fun LibraryScreen(
                                 title = strings["library_empty_title"],
                                 description = strings["library_empty_desc"],
                                 actionLabel = strings["explore_music"],
-                                onAction = onExploreMusic
+                                onAction = onExploreMusic,
+                                modifier = Modifier.padding(horizontal = gutter)
                             )
                         }
                     } else {
                         item(key = "albums_grid") {
                             FlowRow(
+                                modifier = Modifier.padding(horizontal = gutter),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
@@ -321,12 +329,14 @@ fun LibraryScreen(
                                 title = strings["no_playlists"],
                                 description = strings["library_empty_desc"],
                                 actionLabel = strings["create_playlist"],
-                                onAction = { viewModel.setCreatePlaylistDialogVisible(true) }
+                                onAction = { viewModel.setCreatePlaylistDialogVisible(true) },
+                                modifier = Modifier.padding(horizontal = gutter)
                             )
                         }
                     } else {
                         item(key = "playlists_grid") {
                             FlowRow(
+                                modifier = Modifier.padding(horizontal = gutter),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
@@ -365,12 +375,13 @@ private fun LibraryEmptyCard(
     title: String,
     description: String,
     actionLabel: String,
-    onAction: () -> Unit
+    onAction: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = IvidsColorTokens.GlassSurface,
-        modifier = Modifier.fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier.padding(32.dp),

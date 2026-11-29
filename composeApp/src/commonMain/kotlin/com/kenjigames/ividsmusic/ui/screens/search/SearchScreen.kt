@@ -75,7 +75,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /** Visual tile descriptor for a browse genre card shown when the Search query is empty. */
@@ -105,6 +106,7 @@ fun SearchScreen(
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val gutter = ividsContentHorizontalPadding()
     var showYearPanel by remember { mutableStateOf(false) }
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
 
@@ -133,11 +135,14 @@ fun SearchScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 22.dp),
+            contentPadding = ividsListScreenPadding(top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
             item(key = "search_bar") {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(
+                    modifier = Modifier.padding(horizontal = gutter),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
                     OutlinedTextField(
                         value = state.query,
                         onValueChange = viewModel::onQueryChanged,
@@ -233,7 +238,10 @@ fun SearchScreen(
             if (state.query.isBlank()) {
                 if (state.recentSearches.isNotEmpty()) {
                     item(key = "recent_searches") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = gutter),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -327,7 +335,10 @@ fun SearchScreen(
                     }
 
                     if (metrics.isCompactMobile) {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = gutter),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
                             browseCategories.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -361,14 +372,15 @@ fun SearchScreen(
                     }
                 }
             } else if (state.isLoading) {
-                item(key = "search_loading") { IvidsVinylLoadingBox(label = strings["loading"]) }
+                item(key = "search_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
             } else {
                 if (state.errorMessage != null) {
                     item(key = "search_error") {
                         Text(
                             text = state.errorMessage.orEmpty(),
                             color = IvidsColorTokens.DangerCoral,
-                            style = MaterialTheme.typography.bodyMedium
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = gutter)
                         )
                     }
                 }
@@ -377,7 +389,7 @@ fun SearchScreen(
                     item(key = "artists_section") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -388,7 +400,10 @@ fun SearchScreen(
                                     }
                                 }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = gutter),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                                 items(state.artists, key = { "sa_${it.id}" }) { artist ->
                                     MusicCard(
                                         title = artist.name,
@@ -410,7 +425,7 @@ fun SearchScreen(
                     item(key = "albums_section") {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -421,7 +436,10 @@ fun SearchScreen(
                                     }
                                 }
                             }
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = gutter),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                                 items(state.albums, key = { "sal_${it.id}" }) { album ->
                                     MusicCard(
                                         title = album.title,
@@ -442,7 +460,7 @@ fun SearchScreen(
                 if (state.songs.isNotEmpty()) {
                     item(key = "songs_header") {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {

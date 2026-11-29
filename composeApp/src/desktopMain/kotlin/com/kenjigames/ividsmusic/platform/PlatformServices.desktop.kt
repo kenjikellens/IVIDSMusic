@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
+import javax.swing.filechooser.FileNameExtensionFilter
 
 /**
  * Windows Desktop implementation of [PlatformBridge] providing Swing directory selection and
@@ -26,7 +27,7 @@ actual class PlatformBridge {
     actual val isDesktop: Boolean = true
     actual val isTvDevice: Boolean = false
     actual val appVersion: String =
-        System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "0.2.5"
+        System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "0.3.0"
 
     /**
      * Opens a Swing folder chooser dialog on the Event Dispatch Thread and invokes [onPicked] with
@@ -42,6 +43,34 @@ actual class PlatformBridge {
                 }
                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                     chooser.selectedFile?.absolutePath
+                } else {
+                    null
+                }
+            }.getOrNull()
+            onPicked(selected)
+        }
+    }
+
+    /**
+     * Opens a Swing image chooser, copies the selected image into `.ividsmusic`, and invokes [onPicked].
+     */
+    actual fun pickImageFile(onPicked: (String?) -> Unit) {
+        SwingUtilities.invokeLater {
+            val selected = runCatching {
+                val chooser = JFileChooser().apply {
+                    fileSelectionMode = JFileChooser.FILES_ONLY
+                    isAcceptAllFileFilterUsed = false
+                    fileFilter = FileNameExtensionFilter("Images (PNG, JPG, WEBP)", "png", "jpg", "jpeg", "webp")
+                    dialogTitle = "Select Profile Image"
+                }
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    val source = chooser.selectedFile ?: return@runCatching null
+                    val ext = source.extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "jpg"
+                    val dir = File(System.getProperty("user.home"), ".ividsmusic").apply { mkdirs() }
+                    dir.listFiles { _, name -> name.startsWith("profile_avatar_") }?.forEach { it.delete() }
+                    val dest = File(dir, "profile_avatar_${System.currentTimeMillis()}.$ext")
+                    source.copyTo(dest, overwrite = true)
+                    dest.toURI().toString()
                 } else {
                     null
                 }

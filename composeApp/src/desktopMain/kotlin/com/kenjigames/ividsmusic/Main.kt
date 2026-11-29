@@ -18,11 +18,13 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.stream.DesktopNativeToolsManager
+import com.kenjigames.ividsmusic.data.stream.NewPipeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.YtDlpDesktopResolver
 import com.kenjigames.ividsmusic.di.initKoin
 import com.kenjigames.ividsmusic.domain.port.AudioEngine
@@ -124,8 +126,11 @@ fun main() {
     val audioEngine = koin.get<AudioEngine>()
     val toolsManager = koin.get<DesktopNativeToolsManager>()
     val ytDlpResolver = koin.get<YtDlpDesktopResolver>()
+    val newPipeResolver = koin.getOrNull<NewPipeStreamResolver>()
     val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     backgroundScope.launch {
+        runCatching { DesktopAudioPrefetcher.warmUpRuntime() }
+        runCatching { newPipeResolver?.warmUp() }
         toolsManager.ensureToolsReady(
             ytDlpCurrentPath = ytDlpResolver.findYtDlpExecutable(),
             ffmpegCurrentPath = DesktopAudioPrefetcher.findAvailableFfmpegPath()
@@ -139,6 +144,7 @@ fun main() {
         var searchFocusTrigger by remember { mutableIntStateOf(0) }
         var nowPlayingExpanded by remember { mutableStateOf(false) }
         val windowState = rememberWindowState(
+            placement = WindowPlacement.Maximized,
             width = initialBounds.widthDp.dp,
             height = initialBounds.heightDp.dp,
             position = if (initialBounds.xDp != null && initialBounds.yDp != null) {

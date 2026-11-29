@@ -58,7 +58,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.screens.library.sortAndFilterTracks
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
-import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
+import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
@@ -84,10 +85,15 @@ fun PlaylistDetailScreen(
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(allPlaylists, libraryRepository, toastController)
 
     LaunchedEffect(state.isDeleted) {
         if (state.isDeleted) onNavigateBack()
+    }
+
+    LaunchedEffect(state.playlist?.tracks?.firstOrNull()?.id) {
+        state.playlist?.tracks?.firstOrNull()?.let { playerViewModel.prewarmTrack(it) }
     }
 
     if (state.showDeleteConfirm) {
@@ -123,13 +129,13 @@ fun PlaylistDetailScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = 22.dp),
+            contentPadding = ividsListScreenPadding(top = 22.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             val playlist = state.playlist
             if (playlist == null) {
                 item(key = "pl_empty") {
-                    Text(strings["loading"], color = IvidsColorTokens.SlateMuted)
+                    Text(strings["loading"], color = IvidsColorTokens.SlateMuted, modifier = Modifier.padding(horizontal = gutter))
                 }
             } else {
                 val totalSeconds = playlist.tracks.sumOf { it.durationSeconds.coerceAtLeast(0) }
@@ -148,7 +154,10 @@ fun PlaylistDetailScreen(
                     }
                 }
                 item(key = "pl_hero") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = gutter),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         LivingAlbumHero(
                             eyebrow = strings["playlists"],
                             title = playlist.title,
@@ -240,7 +249,10 @@ fun PlaylistDetailScreen(
 
                 if (playlist.tracks.isNotEmpty()) {
                     item(key = "pl_filter_bar") {
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = gutter),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             OutlinedTextField(
                                 value = state.searchQuery,
                                 onValueChange = viewModel::onSearchQueryChanged,
@@ -274,7 +286,8 @@ fun PlaylistDetailScreen(
                         Text(
                             text = strings["library_empty_desc"],
                             style = MaterialTheme.typography.bodyMedium,
-                            color = IvidsColorTokens.SlateMuted
+                            color = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.padding(horizontal = gutter)
                         )
                     }
                 } else {

@@ -5,6 +5,7 @@ import javafx.scene.media.Media
 import javafx.scene.media.MediaPlayer
 import javafx.util.Duration
 import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.Closeable
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -118,12 +119,37 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
 
         val isRemoteHttp = mediaUri.startsWith("http://", ignoreCase = true) ||
             mediaUri.startsWith("https://", ignoreCase = true)
-        val preparedLocalMp3Uri = DesktopAudioCacheTranscoder.prepareJavaFxCompatibleUri(
+        val cachedLocalMp3Uri = DesktopAudioCacheTranscoder.findCachedFileUri(
             mediaUri = mediaUri,
-            headers = headers,
             cacheKeyHint = cacheKeyHint,
         )
-        val proxy = if (preparedLocalMp3Uri == null && (isRemoteHttp || headers.isNotEmpty())) {
+        var progressiveProxy: ProgressiveMp3StreamProxy? = null
+        if (cachedLocalMp3Uri == null && isRemoteHttp) {
+            val candidate = DesktopAudioCacheTranscoder.openProgressiveStream(
+                mediaUri = mediaUri,
+                headers = headers,
+                cacheKeyHint = cacheKeyHint,
+            )
+            if (candidate != null) {
+                if (candidate.awaitStartupBuffer()) {
+                    progressiveProxy = candidate
+                } else {
+                    runCatching { candidate.close() }
+                }
+            }
+        }
+        val preparedLocalMp3Uri = if (cachedLocalMp3Uri != null) {
+            cachedLocalMp3Uri
+        } else if (progressiveProxy == null && !isRemoteHttp) {
+            DesktopAudioCacheTranscoder.prepareJavaFxCompatibleUri(
+                mediaUri = mediaUri,
+                headers = headers,
+                cacheKeyHint = cacheKeyHint,
+            )
+        } else {
+            null
+        }
+        val headerProxy = if (preparedLocalMp3Uri == null && progressiveProxy == null && (isRemoteHttp || headers.isNotEmpty())) {
             try {
                 LocalHeaderProxy(targetUrl = mediaUri, headers = headers)
             } catch (throwable: Throwable) {
@@ -132,7 +158,8 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         } else {
             null
         }
-        val effectiveUri = preparedLocalMp3Uri ?: proxy?.localUrl ?: mediaUri
+        val proxy: Closeable? = progressiveProxy ?: headerProxy
+        val effectiveUri = preparedLocalMp3Uri ?: progressiveProxy?.localUrl ?: headerProxy?.localUrl ?: mediaUri
 
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation {
@@ -179,7 +206,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
     private class JavaFxMediaHandle(
         private val media: Media,
         private val player: MediaPlayer,
-        private val proxy: LocalHeaderProxy?,
+        private val proxy: Closeable?,
         private val callbacks: MediaHandleCallbacks,
     ) : DesktopMediaHandle {
 

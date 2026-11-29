@@ -254,5 +254,10 @@
   "year": "Год",
   "year_filter": "Год выпуска",
   "you": "Профиль",
-  "your_playlists": "Ваши плейлисты"
+  "your_playlists": "Ваши плейлисты",
+  "profile_change_photo": "Изменить фото",
+  "profile_remove_photo": "Удалить",
+  "clear_history": "Очистить историю прослушивания",
+  "clear_history_desc": "Удалить все недавно прослушанные треки из истории?",
+  "history_cleared": "История прослушивания очищена."
 }

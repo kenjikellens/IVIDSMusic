@@ -9,8 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -43,7 +42,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +56,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.abs
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -118,7 +117,14 @@ internal fun MobileTopHeader(
 
     Column(modifier = Modifier.fillMaxWidth().background(IvidsColorTokens.ObsidianStage)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    start = if (canNavigateBack) 8.dp else 16.dp,
+                    end = 10.dp,
+                    top = 8.dp,
+                    bottom = 8.dp
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -164,13 +170,19 @@ internal fun MobileTopHeader(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                val downloaderActive = currentRoute is AppRoute.Downloader
+                val settingsActive = currentRoute is AppRoute.Settings || currentRoute is AppRoute.SettingsDetail
                 Box(contentAlignment = Alignment.TopEnd) {
-                    IvidsIconButton(onClick = onOpenDownloader, size = 40.dp) {
+                    IvidsIconButton(
+                        onClick = onOpenDownloader,
+                        size = 40.dp,
+                        hoverStyle = if (downloaderActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Download,
                             contentDescription = strings["nav_downloader"],
-                            tint = if (currentRoute is AppRoute.Downloader) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted
+                            tint = if (downloaderActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
                         )
                     }
                     if (activeDownloadCount > 0) {
@@ -191,11 +203,15 @@ internal fun MobileTopHeader(
                         }
                     }
                 }
-                IvidsIconButton(onClick = onOpenSettings, size = 40.dp) {
+                IvidsIconButton(
+                    onClick = onOpenSettings,
+                    size = 40.dp,
+                    hoverStyle = if (settingsActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = strings["settings"],
-                        tint = if (currentRoute is AppRoute.Settings || currentRoute is AppRoute.SettingsDetail) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted
+                        tint = if (settingsActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
                     )
                 }
             }
@@ -205,8 +221,8 @@ internal fun MobileTopHeader(
 }
 
 /**
- * Renders the 5-destination compact bottom navigation dock for Mobile viewports (`< 600dp`) using
- * full-width tab cells and single-line `10.sp` labels so `"Your Library"` never truncates.
+ * Renders the 5-destination compact bottom navigation dock for Mobile viewports (`< 600dp`) with
+ * the YouTube-style pill indicator (`48.dp` × `30.dp`), crisp labels, and dedicated nav-bar insets.
  */
 @Composable
 internal fun MobileBottomBar(
@@ -233,7 +249,6 @@ internal fun MobileBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
                     .height(64.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -297,13 +312,14 @@ internal fun MobileBottomBar(
                     }
                 }
             }
+            Spacer(modifier = Modifier.navigationBarsPadding())
         }
     }
 }
 
 /**
  * Floating mini-player bar anchored above [MobileBottomBar] supporting swipe-up to open
- * the expanded sheet, horizontal swipe skip, retry on error, and `44.dp` touch action targets.
+ * the expanded sheet, axis-locked horizontal swipe skip, retry on error, and `44.dp` touch targets.
  */
 @Composable
 internal fun MiniPlayerBar(
@@ -321,6 +337,7 @@ internal fun MiniPlayerBar(
     val density = LocalDensity.current
     var dragOffsetXPx by remember(track.id) { mutableStateOf(0f) }
     var dragOffsetYPx by remember(track.id) { mutableStateOf(0f) }
+    var dragAxis by remember(track.id) { mutableStateOf<Int?>(null) }
     val animatedOffsetXPx by animateFloatAsState(
         targetValue = dragOffsetXPx,
         animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
@@ -338,46 +355,57 @@ internal fun MiniPlayerBar(
             .fillMaxWidth()
             .offset { IntOffset(animatedOffsetXPx.roundToInt(), 0) }
             .pointerInput(track.id, playerState.canSkipPrevious, playerState.canSkipNext) {
-                detectHorizontalDragGestures(
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragOffsetXPx = (dragOffsetXPx + dragAmount).coerceIn(-maxHorizontalPx, maxHorizontalPx)
-                    },
-                    onDragEnd = {
-                        val draggedDp = with(density) { dragOffsetXPx.toDp().value }
+                detectDragGestures(
+                    onDragStart = {
+                        dragAxis = null
                         dragOffsetXPx = 0f
-                        when (
-                            resolveHorizontalSwipeAction(
-                                offsetDp = draggedDp,
-                                thresholdDp = 56f,
-                                canSkipPrevious = playerState.canSkipPrevious,
-                                canSkipNext = playerState.canSkipNext
-                            )
-                        ) {
-                            HorizontalSwipeAction.SKIP_NEXT -> onSkipNext()
-                            HorizontalSwipeAction.SKIP_PREVIOUS -> onSkipPrevious()
-                            HorizontalSwipeAction.NONE -> Unit
+                        dragOffsetYPx = 0f
+                    },
+                    onDrag = { change, dragAmount ->
+                        if (dragAxis == null) {
+                            dragAxis = if (abs(dragAmount.x) >= abs(dragAmount.y)) 0 else 1
+                        }
+                        if (dragAxis == 0) {
+                            change.consume()
+                            dragOffsetXPx = (dragOffsetXPx + dragAmount.x).coerceIn(-maxHorizontalPx, maxHorizontalPx)
+                        } else {
+                            change.consume()
+                            dragOffsetYPx += dragAmount.y
                         }
                     },
-                    onDragCancel = { dragOffsetXPx = 0f }
-                )
-            }
-            .pointerInput(track.id) {
-                detectVerticalDragGestures(
-                    onVerticalDrag = { _, dragAmount ->
-                        dragOffsetYPx += dragAmount
-                    },
                     onDragEnd = {
-                        val draggedDp = with(density) { dragOffsetYPx.toDp().value }
+                        val axis = dragAxis
+                        val draggedXDp = with(density) { dragOffsetXPx.toDp().value }
+                        val draggedYDp = with(density) { dragOffsetYPx.toDp().value }
+                        dragAxis = null
+                        dragOffsetXPx = 0f
                         dragOffsetYPx = 0f
-                        if (draggedDp <= -48f) {
+                        if (axis == 0) {
+                            when (
+                                resolveHorizontalSwipeAction(
+                                    offsetDp = draggedXDp,
+                                    thresholdDp = 56f,
+                                    canSkipPrevious = playerState.canSkipPrevious,
+                                    canSkipNext = playerState.canSkipNext
+                                )
+                            ) {
+                                HorizontalSwipeAction.SKIP_NEXT -> onSkipNext()
+                                HorizontalSwipeAction.SKIP_PREVIOUS -> onSkipPrevious()
+                                HorizontalSwipeAction.NONE -> Unit
+                            }
+                        } else if (axis == 1 && draggedYDp <= -44f) {
                             onExpand()
                         }
                     },
-                    onDragCancel = { dragOffsetYPx = 0f }
+                    onDragCancel = {
+                        dragAxis = null
+                        dragOffsetXPx = 0f
+                        dragOffsetYPx = 0f
+                    }
                 )
             }
             .shadow(14.dp, RoundedCornerShape(18.dp), ambientColor = Color.Black, spotColor = Color.Black)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onExpand),
         shape = RoundedCornerShape(18.dp),
         color = IvidsColorTokens.GlassSurface
@@ -463,12 +491,21 @@ internal fun MiniPlayerBar(
                         iconSize = 24.dp
                     )
                 }
-                LinearProgressIndicator(
-                    progress = { progress },
-                    color = IvidsColorTokens.ChalkInk,
-                    trackColor = IvidsColorTokens.RecessedTrough.copy(alpha = 0.6f),
-                    modifier = Modifier.fillMaxWidth().height(2.5.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp)
+                        .background(IvidsColorTokens.RecessedTrough.copy(alpha = 0.6f))
+                ) {
+                    if (progress > 0.001f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .fillMaxWidth(progress)
+                                .background(IvidsColorTokens.ChalkInk)
+                        )
+                    }
+                }
             }
         }
     }

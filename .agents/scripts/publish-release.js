@@ -16,8 +16,7 @@ const { execFileSync, spawnSync } = require('child_process');
 
 const ROOT_DIR = path.join(__dirname, '../..');
 const ASSET_NAMES = [
-    'IVIDSMusic_Mobile.apk',
-    'IVIDSMusic_TV.apk',
+    'IVIDSMusic.apk',
     'IVIDSMusic_PC.exe',
 ];
 
@@ -105,19 +104,18 @@ function releaseNotes(versionName) {
     return [
         `## IVIDS Music ${versionName}`,
         '',
-        'This release brings major UI/UX improvements, responsive design architecture, and enhanced media streaming performance across Android Mobile, Android TV, and PC Desktop.',
+        'Native Kotlin & Compose Multiplatform release featuring adaptive Mobile, Android TV, and Windows Desktop experiences.',
         '',
         '### Highlights',
-        '- **Responsive UI & Navigation**: Implemented One UI 7-inspired navigation bar, responsive orientation shifting, and enhanced mini-player controls.',
-        '- **Core Domain & API Engine**: Integrated Deezer & iTunes API providers with unified domain entities and DTO mappers.',
-        '- **Multi-Language Support**: Full internationalization across 16 supported languages with dynamic locale switching.',
-        '- **Update Management**: Streamlined self-update flow and update notification handling across platforms.',
-        '- **Release Target Isolation**: Clean distribution packages containing verified binaries for Android Mobile, TV, and PC Desktop.',
+        '- **Adaptive Mobile & Edge-to-Edge Polish**: Refined phone top/bottom navigation chrome, full-width flat mobile settings and track rows, keyboard IME awareness, and directional mini-player gestures.',
+        '- **Desktop Playback & Auto-Maximize**: Synchronized JavaFX + MP3/FFmpeg cache transcoding with fallback proxy streaming, maximized desktop launch, and responsive narrow-width player controls.',
+        '- **Stream Extraction & Downloads**: Unified NewPipe/yt-dlp extraction fallback, isolated download temp staging, and validated HTTPS redirect traversal.',
+        '- **Security & Reliability**: Android MediaSession caller allowlisting, URI/path validation, CRLF header hardening, and Android unknown-app-sources permission handling for OTA updates.',
+        '- **16-Language Localization**: Complete localized interface strings across all supported languages.',
         '',
         '### Distribution Assets',
-        '- `IVIDSMusic_Mobile.apk` (Android Mobile Application)',
-        '- `IVIDSMusic_TV.apk` (Android TV Application)',
-        '- `IVIDSMusic_PC.exe` (PC Desktop Electron Portable)',
+        '- `IVIDSMusic.apk` (Universal Android Mobile & Android TV Native Compose APK)',
+        '- `IVIDSMusic_PC.exe` (Windows Desktop Native Installer)',
     ].join('\n');
 }
 
