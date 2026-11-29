@@ -31,7 +31,7 @@ class DesktopFfmpegTranscoder(
         sourceQuality: AudioQuality,
         targetQuality: AudioQuality
     ): TranscodeOutcome? = withContext(ioDispatcher) {
-        if (sourceQuality == targetQuality && sourceExtension == "m4a") {
+        if (sourceQuality == targetQuality && (sourceExtension == "m4a" || sourceExtension == "mp3")) {
             return@withContext null
         }
         val ffmpeg = findFfmpegExecutable() ?: return@withContext null
@@ -64,11 +64,15 @@ class DesktopFfmpegTranscoder(
                 process.inputStream.bufferedReader().use { it.readText() }
             }.apply { isDaemon = true; start() }
 
-            val finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                outputPart.delete()
-                return@withContext null
+            val deadlineMs = System.currentTimeMillis() + timeoutSeconds * 1_000L
+            while (process.isAlive) {
+                kotlinx.coroutines.yield()
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    process.destroyForcibly()
+                    outputPart.delete()
+                    return@withContext null
+                }
+                kotlinx.coroutines.delay(50L)
             }
             drainThread.join(1_000L)
             if (process.exitValue() == 0 && outputPart.exists() && outputPart.length() > 0L) {

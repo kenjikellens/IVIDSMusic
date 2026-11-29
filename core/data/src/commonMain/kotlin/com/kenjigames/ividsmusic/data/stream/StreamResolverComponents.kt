@@ -284,7 +284,10 @@ class InvidiousFallbackResolver(
         val selected = selectBestAdaptiveFormat(details.adaptiveFormats, preferredQuality)
             ?: return AppResult.Failure(DomainError.StreamNotFound("No audio stream in Invidious response on $instance"))
 
-        val streamUrl = selected.url.orEmpty()
+        val streamUrl = selected.url.orEmpty().trim()
+        if (!streamUrl.startsWith("https://", ignoreCase = true) && !streamUrl.startsWith("http://", ignoreCase = true)) {
+            return AppResult.Failure(DomainError.StreamNotFound("Invalid stream URL from Invidious on $instance"))
+        }
         val parsedKbps = parseInvidiousBitrateKbps(selected.bitrate) ?: preferredQuality.kbps
         val mime = selected.type?.substringBefore(';')?.trim()?.ifEmpty { "audio/mp4" } ?: "audio/mp4"
         return AppResult.Success(

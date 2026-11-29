@@ -15,15 +15,20 @@ All screens run from shared Kotlin composables in `composeApp/src/commonMain/kot
 
 ## Navigation Routes (`AppRoute.kt`)
 
-1. **Home (`HomeScreen`, `HomeViewModel`)**: Curated charts, genre rows, top artists, top albums, and "Recommended for You" hero (`LivingAlbumHero`, `MusicCard`). Uses `IvidsVinylLoadingBox` during initial load.
+1. **Home (`HomeScreen`, `HomeViewModel`)**: Curated charts, genre rows, top artists, top albums, and trending/welcome hero (`LivingAlbumHero`, `MusicCard`). Uses `IvidsVinylLoadingBox` during initial load.
 2. **Recommended (`RecommendedScreen`, `RecommendedViewModel`)**: Algorithmic Discovery Mix, Genre Fusion, and Taste Match sections driven by `RecommendationEngine` local scores, with top interest chips and manual refresh.
-3. **Search (`SearchScreen`, `SearchViewModel`)**: Category filters (`IvidsSegmentedBar`: All, Songs, Artists, Albums), release-year range panel, browse genre cards, pagination, and `TrackRowItem` results.
-4. **Library (`LibraryScreen`, `LibraryViewModel`)**: Tabs for Liked Songs, Saved Albums, Playlists, and History, with live local search filtering, batch Play/Shuffle pills, and playlist creation dialog.
+3. **Search (`SearchScreen`, `SearchViewModel`)**: Category filters (`IvidsSegmentedBar`: All, Songs, Artists, Albums), release-year range panel, recent search history chips, browse genre cards, pagination, and `TrackRowItem` results.
+4. **Library (`LibraryScreen`, `LibraryViewModel`)**: Tabs for Liked Songs, Saved Albums, and Playlists, with live local search filtering, sort modes (`Recent`, `Title`, `Artist`, `Duration`), `Offline only` filter, Desktop `TrackTableHeader`, batch Play/Shuffle pills, and playlist creation dialog.
 5. **Profile (`ProfileScreen`, `ProfileViewModel`)**: Listener stats cards (Liked Songs, Playlists, Minutes Played), editable local profile modal, recent listening carousel, and top genres progress breakdown.
-6. **Downloader (`DownloaderScreen`, `DownloaderViewModel`)**: Direct YouTube URL/playlist downloader with per-download bitrate selector (`BitrateSelector`: 128/196/320 kbps), active progress controls, custom save directory picker, and offline track library.
-7. **Settings (`SettingsScreen`, `SettingsViewModel`)**: Flat settings surface (`#090909`) linking via right-push sub-pages (`AppRoute.SettingsDetail`) for Language (16 languages), UI Scale (`75%..150%`), Default Audio Quality, and Update Mode (`AUTO`, `MANUAL`, `OFF`, `DEVELOPER`), plus cache clearing, score reset, and reset-defaults confirmations.
-8. **Settings Detail (`AppRoute.SettingsDetail(SettingsSection)`)**: Push sub-page rendering hover-reactive flat option lists (`IvidsSelectableDialogItem`) instead of nested cards or modal popups.
+6. **Downloader (`DownloaderScreen`, `DownloaderViewModel`)**: Direct YouTube URL/playlist downloader with URL preview checklist, per-download bitrate selector (`BitrateSelector`: all 7 `AudioQuality` presets `4..320 kbps`), active progress controls, Desktop save directory picker, and offline track library.
+7. **Settings (`SettingsScreen`, `SettingsViewModel`)**: Flat settings surface (`#090909`) with `Autoplay Radio` toggle, live `fx_audio_cache` size indicator (refreshed on open and after clear), and right-push sub-pages (`AppRoute.SettingsDetail`) for Language (16 languages), UI Scale (`75%..150%`), Default Audio Quality, and Update Mode (`AUTO`, `MANUAL`, `OFF`, `DEVELOPER`), plus cache clearing, score reset, and reset-defaults confirmations.
+8. **Settings Detail (`AppRoute.SettingsDetail(SettingsSection)`)**: Push sub-page rendering hover-reactive flat radio option lists (`SettingsRadioRow`) instead of nested cards or modal popups.
 9. **Artist Detail (`ArtistDetailScreen`, `ArtistViewModel`)**: `LivingAlbumHero`, top tracks list, full discography `MusicCard` row, and related artists.
 10. **Album Detail (`AlbumDetailScreen`, `AlbumViewModel`)**: Cover hero with Play All / Shuffle / Save Album actions and ordered `TrackRowItem` tracklist.
-11. **Song Detail (`SongDetailScreen`, `SongDetailViewModel`)**: Artwork hero, queue/playlist/download/like/artist/album action pills, audio stream quality readout, and similar tracks.
-12. **Playlist Detail (`PlaylistDetailScreen`, `PlaylistDetailViewModel`)**: Custom playlist hero, inline title/description rename, move up/down or remove track controls, batch playback, and playlist deletion.
+11. **Song Detail (`SongDetailScreen`, `SongDetailViewModel`)**: Artwork hero, queue/playlist/download/like/artist/album action pills, and similar tracks.
+12. **Playlist Detail (`PlaylistDetailScreen`, `PlaylistDetailViewModel`)**: Custom playlist hero, inline title/description rename, local search, sort & `Offline only` filter, Desktop `TrackTableHeader`, move up/down or remove track controls, batch playback, and playlist deletion.
+
+## Player Sheets & Desktop Ergonomics
+
+- **`NowPlayingSheet` & `QueueSideSheet`**: Full-screen Mobile/Desktop Now Playing sheet (with swipe-to-dismiss, horizontal cover-swipe skip, queue reordering, and Autoplay Radio toggle) and Desktop `QueueSideSheet`.
+- **Desktop Context Menus & Window Bounds**: Right-click context menus (`CardContextMenuAction`) on tracks/cards and persistent `window_bounds.json` window size/position restore in `Main.kt`.

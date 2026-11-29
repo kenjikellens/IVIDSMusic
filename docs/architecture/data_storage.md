@@ -20,7 +20,7 @@ Located at `core/data/src/commonMain/sqldelight/com/kenjigames/ividsmusic/data/d
 - **`tracks`**: Stores `id`, `title`, `artist_name`, `artist_id`, `album_title`, `album_id`, `cover_url`, `duration_seconds`, `preview_url`, `genres_csv`, `release_year`, `rank`, `video_id`, `is_liked`, `is_downloaded`, `local_file_path`, `bitrate_kbps`, and `added_timestamp_ms`.
 - **`playlists` & `playlist_tracks`**: User playlists (`title`, `description`, `cover_gradient_index`) linked to tracks with ordered `position_index` and cascading deletes.
 - **`saved_albums`**: Saved album cards with cover, track count, and release year.
-- **`listen_history`**: Persistent playback history sorted by `played_timestamp_ms`.
+- **`listen_history`**: Persistent playback history sorted by `played_timestamp_ms` (automatically trimmed to the 20 most recent entries via `trimHistoryToTwenty`).
 - **`discovery_scores`**: Tracks entity weights (`entity_key`, `entity_type`, `entity_id`, `display_name`, `score` constrained `CHECK (score >= 0 AND score <= 100)`, `last_updated_ms`).
 
 Uses SQLDelight Android driver (`sqldelight-android-driver`) on Android and JVM SQLite driver (`sqldelight-sqlite-driver`) on Desktop.
@@ -38,6 +38,7 @@ Persists reactive `Flow<UserPreferences>` and `Flow<UserProfile>` without blocki
 - **`playback_volume` & `playback_muted`**: Restored to `AudioEngine` on app launch.
 - **`profile_display_name`, `profile_bio`, `total_listening_seconds`**: Local listener profile stats.
 - **`custom_save_directory` & `ytdlp_last_check_ms`**: Offline download destination override and native tool update check timestamp.
+- **`recent_search_queries` & `autoplay_enabled`**: Up to 10 recent search queries and infinite Autoplay Radio toggle.
 
 ## Playback Session Persistence (`FilePlaybackSessionRepository.kt`)
 

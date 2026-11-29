@@ -86,7 +86,15 @@ class AndroidPlaybackService : MediaSessionService() {
      * Returns the active [MediaSession] for incoming MediaController and system media-button connections.
      * Returns null only before [onCreate] or after [onDestroy].
      */
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
+        val pkg = controllerInfo.packageName
+        val isTrusted = pkg == packageName ||
+            pkg == "com.android.systemui" ||
+            pkg == "com.google.android.projection.gearhead" ||
+            pkg == "com.google.android.wearable.app" ||
+            pkg == "com.android.bluetooth"
+        return if (isTrusted) mediaSession else null
+    }
 
     /**
      * Stops this foreground service when the user dismisses the app task while playback is paused or empty.
@@ -153,8 +161,12 @@ class AndroidPlaybackService : MediaSessionService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
-            val resolved = mediaItems.map { item ->
+            val resolved = mediaItems.mapNotNull { item ->
                 val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
+                val scheme = uri?.scheme?.lowercase()
+                if (scheme != null && scheme !in setOf("http", "https", "content", "file")) {
+                    return@mapNotNull null
+                }
                 val extras = item.mediaMetadata.extras
                 val mimeType = extras?.getString(StreamHeaderRegistry.EXTRA_MIME_TYPE)
                     ?: item.localConfiguration?.mimeType

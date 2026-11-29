@@ -24,7 +24,8 @@ class YtDlpDesktopResolver(
     private val videoUrlLookup: (suspend (Track) -> String?)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = { System.currentTimeMillis() },
-    private val timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS
+    private val timeoutSeconds: Long = DEFAULT_TIMEOUT_SECONDS,
+    private val managedToolsDir: String? = null
 ) : PlatformStreamFallback {
 
     /**
@@ -175,12 +176,15 @@ class YtDlpDesktopResolver(
                 stderrText = process.errorStream.bufferedReader().use { it.readText() }
             }.apply { isDaemon = true; start() }
 
-            val finished = process.waitFor(waitSeconds, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return ProcessOutcome.Failure(
-                    DomainError.ProcessFailure("yt-dlp timed out after ${waitSeconds}s")
-                )
+            val deadlineMs = System.currentTimeMillis() + waitSeconds * 1_000L
+            while (process.isAlive) {
+                if (System.currentTimeMillis() >= deadlineMs) {
+                    process.destroyForcibly()
+                    return ProcessOutcome.Failure(
+                        DomainError.ProcessFailure("yt-dlp timed out after ${waitSeconds}s")
+                    )
+                }
+                Thread.sleep(50L)
             }
 
             outThread.join(1_000L)
@@ -214,6 +218,10 @@ class YtDlpDesktopResolver(
     /** Resolves `yt-dlp.exe` prioritizing managed user tools, then bundled resources, working dirs, and PATH. */
     fun findYtDlpExecutable(): String? {
         val candidates = buildList {
+            if (!managedToolsDir.isNullOrBlank()) {
+                add(File(managedToolsDir, "yt-dlp.exe"))
+                add(File(managedToolsDir, "yt-dlp"))
+            }
             System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { localAppData ->
                 add(File(localAppData, "IVIDSMusic/tools/yt-dlp.exe"))
             }

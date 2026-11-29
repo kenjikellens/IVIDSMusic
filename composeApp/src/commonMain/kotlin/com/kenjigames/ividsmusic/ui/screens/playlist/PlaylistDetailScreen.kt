@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -97,6 +98,22 @@ fun PlaylistDetailScreen(
             isDestructive = true,
             onConfirm = viewModel::deletePlaylist,
             onDismiss = { viewModel.setDeleteConfirmVisible(false) }
+        )
+    }
+
+    val visibleTracks = remember(
+        state.playlist?.tracks,
+        state.searchQuery,
+        state.sortOption,
+        state.offlineOnly,
+        downloadedIds
+    ) {
+        sortAndFilterTracks(
+            tracks = state.playlist?.tracks.orEmpty(),
+            query = state.searchQuery,
+            sortOption = state.sortOption,
+            offlineOnly = state.offlineOnly,
+            downloadedIds = downloadedIds
         )
     }
 
@@ -219,13 +236,6 @@ fun PlaylistDetailScreen(
                     }
                 }
 
-                val visibleTracks = sortAndFilterTracks(
-                    tracks = playlist.tracks,
-                    query = state.searchQuery,
-                    sortOption = state.sortOption,
-                    offlineOnly = state.offlineOnly,
-                    downloadedIds = downloadedIds
-                )
                 val allowReorder = state.sortOption == TrackSortOption.RECENT && state.searchQuery.isBlank() && !state.offlineOnly
 
                 if (playlist.tracks.isNotEmpty()) {

@@ -25,7 +25,7 @@ AndroidPlaybackService         DesktopAudioPrefetcher            |
 - **`PlaybackQueueController`**: Pure-domain queue operations (play list, enqueue next/last, jump, remove, shuffle order preservation, `RepeatMode.OFF` / `ALL` / `ONE`).
 - **`ResolveTrackStreamUseCase`**: Resolves offline local `.mp3`/`.m4a` files first (`LocalAudioLocator`), otherwise races/falls through remote stream extractors (`CompositeStreamResolver`).
 - **`EngineStateMachine`**: Generation-tokenized, lock-free state machine emitting distinct `EngineSnapshot` updates and ignoring stale callbacks after track switches or engine release.
-- **`PlayerViewModel`**: Syncs playback state, volume/mute persistence, 2.5-second delayed next-track prefetching, early-skip/completion interest scoring, error retry banners in player decks, and atomic session snapshots (`session_state.json`).
+- **`PlayerViewModel`**: Syncs playback state, volume/mute persistence, 2.5-second delayed next-track prefetching, early-skip/completion interest scoring, Autoplay Radio seeding (`toggleAutoplay`), queue reordering (`moveQueueTrack`), dynamic `ColorExtractor` accent tinting, error retry banners, and 15-second + immediate atomic session snapshots (`session_state.json`).
 
 ## Android Engine (`core/player/src/androidMain`)
 
@@ -35,9 +35,9 @@ AndroidPlaybackService         DesktopAudioPrefetcher            |
 
 ## Desktop Engine (`core/player/src/jvmMain`)
 
-- **`DesktopAudioEngine` & `JavaFxMediaBackend`**: Uses OpenJFX Media (`17.0.12`) with `Mutex`-serialized commands and deterministic `stop()` / `dispose()` on every track switch.
-- **`LocalHeaderProxy`**: Lightweight local loopback HTTP proxy injecting required `User-Agent` and stream headers so JavaFX `MediaPlayer` can stream signed remote audio URLs reliably.
-- **`DesktopAudioPrefetcher` & `DesktopAudioCacheTranscoder`**: Prefetches upcoming tracks after 2.5s of playback and transcodes streams into local MP3 cache (`fx_audio_cache`) via `ffmpeg.exe` when available.
+- **`DesktopAudioEngine` & `JavaFxMediaBackend` (`DesktopMediaBackend.kt`)**: Uses OpenJFX Media (`17.0.12`) with `Mutex`-serialized commands, `DesktopErrorMapper`, `JavaFxRuntime`, and deterministic `stop()` / `dispose()` on every track switch.
+- **`LocalHeaderProxy`**: Lightweight local loopback HTTP proxy (`DesktopNetworkGuard` SSRF protection + `ftypdash` -> `ftypM4A ` brand patching) injecting required `User-Agent` and stream headers so JavaFX `MediaPlayer` can stream signed remote audio URLs reliably.
+- **`DesktopAudioPrefetcher` & `DesktopAudioCacheTranscoder`**: Prefetches upcoming tracks after 2.5s of playback and transcodes streams into local MP3 cache (`fx_audio_cache`) via `ffmpeg.exe` when available, falling back to `LocalHeaderProxy` if transcoding fails.
 
 ## UI State Model (`PlayerUiState` in `PlayerViewModel.kt`)
 
@@ -59,6 +59,11 @@ data class PlayerUiState(
     val isCurrentLiked: Boolean = false,
     val isCurrentDownloaded: Boolean = false,
     val activeQuality: AudioQuality = AudioQuality.Q196,
-    ...
-)
+    val autoplayEnabled: Boolean = true,
+    val dynamicAccent: Color = IvidsColorTokens.ChalkInk,
+    val errorMessage: String? = null
+) {
+    val canSkipPrevious: Boolean
+    val canSkipNext: Boolean
+}
 ```

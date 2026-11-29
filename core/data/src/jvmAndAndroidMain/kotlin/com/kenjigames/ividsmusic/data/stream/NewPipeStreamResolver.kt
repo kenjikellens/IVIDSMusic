@@ -199,12 +199,11 @@ class NewPipeStreamResolver(
     }
 
     private fun ensureInitialized() {
-        if (initialized.compareAndSet(false, true)) {
-            try {
+        if (initialized.get()) return
+        synchronized(this) {
+            if (!initialized.get()) {
                 NewPipe.init(downloader, Localization("US", "en"))
-            } catch (error: Exception) {
-                initialized.set(false)
-                throw error
+                initialized.set(true)
             }
         }
     }

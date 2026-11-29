@@ -110,8 +110,12 @@ class PlaybackQueueController(
         val removed = current.queue[index]
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
         originalQueue = originalQueue.toMutableList().apply {
-            val origIdx = indexOfFirst { it.id == removed.id }
-            if (origIdx >= 0) removeAt(origIdx)
+            if (!current.isShuffleEnabled && size == current.queue.size) {
+                removeAt(index)
+            } else {
+                val origIdx = indexOfFirst { it.id == removed.id }
+                if (origIdx >= 0) removeAt(origIdx)
+            }
         }
 
         val updatedIndex = when {

@@ -148,7 +148,8 @@ class NativeDownloadManagerTest {
             preferencesRepository = preferencesRepository,
             streamTtlCache = InMemoryStreamTtlCache(),
             okHttpClient = OkHttpClient(),
-            audioTranscoder = absentTranscoder
+            audioTranscoder = absentTranscoder,
+            allowPrivateStreamHosts = true
         )
 
         val track = Track(id = "dl_1", title = "Cyan Waves", artist = "Kenji")

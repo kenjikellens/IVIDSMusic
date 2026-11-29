@@ -39,6 +39,9 @@ internal fun isNewerVersion(current: String, latest: String): Boolean {
  * browser launching cleanly to shared Compose ViewModels.
  */
 expect class PlatformBridge {
+    /** True when running on Windows/JVM Desktop rather than Android. */
+    val isDesktop: Boolean
+
     /** True when running on Android TV Leanback hardware or TV flavor. */
     val isTvDevice: Boolean
 

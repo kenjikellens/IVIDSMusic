@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Immutable presentation projection combining active queue metadata, AudioEngine telemetry,
@@ -97,6 +98,7 @@ class PlayerViewModel(
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private var activePlaybackJob: Job? = null
+    private var completionJob: Job? = null
     private var accentJob: Job? = null
     private var prefetchJob: Job? = null
     private var volumePersistJob: Job? = null
@@ -108,6 +110,8 @@ class PlayerViewModel(
     private var pendingSeekOnReadyMs: Long = 0L
     private var prefetchedForTrackId: String? = null
     private var lastSessionSaveMs: Long = 0L
+    private var lastEngineError: String? = null
+    private var lastVolumeAdjustMs: Long = 0L
 
     init {
         observeEngineAndQueue()
@@ -254,6 +258,7 @@ class PlayerViewModel(
         val clamped = volume.coerceIn(0f, 1f)
         if (clamped > 0f) preMuteVolume = clamped
         val muted = clamped <= 0.001f
+        lastVolumeAdjustMs = System.currentTimeMillis()
         _uiState.update { it.copy(volume = clamped, isMuted = muted) }
         scope.launch {
             audioEngine.setVolume(clamped)
@@ -569,7 +574,17 @@ class PlayerViewModel(
                 } else {
                     snap.positionMs
                 }
+                val incomingError = snap.errorMessage
+                val hasNewEngineError = incomingError != null && incomingError != lastEngineError
+                if (incomingError == null) {
+                    lastEngineError = null
+                } else if (hasNewEngineError) {
+                    lastEngineError = incomingError
+                }
+                val ignoreStaleVolume = System.currentTimeMillis() - lastVolumeAdjustMs < 400L
+
                 _uiState.update { prev ->
+                    val effectiveVolume = if (ignoreStaleVolume) prev.volume else snap.volume
                     prev.copy(
                         currentTrack = currentTrack ?: prev.currentTrack,
                         queue = queueState.queue,
@@ -581,9 +596,9 @@ class PlayerViewModel(
                         positionMs = displayPositionMs,
                         durationMs = snap.durationMs.takeIf { it > 0L }
                             ?: ((currentTrack?.durationSeconds ?: 0) * 1000L),
-                        volume = snap.volume,
-                        isMuted = snap.volume <= 0.001f,
-                        errorMessage = snap.errorMessage ?: prev.errorMessage
+                        volume = effectiveVolume,
+                        isMuted = effectiveVolume <= 0.001f,
+                        errorMessage = if (hasNewEngineError) incomingError else prev.errorMessage
                     )
                 }
 
@@ -607,11 +622,14 @@ class PlayerViewModel(
 
                 if (snap.status == PlaybackStatus.ENDED &&
                     currentTrack != null &&
+                    activePlaybackJob?.isActive != true &&
+                    !_uiState.value.isResolving &&
                     playbackSessionSeq > 0L &&
                     handledEndedSessionSeq != playbackSessionSeq
                 ) {
                     handledEndedSessionSeq = playbackSessionSeq
-                    handleTrackCompleted(currentTrack)
+                    completionJob?.cancel()
+                    completionJob = scope.launch { handleTrackCompleted(currentTrack) }
                 }
             }
         }
@@ -678,7 +696,9 @@ class PlayerViewModel(
                 libraryRepository.observeLikedTracks(),
                 libraryRepository.observeDownloadedTracks()
             ) { prefs, liked, downloaded ->
-                Triple(prefs, liked.map { it.id }.toSet(), downloaded.map { it.id }.toSet())
+                withContext(Dispatchers.Default) {
+                    Triple(prefs, liked.map { it.id }.toSet(), downloaded.map { it.id }.toSet())
+                }
             }.collectLatest { (prefs, likedIds, downloadedIds) ->
                 if (!initialVolumeRestored) {
                     initialVolumeRestored = true

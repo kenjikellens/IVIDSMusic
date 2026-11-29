@@ -51,11 +51,7 @@ class CompositeMusicDiscoveryRepository(
                 primary
             } else {
                 val fallback = itunesClient.searchTracks(trimmed, limit, offset, yearRange)
-                when {
-                    primary is AppResult.Success -> primary
-                    fallback is AppResult.Success -> fallback
-                    else -> primary
-                }
+                if (fallback is AppResult.Success && fallback.data.isNotEmpty()) fallback else primary
             }
         }
     }
@@ -77,11 +73,7 @@ class CompositeMusicDiscoveryRepository(
                 primary
             } else {
                 val fallback = itunesClient.searchArtists(trimmed, limit, offset)
-                when {
-                    primary is AppResult.Success -> primary
-                    fallback is AppResult.Success -> fallback
-                    else -> primary
-                }
+                if (fallback is AppResult.Success && fallback.data.isNotEmpty()) fallback else primary
             }
         }
     }
@@ -104,11 +96,7 @@ class CompositeMusicDiscoveryRepository(
                 primary
             } else {
                 val fallback = itunesClient.searchAlbums(trimmed, limit, offset, yearRange)
-                when {
-                    primary is AppResult.Success -> primary
-                    fallback is AppResult.Success -> fallback
-                    else -> primary
-                }
+                if (fallback is AppResult.Success && fallback.data.isNotEmpty()) fallback else primary
             }
         }
     }

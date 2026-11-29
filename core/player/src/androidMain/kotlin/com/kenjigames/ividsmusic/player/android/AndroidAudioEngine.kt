@@ -68,10 +68,10 @@ class AndroidAudioEngine(
     private val connectionMutex = Mutex()
     private val _externalCommands = MutableSharedFlow<AudioEngineCommand>(extraBufferCapacity = 8)
 
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var controller: MediaController? = null
-    private var pollingJob: Job? = null
-    private var activeTrackId: String = ""
+    @Volatile private var controllerFuture: ListenableFuture<MediaController>? = null
+    @Volatile private var controller: MediaController? = null
+    @Volatile private var pollingJob: Job? = null
+    @Volatile private var activeTrackId: String = ""
     private var currentVolume: Float = 1.0f
 
     override val snapshot: StateFlow<EngineSnapshot>
@@ -99,7 +99,7 @@ class AndroidAudioEngine(
                     if (activeController.isPlaying) {
                         stateMachine.onPlaying(generation, durationMs)
                         startPolling(generation)
-                    } else if (!activeController.playWhenReady) {
+                    } else {
                         stopPolling()
                         stateMachine.onPaused(generation)
                     }

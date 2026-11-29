@@ -81,15 +81,17 @@ class DesktopAudioEngine internal constructor(
         }
         val validationError = StreamSourceValidator.validate(source)
         if (validationError != null) {
-            stopPolling()
-            swapAndDisposeActiveHandle()
-            stateMachine.onError(null, validationError)
+            controlMutex.withLock {
+                stopPolling()
+                swapAndDisposeActiveHandle()
+                stateMachine.onError(null, validationError)
+            }
             return AppResult.Failure(validationError)
         }
 
-        return controlMutex.withLock {
+        val prepared = controlMutex.withLock {
             if (stateMachine.isReleased()) {
-                return@withLock AppResult.Failure(DomainError.Cancelled("AudioEngine has been released"))
+                return@withLock null to AppResult.Failure(DomainError.Cancelled("AudioEngine has been released"))
             }
             stopPolling()
             swapAndDisposeActiveHandle()
@@ -97,43 +99,53 @@ class DesktopAudioEngine internal constructor(
             val resolvedSource = resolveMediaSource(source, track.id)
             if (resolvedSource is AppResult.Failure) {
                 stateMachine.onError(null, resolvedSource.error)
-                return@withLock resolvedSource
+                return@withLock null to resolvedSource
             }
-            val (mediaUri, headers, isLocalFile) = (resolvedSource as AppResult.Success).data
-
             val generation = stateMachine.beginTrack(track)
-                ?: return@withLock AppResult.Failure(DomainError.Cancelled("AudioEngine has been released"))
+                ?: return@withLock null to AppResult.Failure(DomainError.Cancelled("AudioEngine has been released"))
+            Triple(generation, (resolvedSource as AppResult.Success).data, null) to null
+        }
 
-            val callbacks = buildHandleCallbacks(
-                generation = generation,
-                trackId = track.id,
-                isLocalFile = isLocalFile,
+        val failure = prepared.second
+        if (failure != null) return failure
+        val (generation, desktopSource, _) = prepared.first!!
+        val (mediaUri, headers, isLocalFile) = desktopSource
+
+        val callbacks = buildHandleCallbacks(
+            generation = generation,
+            trackId = track.id,
+            isLocalFile = isLocalFile,
+        )
+
+        val createResult = try {
+            backend.createAndStart(
+                mediaUri = mediaUri,
+                headers = headers,
+                initialVolume = currentVolume,
+                callbacks = callbacks,
+                cacheKeyHint = track.videoId?.takeIf { it.isNotBlank() } ?: track.id,
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (throwable: Throwable) {
+            Result.failure(throwable)
+        }
 
-            val createResult = try {
-                backend.createAndStart(
-                    mediaUri = mediaUri,
-                    headers = headers,
-                    initialVolume = currentVolume,
-                    callbacks = callbacks,
-                    cacheKeyHint = track.videoId?.takeIf { it.isNotBlank() } ?: track.id,
-                )
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (throwable: Throwable) {
-                Result.failure(throwable)
-            }
+        val createdHandle = createResult.getOrElse { throwable ->
+            val mapped = DesktopErrorMapper.map(throwable, track.id, isLocalFile)
+            stateMachine.onError(generation, mapped)
+            return AppResult.Failure(mapped)
+        }
 
-            val createdHandle = createResult.getOrElse { throwable ->
-                val mapped = DesktopErrorMapper.map(throwable, track.id, isLocalFile)
-                stateMachine.onError(generation, mapped)
-                return@withLock AppResult.Failure(mapped)
-            }
-
+        return controlMutex.withLock {
             val installed = installHandleIfActive(generation, createdHandle)
             if (!installed) {
                 disposeHandleSafely(createdHandle)
                 return@withLock AppResult.Failure(DomainError.Cancelled("Playback superseded or engine released"))
+            }
+            createdHandle.setVolume(currentVolume)
+            if (stateMachine.snapshot.value.status == PlaybackStatus.PLAYING) {
+                startPolling(generation)
             }
             AppResult.Success(Unit)
         }

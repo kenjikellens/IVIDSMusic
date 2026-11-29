@@ -81,17 +81,17 @@ actual fun platformDataModule(directories: AppStorageDirectories): Module = modu
 
     single {
         val newPipe = get<NewPipeStreamResolver>()
+        val managedToolsDir = File(directories.filesDir).parentFile?.let { File(it, "tools").absolutePath }
         YtDlpDesktopResolver(
             bundledToolsDir = directories.bundledToolsDir,
             json = get(),
-            videoUrlLookup = { track -> newPipe.findMatchingWatchUrl(track) }
+            videoUrlLookup = { track -> newPipe.findMatchingWatchUrl(track) },
+            managedToolsDir = managedToolsDir
         )
     }
     single<PlatformStreamFallback> { get<YtDlpDesktopResolver>() }
     single<StreamTierResolver>(named(PRIMARY_STREAM_EXTRACTOR_QUALIFIER)) {
-        val ytDlp = get<YtDlpDesktopResolver>()
-        val newPipe = get<NewPipeStreamResolver>()
-        if (ytDlp.findYtDlpExecutable() != null) ytDlp else newPipe
+        get<NewPipeStreamResolver>()
     }
     single<AudioTranscoder> { DesktopFfmpegTranscoder(bundledToolsDir = directories.bundledToolsDir) }
 

@@ -233,7 +233,7 @@ internal class EngineStateMachine {
         internalState.updateAndGet { prev ->
             if (prev.released) return@updateAndGet prev
             if (generation != null && prev.generation != generation) return@updateAndGet prev
-            val nextGeneration = if (generation == null) prev.generation + 1L else prev.generation
+            val nextGeneration = prev.generation + 1L
             prev.copy(
                 generation = nextGeneration,
                 snapshot = prev.snapshot.copy(

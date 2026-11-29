@@ -336,12 +336,13 @@ fun NowPlayingSheet(
 
                             when (activeMobileTab) {
                                 MobileSheetTab.PLAYER -> {
+                                    val playerScrollState = rememberScrollState()
                                     Column(
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxWidth()
-                                            .then(swipeDismissModifier)
-                                            .verticalScroll(rememberScrollState())
+                                            .then(if (playerScrollState.value == 0) swipeDismissModifier else Modifier)
+                                            .verticalScroll(playerScrollState)
                                             .padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Center
@@ -430,7 +431,7 @@ private fun NowPlayingQueueList(
     ) {
         itemsIndexed(
             items = queue,
-            key = { idx, item -> "${idx}_${item.id}" }
+            key = { idx, item -> "${item.id}_${queue.take(idx).count { it.id == item.id }}" }
         ) { index, item ->
             NowPlayingQueueRow(
                 index = index,

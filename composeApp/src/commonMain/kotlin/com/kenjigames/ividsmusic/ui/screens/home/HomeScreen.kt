@@ -377,7 +377,7 @@ fun HomeScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 }

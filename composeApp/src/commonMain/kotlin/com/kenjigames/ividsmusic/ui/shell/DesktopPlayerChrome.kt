@@ -129,7 +129,7 @@ internal fun DesktopPlayerDeck(
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
-                modifier = Modifier.weight(0.28f),
+                modifier = Modifier.weight(0.26f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -325,7 +325,7 @@ internal fun DesktopPlayerDeck(
             }
 
             Row(
-                modifier = Modifier.weight(0.30f),
+                modifier = Modifier.weight(0.34f).widthIn(min = 180.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.End
             ) {

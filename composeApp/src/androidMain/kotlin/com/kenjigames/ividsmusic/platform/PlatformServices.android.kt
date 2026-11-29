@@ -26,6 +26,8 @@ import java.net.URI
  */
 actual class PlatformBridge(private val context: Context) {
 
+    actual val isDesktop: Boolean = false
+
     actual val isTvDevice: Boolean
         get() = BuildConfig.IS_TV ||
             context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)

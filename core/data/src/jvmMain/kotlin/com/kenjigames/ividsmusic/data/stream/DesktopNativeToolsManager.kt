@@ -81,8 +81,10 @@ class DesktopNativeToolsManager(
         if (now - lastCheck < YTDLP_CHECK_INTERVAL_MS) {
             return@withContext
         }
-        runCatching { checkAndUpdateYtDlp(toolsDir, ytDlpCurrentPath) }
-        preferencesRepository.setLastYtDlpCheckMs(now)
+        val updated = runCatching { checkAndUpdateYtDlp(toolsDir, ytDlpCurrentPath) }.isSuccess
+        if (updated) {
+            preferencesRepository.setLastYtDlpCheckMs(now)
+        }
     }
 
     /**

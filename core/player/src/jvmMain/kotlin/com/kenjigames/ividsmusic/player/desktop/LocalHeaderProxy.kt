@@ -256,13 +256,22 @@ internal class LocalHeaderProxy(
         try {
             val status = conn.responseCode
             if (status !in 200..299) {
-                writeStatusResponse(output, status, conn.responseMessage ?: "Upstream Error")
+                writeStatusResponse(
+                    output,
+                    status,
+                    DesktopNetworkGuard.sanitizeHeaderValue(conn.responseMessage ?: "Upstream Error")
+                )
                 return
             }
             val normalizedContentType = normalizeJavaFxContentType(conn.getHeaderField("Content-Type"))
             val totalFromRange = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
             val contentLen = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-            runCatching { conn.inputStream.use { it.readBytes() } }
+            runCatching {
+                conn.inputStream.use { stream ->
+                    val discard = ByteArray(1024)
+                    stream.read(discard)
+                }
+            }
             val totalLength = when {
                 totalFromRange != null && totalFromRange > 0L -> totalFromRange.also { cachedTotalLength = it }
                 contentLen > 0L -> contentLen
@@ -323,7 +332,7 @@ internal class LocalHeaderProxy(
         patchFtypBrandAtZero: Boolean,
     ) {
         val rawStatus = conn.responseCode
-        val reason = conn.responseMessage?.takeIf { it.isNotBlank() } ?: "OK"
+        val reason = DesktopNetworkGuard.sanitizeHeaderValue(conn.responseMessage?.takeIf { it.isNotBlank() } ?: "OK")
         val headerBlock = buildString {
             append("HTTP/1.1 ").append(rawStatus).append(' ').append(reason).append("\r\n")
             append("Content-Type: ").append(normalizedContentType).append("\r\n")
@@ -407,7 +416,12 @@ internal class LocalHeaderProxy(
         var currentUrl = initialUri.toString()
         repeat(MAX_REDIRECTS + 1) { hop ->
             val conn = openConfiguredConnection(currentUrl, rangeHeader, ifRangeHeader)
-            val status = conn.responseCode
+            val status = try {
+                conn.responseCode
+            } catch (error: Exception) {
+                conn.disconnect()
+                throw error
+            }
             if (status in REDIRECT_CODES && hop < MAX_REDIRECTS) {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
@@ -477,9 +491,11 @@ internal class LocalHeaderProxy(
 
         var range: String? = null
         var ifRange: String? = null
-        while (true) {
+        var headerCount = 0
+        while (headerCount < 64) {
             val line = readAsciiLine(input) ?: break
             if (line.isEmpty()) break
+            headerCount++
             val colon = line.indexOf(':')
             if (colon <= 0) continue
             val name = line.substring(0, colon).trim()

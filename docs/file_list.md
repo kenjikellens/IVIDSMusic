@@ -16,7 +16,7 @@ Actual Kotlin Multiplatform / Compose Multiplatform project structure (`composeA
 - `font/*.ttf` - Bundled Inter & Plus Jakarta Sans fonts
 
 ### `commonMain/kotlin/com/kenjigames/ividsmusic/`
-- `App.kt` - Root composable, navigation back-stack host, keyboard shortcuts, update modal, toast overlay
+- `App.kt` - Root composable, navigation back-stack host, startup update modal, toast overlay
 - `di/AppModule.kt` - Koin app & ViewModel bindings
 - `platform/PlatformServices.kt` - Multiplatform platform bridge (`expect/actual`)
 - `ui/navigation/AppRoute.kt` - `AppRoute`, `SettingsSection`, `AppNavigator`, `NavTransitionType`
@@ -38,11 +38,11 @@ Actual Kotlin Multiplatform / Compose Multiplatform project structure (`composeA
 
 ### `androidMain/` & `desktopMain/`
 - `androidMain/` - `MainActivity.kt`, `IvidsApplication.kt`, `AppModule.android.kt`, `PlatformServices.android.kt`, `BlurredArtworkBackdrop.android.kt`, `ColorExtractor.android.kt`
-- `desktopMain/` - `Main.kt`, `AppModule.desktop.kt`, `PlatformServices.desktop.kt`, `BlurredArtworkBackdrop.desktop.kt`, `ColorExtractor.desktop.kt`, `resources/icon.ico|png`
+- `desktopMain/` - `Main.kt` (window bounds persistence, global keyboard shortcuts), `AppModule.desktop.kt`, `PlatformServices.desktop.kt`, `BlurredArtworkBackdrop.desktop.kt`, `ColorExtractor.desktop.kt`, `resources/icon.ico|png`
 
 ### `:composeApp` Tests
 - `commonTest/.../UiLogicTest.kt`
-- `desktopTest/.../` - `DesktopIntegrationTest.kt`, `AppNavigatorTransitionTest.kt`, `PlayerViewModelP0Test.kt`, `MobileLayoutMetricsTest.kt`
+- `desktopTest/.../` - `DesktopIntegrationTest.kt`, `AppNavigatorTransitionTest.kt`, `PlayerViewModelP0Test.kt`, `MobileLayoutMetricsTest.kt`, `UiVisualSnapshotRunner.kt`
 
 ## `:core:domain` (`core/domain/src/`)
 - `commonMain/.../domain/model/` - `MusicModels.kt`, `PlaybackModels.kt`

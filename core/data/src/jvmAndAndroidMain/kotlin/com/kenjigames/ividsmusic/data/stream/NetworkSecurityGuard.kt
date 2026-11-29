@@ -64,12 +64,25 @@ internal object NetworkSecurityGuard {
                     addr.isLoopbackAddress ||
                     addr.isLinkLocalAddress ||
                     addr.isSiteLocalAddress ||
-                    addr.isMulticastAddress
+                    addr.isMulticastAddress ||
+                    isCgnatOrUniqueLocal(addr)
             }
         } catch (_: SecurityException) {
             true
         } catch (_: Exception) {
             false
+        }
+    }
+
+    /**
+     * Checks whether [addr] falls within IPv4 CGNAT (`100.64.0.0/10`) or IPv6 Unique Local (`fc00::/7`).
+     */
+    private fun isCgnatOrUniqueLocal(addr: InetAddress): Boolean {
+        val bytes = addr.address
+        return when (bytes.size) {
+            4 -> (bytes[0].toInt() and 0xFF) == 100 && (bytes[1].toInt() and 0xC0) == 64
+            16 -> (bytes[0].toInt() and 0xFE) == 0xFC
+            else -> false
         }
     }
 }

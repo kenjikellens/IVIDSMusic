@@ -24,6 +24,7 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.platform.PlatformBridge
+import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.CreatePlaylistDialog
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.ToastHost
@@ -86,6 +87,7 @@ fun IvidsApp(
     val navigator = remember { koin.get<AppNavigator>() }
     val toastController = remember { koin.get<ToastController>() }
     val platformBridge = remember { koin.get<PlatformBridge>() }
+    val updateChecker = remember { koin.get<com.kenjigames.ividsmusic.platform.AppUpdateChecker>() }
     val playerViewModel = remember { koin.get<PlayerViewModel>() }
 
     val homeViewModel = remember { koin.get<HomeViewModel>() }
@@ -122,9 +124,22 @@ fun IvidsApp(
     val downloadedIds = remember(downloadedTracks) { downloadedTracks.map { it.id }.toSet() }
     val scope = rememberCoroutineScope()
     var showCreatePlaylistModal by remember { mutableStateOf(false) }
+    var startupUpdateChecked by remember { mutableStateOf(false) }
+    var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
+    val updateState by updateChecker.state.collectAsState()
 
     LaunchedEffect(Unit) {
         offlineDownloadManager.scanSavedDirectory()
+    }
+
+    LaunchedEffect(preferences.updateMode) {
+        if (!startupUpdateChecked &&
+            (preferences.updateMode == com.kenjigames.ividsmusic.domain.model.UpdateMode.AUTO ||
+                preferences.updateMode == com.kenjigames.ividsmusic.domain.model.UpdateMode.DEVELOPER)
+        ) {
+            startupUpdateChecked = true
+            updateChecker.checkForUpdates()
+        }
     }
 
     LaunchedEffect(preferences.languageCode) {
@@ -159,6 +174,20 @@ fun IvidsApp(
                         }
                     }
                 ) {
+                    val availableUpdate = updateState as? com.kenjigames.ividsmusic.platform.AppUpdateState.Available
+                    if (availableUpdate != null && dismissedUpdateVersion != availableUpdate.version) {
+                        ConfirmationDialog(
+                            title = "${strings["update_available"]}: v${availableUpdate.version}",
+                            message = availableUpdate.changelog.ifBlank { strings["check_updates_desc"] },
+                            confirmLabel = strings["update_install"],
+                            onConfirm = {
+                                dismissedUpdateVersion = availableUpdate.version
+                                scope.launch { updateChecker.downloadAndInstallUpdate() }
+                            },
+                            onDismiss = { dismissedUpdateVersion = availableUpdate.version }
+                        )
+                    }
+
                     if (showCreatePlaylistModal) {
                     CreatePlaylistDialog(
                         onDismiss = { showCreatePlaylistModal = false },
@@ -344,7 +373,7 @@ fun IvidsApp(
                                 likedIds = likedIds,
                                 libraryRepository = libraryRepository,
                                 toastController = toastController,
-                                isDesktopPlatform = activeShellMode == ShellMode.DESKTOP,
+                                isDesktopPlatform = platformBridge.isDesktop,
                                 onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
                                 onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) }
                             )

@@ -86,7 +86,8 @@ class NativeDownloadManager(
     private val audioTranscoder: AudioTranscoder,
     private val desktopPreviewFallback: (suspend (String) -> AppResult<List<Track>>)? = null,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    private val allowPrivateStreamHosts: Boolean = false
 ) : OfflineDownloadManager {
 
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
@@ -215,11 +216,13 @@ class NativeDownloadManager(
 
             val currentAfterPrune = libraryRepository.observeDownloadedTracks().first()
             val knownPaths = currentAfterPrune.mapNotNull { it.localFilePath }.toSet()
+            val knownTracks = (currentAfterPrune + libraryRepository.observeLikedTracks().first() + libraryRepository.observeHistory().first().map { it.track })
+                .distinctBy { it.id }
 
             for (file in audioFiles) {
                 if (file.absolutePath in knownPaths) continue
                 val (artist, title) = parseArtistAndTitle(file.nameWithoutExtension)
-                val matchingRow = currentAfterPrune.firstOrNull { row ->
+                val matchingRow = knownTracks.firstOrNull { row ->
                     row.artist.equals(artist, ignoreCase = true) && row.title.equals(title, ignoreCase = true)
                 }
                 val track = matchingRow ?: Track(
@@ -343,7 +346,7 @@ class NativeDownloadManager(
 
             val baseName = "${JvmLocalAudioLocator.sanitizeFilenamePart(track.artist)} - " +
                 JvmLocalAudioLocator.sanitizeFilenamePart(track.title)
-            val partFile = File(savedDir, "$baseName.part")
+            val partFile = File(savedDir, "$baseName.$downloadId.part")
             var transcodedFile: File? = null
 
             try {
@@ -441,8 +444,8 @@ class NativeDownloadManager(
         source: StreamSource.RemoteUrl,
         partFile: File
     ) = withContext(ioDispatcher) {
-        val validatedUri = NetworkSecurityGuard.validateHttpUri(source.url, allowPrivateHosts = true)
-            ?: throw IllegalArgumentException("Invalid download stream URL scheme or syntax")
+        val validatedUri = NetworkSecurityGuard.validateHttpUri(source.url, allowPrivateHosts = allowPrivateStreamHosts)
+            ?: throw IllegalArgumentException("Invalid download stream URL scheme or host")
         val safeUrl = validatedUri.toString()
         if (safeUrl.contains("googlevideo.com", ignoreCase = true)) {
             streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
@@ -455,12 +458,16 @@ class NativeDownloadManager(
                 reqBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
             }
         }
-        val call = okHttpClient.newCall(reqBuilder.build())
+        val noRedirectClient = okHttpClient.newBuilder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build()
+        val call = noRedirectClient.newCall(reqBuilder.build())
         activeCalls[downloadId] = call
 
         call.execute().use { response ->
             if (response.code == 403) {
-                streamChunkedRangesToPartFile(downloadId, source, partFile)
+                streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
                 return@withContext
             }
             if (!response.isSuccessful) {
@@ -673,10 +680,15 @@ class NativeDownloadManager(
     private fun isProtectedSystemDirectory(dir: File): Boolean {
         val normalized = dir.absolutePath.trimEnd('\\', '/').lowercase()
         val winDir = System.getenv("WINDIR")?.trimEnd('\\', '/')?.lowercase()
+        val programFiles = System.getenv("ProgramFiles")?.trimEnd('\\', '/')?.lowercase()
+        val programFilesX86 = System.getenv("ProgramFiles(x86)")?.trimEnd('\\', '/')?.lowercase()
         return normalized == "/" ||
-            normalized == "/system" ||
-            normalized == "/etc" ||
-            (winDir != null && (normalized == winDir || normalized.startsWith("$winDir\\")))
+            normalized in setOf("/system", "/etc", "/usr", "/bin", "/sbin", "/lib") ||
+            normalized.startsWith("/system/") ||
+            normalized.startsWith("/etc/") ||
+            (winDir != null && (normalized == winDir || normalized.startsWith("$winDir\\"))) ||
+            (programFiles != null && (normalized == programFiles || normalized.startsWith("$programFiles\\"))) ||
+            (programFilesX86 != null && (normalized == programFilesX86 || normalized.startsWith("$programFilesX86\\")))
     }
 
     private fun deleteRecursivelySafe(target: File) {

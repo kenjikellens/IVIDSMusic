@@ -123,9 +123,6 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
             headers = headers,
             cacheKeyHint = cacheKeyHint,
         )
-        if (preparedLocalMp3Uri == null && isRemoteHttp && DesktopAudioCacheTranscoder.findFfmpegExecutable() != null) {
-            return Result.failure(java.io.IOException("Failed to stream and prepare desktop audio for playback"))
-        }
         val proxy = if (preparedLocalMp3Uri == null && (isRemoteHttp || headers.isNotEmpty())) {
             try {
                 LocalHeaderProxy(targetUrl = mediaUri, headers = headers)
@@ -187,6 +184,16 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
     ) : DesktopMediaHandle {
 
         private val disposed = AtomicBoolean(false)
+        @Volatile private var cachedPositionMs: Long = 0L
+        @Volatile private var cachedDurationMs: Long = 0L
+
+        private val positionListener = ChangeListener<Duration> { _, _, newTime ->
+            if (!disposed.get()) cachedPositionMs = toValidMillis(newTime)
+        }
+
+        private val durationListener = ChangeListener<Duration> { _, _, newDuration ->
+            if (!disposed.get()) cachedDurationMs = toValidMillis(newDuration)
+        }
 
         private val statusListener = ChangeListener<MediaPlayer.Status> { _, _, newStatus ->
             if (disposed.get()) return@ChangeListener
@@ -223,6 +230,8 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                 if (!disposed.get()) callbacks.onEndOfMedia()
             }
             player.statusProperty().addListener(statusListener)
+            player.currentTimeProperty().addListener(positionListener)
+            player.totalDurationProperty().addListener(durationListener)
         }
 
         /**
@@ -301,6 +310,8 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                 player.onEndOfMedia = null
                 try {
                     player.statusProperty().removeListener(statusListener)
+                    player.currentTimeProperty().removeListener(positionListener)
+                    player.totalDurationProperty().removeListener(durationListener)
                 } catch (_: Exception) {
                     // Status listener already detached during player teardown.
                 }
@@ -322,7 +333,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun currentPositionMs(): Long {
             if (disposed.get()) return 0L
-            return toValidMillis(player.currentTime)
+            return cachedPositionMs
         }
 
         /**
@@ -331,7 +342,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun durationMs(): Long {
             if (disposed.get()) return 0L
-            return toValidMillis(player.totalDuration)
+            return cachedDurationMs
         }
 
         /**
