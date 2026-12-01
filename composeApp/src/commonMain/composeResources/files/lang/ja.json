@@ -295,5 +295,8 @@
     "no_results": "結果が見つかりません",
     "no_results_hint": "別のキーワードを試すかフィルターを調整してください。",
     "clear_filters": "フィルターをクリア",
-    "trending_now": "急上昇"
+    "trending_now": "急上昇",
+    "nav_you": "あなた",
+    "album_no_tracks": "このアルバムの曲が見つかりません。",
+    "artist_no_tracks": "このアーティストの曲が見つかりません。"
 }

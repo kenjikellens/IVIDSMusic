@@ -295,5 +295,8 @@
     "no_results": "Nessun risultato trovato",
     "no_results_hint": "Prova un altro termine o modifica i filtri.",
     "clear_filters": "Cancella filtri",
-    "trending_now": "Di tendenza ora"
+    "trending_now": "Di tendenza ora",
+    "nav_you": "Tu",
+    "album_no_tracks": "Nessun brano trovato per questo album.",
+    "artist_no_tracks": "Nessun brano trovato per questo artista."
 }

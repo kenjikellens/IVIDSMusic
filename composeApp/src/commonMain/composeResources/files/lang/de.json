@@ -295,5 +295,8 @@
     "no_results": "Keine Ergebnisse gefunden",
     "no_results_hint": "Versuche einen anderen Suchbegriff oder passe die Filter an.",
     "clear_filters": "Filter zurücksetzen",
-    "trending_now": "Gerade beliebt"
+    "trending_now": "Gerade beliebt",
+    "nav_you": "Du",
+    "album_no_tracks": "Keine Titel für dieses Album gefunden.",
+    "artist_no_tracks": "Keine Titel für diesen Künstler gefunden."
 }

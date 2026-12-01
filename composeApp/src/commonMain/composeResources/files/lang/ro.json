@@ -295,5 +295,8 @@
     "no_results": "Nu s-au găsit rezultate",
     "no_results_hint": "Încearcă alt termen sau ajustează filtrele.",
     "clear_filters": "Șterge filtrele",
-    "trending_now": "În tendințe acum"
+    "trending_now": "În tendințe acum",
+    "nav_you": "Tu",
+    "album_no_tracks": "Nu s-au găsit piese pentru acest album.",
+    "artist_no_tracks": "Nu s-au găsit piese pentru acest artist."
 }

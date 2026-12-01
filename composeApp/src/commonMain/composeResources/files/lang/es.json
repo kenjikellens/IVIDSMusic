@@ -295,5 +295,8 @@
     "no_results": "No se encontraron resultados",
     "no_results_hint": "Prueba con otro término o ajusta los filtros.",
     "clear_filters": "Borrar filtros",
-    "trending_now": "Tendencias ahora"
+    "trending_now": "Tendencias ahora",
+    "nav_you": "Tú",
+    "album_no_tracks": "No se encontraron canciones para este álbum.",
+    "artist_no_tracks": "No se encontraron canciones para este artista."
 }

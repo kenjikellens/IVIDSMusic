@@ -295,5 +295,8 @@
     "no_results": "未找到结果",
     "no_results_hint": "请尝试其他关键词或调整筛选条件。",
     "clear_filters": "清除筛选",
-    "trending_now": "当前热门"
+    "trending_now": "当前热门",
+    "nav_you": "你",
+    "album_no_tracks": "未找到此专辑的曲目。",
+    "artist_no_tracks": "未找到此艺术家的曲目。"
 }

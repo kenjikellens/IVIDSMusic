@@ -295,5 +295,8 @@
     "no_results": "Nenhum resultado encontrado",
     "no_results_hint": "Tente outro termo ou ajuste seus filtros.",
     "clear_filters": "Limpar filtros",
-    "trending_now": "Em alta agora"
+    "trending_now": "Em alta agora",
+    "nav_you": "Você",
+    "album_no_tracks": "Nenhuma faixa encontrada para este álbum.",
+    "artist_no_tracks": "Nenhuma faixa encontrada para este artista."
 }

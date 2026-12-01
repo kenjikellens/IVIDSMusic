@@ -295,5 +295,8 @@
     "no_results": "Aucun résultat trouvé",
     "no_results_hint": "Essayez un autre terme ou ajustez vos filtres.",
     "clear_filters": "Effacer les filtres",
-    "trending_now": "Tendances actuelles"
+    "trending_now": "Tendances actuelles",
+    "nav_you": "Vous",
+    "album_no_tracks": "Aucun titre trouvé pour cet album.",
+    "artist_no_tracks": "Aucun titre trouvé pour cet artiste."
 }

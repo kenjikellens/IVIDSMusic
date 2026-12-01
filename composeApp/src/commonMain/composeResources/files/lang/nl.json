@@ -295,5 +295,8 @@
     "no_results": "Geen resultaten gevonden",
     "no_results_hint": "Probeer een andere zoekterm of pas je filters aan.",
     "clear_filters": "Filters wissen",
-    "trending_now": "Populair nu"
+    "trending_now": "Populair nu",
+    "nav_you": "Jij",
+    "album_no_tracks": "Geen nummers gevonden voor dit album.",
+    "artist_no_tracks": "Geen nummers gevonden voor deze artiest."
 }
