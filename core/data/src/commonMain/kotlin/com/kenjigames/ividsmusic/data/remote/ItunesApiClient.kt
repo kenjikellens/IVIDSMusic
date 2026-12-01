@@ -56,6 +56,32 @@ class ItunesApiClient(
         AppResult.Success(tracks)
     }
 
+    /** Fetches top chart albums from Apple Music's public RSS feed without requiring an API key. */
+    suspend fun getChartAlbums(
+        limit: Int = 25,
+        country: String = "us"
+    ): AppResult<List<Album>> = safeRequest {
+        val clamped = limit.coerceIn(1, 50)
+        val response = httpClient.get("$APPLE_RSS_BASE_URL/api/v2/${country.lowercase()}/music/most-played/$clamped/albums.json")
+        if (!response.status.isSuccess()) {
+            throw ItunesHttpException(response.status.value, "Apple RSS HTTP ${response.status.value}")
+        }
+        val payload = json.decodeFromString(AppleRssResponse.serializer(), response.bodyAsText())
+        val albums = payload.feed.results
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .map { item ->
+                Album(
+                    id = item.id,
+                    title = item.name,
+                    artist = item.artistName.ifBlank { "Unknown Artist" },
+                    artistId = item.artistId.orEmpty(),
+                    coverUrl = upgradeArtwork(item.artworkUrl100),
+                    releaseYear = parseYear(item.releaseDate)
+                )
+            }
+        AppResult.Success(albums)
+    }
+
     /** Searches iTunes song items matching [query] with offset pagination and optional [yearRange] filter. */
     suspend fun searchTracks(
         query: String,

@@ -63,6 +63,12 @@ interface MusicDiscoveryRepository {
     /** Retrieves top global chart tracks up to [limit] items. */
     suspend fun getChartTracks(limit: Int = 20): AppResult<List<Track>>
 
+    /** Retrieves top chart artists with portrait artwork up to [limit] items. */
+    suspend fun getChartArtists(limit: Int = 20): AppResult<List<Artist>> = AppResult.Success(emptyList())
+
+    /** Retrieves top chart albums up to [limit] items. */
+    suspend fun getChartAlbums(limit: Int = 20): AppResult<List<Album>> = AppResult.Success(emptyList())
+
     /** Fetches full metadata including album release year and genre tags for [trackId]. */
     suspend fun getTrackDetails(trackId: String): AppResult<Track>
 

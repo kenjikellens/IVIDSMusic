@@ -116,6 +116,32 @@ class DeezerApiClient(
         AppResult.Success(payload.data.map { mapTrack(it) })
     }
 
+    /** Fetches top chart artists with portrait artwork up to [limit] items. */
+    suspend fun getChartArtists(limit: Int = 20): AppResult<List<Artist>> = safeRequest {
+        val payload = getJson<DeezerListResponse<DeezerArtistDto>>("chart/0/artists") {
+            parameter("limit", limit)
+        }
+        payload.error?.let { err ->
+            return@safeRequest AppResult.Failure(
+                DomainError.Network(err.message ?: "Deezer chart artists error", err.code)
+            )
+        }
+        AppResult.Success(payload.data.map(::mapArtist))
+    }
+
+    /** Fetches top chart albums up to [limit] items. */
+    suspend fun getChartAlbums(limit: Int = 20): AppResult<List<Album>> = safeRequest {
+        val payload = getJson<DeezerListResponse<DeezerAlbumDto>>("chart/0/albums") {
+            parameter("limit", limit)
+        }
+        payload.error?.let { err ->
+            return@safeRequest AppResult.Failure(
+                DomainError.Network(err.message ?: "Deezer chart albums error", err.code)
+            )
+        }
+        AppResult.Success(payload.data.map { mapAlbum(it) })
+    }
+
     /** Loads curated genre chart rows concurrently, limiting each shelf to one track per artist (max 12). */
     suspend fun getGenreCharts(genres: List<String>): AppResult<List<CategoryRow>> = safeRequest {
         val rows = coroutineScope {

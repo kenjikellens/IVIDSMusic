@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -58,6 +59,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.Artist
@@ -152,11 +154,15 @@ fun SearchScreen(
         maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 18.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val gridColumns = remember(metrics.isCompactMobile, maxWidth) {
+                resolveSearchGridColumns(metrics.isCompactMobile, maxWidth)
+            }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 18.dp else 12.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
             item(key = "search_controls") {
                 SearchControlsHeader(
                     state = state,
@@ -218,7 +224,7 @@ fun SearchScreen(
                                     tracks = popularTen,
                                     queueTracks = state.trendingTracks,
                                     asGrid = state.songsViewAsGrid,
-                                    isCompactMobile = metrics.isCompactMobile,
+                                    columns = gridColumns,
                                     playerState = playerState,
                                     likedIds = likedIds,
                                     downloadedIds = downloadedIds,
@@ -246,7 +252,7 @@ fun SearchScreen(
                                 keyPrefix = "disc_alg",
                                 title = strings["top_albums_header"],
                                 albums = state.discoveryAlbums,
-                                isCompactMobile = metrics.isCompactMobile,
+                                columns = gridColumns,
                                 gutter = gutter,
                                 onOpenAlbum = onOpenAlbum,
                                 onOpenArtist = onOpenArtist
@@ -259,7 +265,7 @@ fun SearchScreen(
                                 tracks = state.trendingTracks,
                                 queueTracks = state.trendingTracks,
                                 asGrid = state.songsViewAsGrid,
-                                isCompactMobile = metrics.isCompactMobile,
+                                columns = gridColumns,
                                 playerState = playerState,
                                 likedIds = likedIds,
                                 downloadedIds = downloadedIds,
@@ -275,7 +281,7 @@ fun SearchScreen(
                                 keyPrefix = "disc_ag",
                                 title = strings["top_artists_header"],
                                 artists = state.discoveryArtists,
-                                isCompactMobile = metrics.isCompactMobile,
+                                columns = gridColumns,
                                 gutter = gutter,
                                 onOpenArtist = onOpenArtist
                             )
@@ -335,131 +341,49 @@ fun SearchScreen(
 
                 if (state.artists.isNotEmpty()) {
                     if (state.filterType == SearchFilterType.ARTIST) {
-                        val columns = if (metrics.isCompactMobile) 2 else 5
-                        item(key = "artists_grid_header") {
-                            SearchSectionHeader(
-                                title = strings["artists"],
-                                showSeeAll = false,
-                                gutter = gutter,
-                                onSeeAll = {}
-                            )
-                        }
-                        items(state.artists.chunked(columns), key = { row -> "ag_${row.first().id}" }) { rowArtists ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                rowArtists.forEach { artist ->
-                                    MusicCard(
-                                        title = artist.name,
-                                        subtitle = strings["artists"],
-                                        artworkUrl = artist.coverUrl,
-                                        isCircular = true,
-                                        onClick = { onOpenArtist(artist.id, artist.name) },
-                                        contextMenuItems = listOf(
-                                            CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                repeat(columns - rowArtists.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
+                        searchArtistsGrid(
+                            keyPrefix = "ag",
+                            title = strings["artists"],
+                            artists = state.artists,
+                            columns = gridColumns,
+                            gutter = gutter,
+                            onOpenArtist = onOpenArtist
+                        )
                     } else {
-                        item(key = "artists_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SearchSectionHeader(
-                                    title = strings["artists"],
-                                    showSeeAll = state.filterType == SearchFilterType.ALL,
-                                    gutter = gutter,
-                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ARTIST) }
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = gutter),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    items(state.artists, key = { "sa_${it.id}" }) { artist ->
-                                        MusicCard(
-                                            title = artist.name,
-                                            subtitle = strings["artists"],
-                                            artworkUrl = artist.coverUrl,
-                                            isCircular = true,
-                                            onClick = { onOpenArtist(artist.id, artist.name) },
-                                            contextMenuItems = listOf(
-                                                CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        searchArtistsShelf(
+                            key = "artists_section",
+                            title = strings["artists"],
+                            artists = state.artists,
+                            showSeeAll = state.filterType == SearchFilterType.ALL,
+                            gutter = gutter,
+                            onSeeAll = { viewModel.setFilterType(SearchFilterType.ARTIST) },
+                            onOpenArtist = onOpenArtist
+                        )
                     }
                 }
 
                 if (state.albums.isNotEmpty()) {
                     if (state.filterType == SearchFilterType.ALBUM) {
-                        val columns = if (metrics.isCompactMobile) 2 else 5
-                        item(key = "albums_grid_header") {
-                            SearchSectionHeader(
-                                title = strings["albums"],
-                                showSeeAll = false,
-                                gutter = gutter,
-                                onSeeAll = {}
-                            )
-                        }
-                        items(state.albums.chunked(columns), key = { row -> "alg_${row.first().id}" }) { rowAlbums ->
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(14.dp)
-                            ) {
-                                rowAlbums.forEach { album ->
-                                    MusicCard(
-                                        title = album.title,
-                                        subtitle = album.artist,
-                                        artworkUrl = album.coverUrl,
-                                        badgeText = album.releaseYear?.toString(),
-                                        onClick = { onOpenAlbum(album.id) },
-                                        contextMenuItems = listOf(
-                                            CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
-                                        ),
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                repeat(columns - rowAlbums.size) {
-                                    Spacer(modifier = Modifier.weight(1f))
-                                }
-                            }
-                        }
+                        searchAlbumsGrid(
+                            keyPrefix = "alg",
+                            title = strings["albums"],
+                            albums = state.albums,
+                            columns = gridColumns,
+                            gutter = gutter,
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist
+                        )
                     } else {
-                        item(key = "albums_section") {
-                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                SearchSectionHeader(
-                                    title = strings["albums"],
-                                    showSeeAll = state.filterType == SearchFilterType.ALL,
-                                    gutter = gutter,
-                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ALBUM) }
-                                )
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = gutter),
-                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
-                                ) {
-                                    items(state.albums, key = { "sal_${it.id}" }) { album ->
-                                        MusicCard(
-                                            title = album.title,
-                                            subtitle = album.artist,
-                                            artworkUrl = album.coverUrl,
-                                            badgeText = album.releaseYear?.toString(),
-                                            onClick = { onOpenAlbum(album.id) },
-                                            contextMenuItems = listOf(
-                                                CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        searchAlbumsShelf(
+                            key = "albums_section",
+                            title = strings["albums"],
+                            albums = state.albums,
+                            showSeeAll = state.filterType == SearchFilterType.ALL,
+                            gutter = gutter,
+                            onSeeAll = { viewModel.setFilterType(SearchFilterType.ALBUM) },
+                            onOpenAlbum = onOpenAlbum,
+                            onOpenArtist = onOpenArtist
+                        )
                     }
                 }
 
@@ -473,17 +397,21 @@ fun SearchScreen(
                             onSeeAll = { viewModel.setFilterType(SearchFilterType.SONG) }
                         )
                     }
-                    items(remainingSongs, key = { "ss_${it.id}" }) { track ->
-                        TrackItem(
-                            state = TrackItemState(
-                                track = track,
-                                isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                                isLiked = track.id in likedIds || track.isLiked,
-                                isDownloaded = track.id in downloadedIds || track.isDownloaded
-                            ),
-                            style = TrackDisplayStyle.LIST,
-                            actions = trackActions.forTrack(track, state.songs)
-                        )
+                    item(key = "songs_list_group") {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            remainingSongs.forEach { track ->
+                                TrackItem(
+                                    state = TrackItemState(
+                                        track = track,
+                                        isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                                        isLiked = track.id in likedIds || track.isLiked,
+                                        isDownloaded = track.id in downloadedIds || track.isDownloaded
+                                    ),
+                                    style = TrackDisplayStyle.LIST,
+                                    actions = trackActions.forTrack(track, state.songs)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -506,6 +434,7 @@ fun SearchScreen(
                     }
                 }
             }
+        }
         }
     }
 }
@@ -737,18 +666,26 @@ private fun LazyListScope.searchAlbumsShelf(
 }
 
 /**
+ * Computes responsive grid columns: 2 on portrait mobile, 4-5 on landscape mobile, and 5-7 on desktop.
+ */
+private fun resolveSearchGridColumns(isCompactMobile: Boolean, maxWidth: Dp): Int = when {
+    !isCompactMobile -> (maxWidth / 172.dp).toInt().coerceIn(5, 7)
+    maxWidth >= 520.dp -> (maxWidth / 145.dp).toInt().coerceIn(4, 5)
+    else -> 2
+}
+
+/**
  * Emits a responsive multi-column grid of albums onto a [LazyListScope].
  */
 private fun LazyListScope.searchAlbumsGrid(
     keyPrefix: String,
     title: String,
     albums: List<Album>,
-    isCompactMobile: Boolean,
-    gutter: androidx.compose.ui.unit.Dp,
+    columns: Int,
+    gutter: Dp,
     onOpenAlbum: (String) -> Unit,
     onOpenArtist: (String, String) -> Unit
 ) {
-    val columns = if (isCompactMobile) 2 else 5
     item(key = "${keyPrefix}_header") {
         SearchSectionHeader(title = title, showSeeAll = false, gutter = gutter, onSeeAll = {})
     }
@@ -822,11 +759,10 @@ private fun LazyListScope.searchArtistsGrid(
     keyPrefix: String,
     title: String,
     artists: List<Artist>,
-    isCompactMobile: Boolean,
-    gutter: androidx.compose.ui.unit.Dp,
+    columns: Int,
+    gutter: Dp,
     onOpenArtist: (String, String) -> Unit
 ) {
-    val columns = if (isCompactMobile) 2 else 5
     item(key = "${keyPrefix}_header") {
         SearchSectionHeader(title = title, showSeeAll = false, gutter = gutter, onSeeAll = {})
     }
@@ -865,12 +801,12 @@ private fun LazyListScope.searchSongsListOrGrid(
     tracks: List<Track>,
     queueTracks: List<Track>,
     asGrid: Boolean,
-    isCompactMobile: Boolean,
+    columns: Int,
     playerState: PlayerUiState,
     likedIds: Set<String>,
     downloadedIds: Set<String>,
     trackActions: TrackActionsFactory,
-    gutter: androidx.compose.ui.unit.Dp,
+    gutter: Dp,
     onToggleViewMode: (Boolean) -> Unit,
     showDiscoverMore: Boolean,
     onDiscoverMore: () -> Unit
@@ -899,7 +835,6 @@ private fun LazyListScope.searchSongsListOrGrid(
     }
 
     if (asGrid) {
-        val columns = if (isCompactMobile) 2 else 5
         items(tracks.chunked(columns), key = { row -> "${keyPrefix}_grid_${row.first().id}" }) { rowTracks ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
@@ -924,17 +859,21 @@ private fun LazyListScope.searchSongsListOrGrid(
             }
         }
     } else {
-        items(tracks, key = { "${keyPrefix}_list_${it.id}" }) { track ->
-            TrackItem(
-                state = TrackItemState(
-                    track = track,
-                    isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                    isLiked = track.id in likedIds || track.isLiked,
-                    isDownloaded = track.id in downloadedIds || track.isDownloaded
-                ),
-                style = TrackDisplayStyle.LIST,
-                actions = trackActions.forTrack(track, queueTracks)
-            )
+        item(key = "${keyPrefix}_list_group") {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                tracks.forEach { track ->
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = track.id in downloadedIds || track.isDownloaded
+                        ),
+                        style = TrackDisplayStyle.LIST,
+                        actions = trackActions.forTrack(track, queueTracks)
+                    )
+                }
+            }
         }
     }
 

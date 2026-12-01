@@ -73,7 +73,7 @@ class SearchViewModel(
     }
 
     /**
-     * Loads real chart trending tracks, albums, and artists once for the empty Search state.
+     * Loads real chart trending tracks, chart albums, and chart artists concurrently.
      */
     fun loadDiscoveryIfNeeded() {
         val current = _uiState.value
@@ -82,43 +82,48 @@ class SearchViewModel(
         }
         scope.launch {
             _uiState.update { it.copy(isDiscoveryLoading = true) }
-            val chartsJob = async { discoveryRepository.getChartTracks(limit = 40) }
-            val genresJob = async { discoveryRepository.getGenreCharts() }
-            val chartTracks = chartsJob.await().getOrNull().orEmpty()
-            val genreTracks = genresJob.await().getOrNull().orEmpty().flatMap { it.tracks }
-            val combined = (chartTracks + genreTracks).distinctBy { it.id }
-            val albums = combined
-                .asSequence()
-                .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
-                .distinctBy { it.albumId }
-                .take(30)
-                .map { t ->
-                    Album(
-                        id = t.albumId,
-                        title = t.album,
-                        artist = t.artist,
-                        artistId = t.artistId,
-                        coverUrl = t.coverUrl.orEmpty(),
-                        releaseYear = t.releaseYear
-                    )
-                }
-                .toList()
-            val artists = combined
-                .asSequence()
-                .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
-                .distinctBy { it.artistId }
-                .take(30)
-                .map { t ->
-                    Artist(
-                        id = t.artistId,
-                        name = t.artist,
-                        coverUrl = t.coverUrl.orEmpty()
-                    )
-                }
-                .toList()
+            val tracksJob = async { discoveryRepository.getChartTracks(limit = 40) }
+            val albumsJob = async { discoveryRepository.getChartAlbums(limit = 30) }
+            val artistsJob = async { discoveryRepository.getChartArtists(limit = 30) }
+
+            val chartTracks = tracksJob.await().getOrNull().orEmpty()
+            val chartAlbums = albumsJob.await().getOrNull().orEmpty()
+            val chartArtists = artistsJob.await().getOrNull().orEmpty()
+
+            val albums = chartAlbums.ifEmpty {
+                chartTracks.asSequence()
+                    .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
+                    .distinctBy { it.albumId }
+                    .take(30)
+                    .map { t ->
+                        Album(
+                            id = t.albumId,
+                            title = t.album,
+                            artist = t.artist,
+                            artistId = t.artistId,
+                            coverUrl = t.coverUrl.orEmpty(),
+                            releaseYear = t.releaseYear
+                        )
+                    }
+                    .toList()
+            }
+            val artists = chartArtists.ifEmpty {
+                chartTracks.asSequence()
+                    .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
+                    .distinctBy { it.artistId }
+                    .take(30)
+                    .map { t ->
+                        Artist(
+                            id = t.artistId,
+                            name = t.artist,
+                            coverUrl = t.coverUrl.orEmpty()
+                        )
+                    }
+                    .toList()
+            }
             _uiState.update {
                 it.copy(
-                    trendingTracks = combined.take(40),
+                    trendingTracks = chartTracks.take(40),
                     discoveryAlbums = albums,
                     discoveryArtists = artists,
                     isDiscoveryLoading = false

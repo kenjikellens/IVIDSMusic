@@ -188,6 +188,26 @@ class CompositeMusicDiscoveryRepository(
         }
     }
 
+    /** Retrieves top chart artists with portrait artwork, cached for 15 minutes. */
+    override suspend fun getChartArtists(limit: Int): AppResult<List<Artist>> =
+        cached("chart_artists:$limit") {
+            deezerClient.getChartArtists(limit)
+        }
+
+    /** Retrieves top chart albums by combining Deezer and Apple Music RSS album charts. */
+    override suspend fun getChartAlbums(limit: Int): AppResult<List<Album>> =
+        cached("chart_albums:$limit") {
+            coroutineScope {
+                val deezerJob = async { deezerClient.getChartAlbums(limit) }
+                val appleJob = async { itunesClient.getChartAlbums(limit) }
+                val deezerRes = deezerJob.await()
+                val appleAlbums = (appleJob.await() as? AppResult.Success)?.data.orEmpty()
+                val deezerAlbums = (deezerRes as? AppResult.Success)?.data.orEmpty()
+                val merged = mergeAndRankAlbums(deezerAlbums, appleAlbums, limit)
+                if (merged.isNotEmpty()) AppResult.Success(merged) else deezerRes
+            }
+        }
+
     /** Retrieves detailed track metadata with automatic iTunes lookup fallback. */
     override suspend fun getTrackDetails(trackId: String): AppResult<Track> {
         if (trackId.isBlank()) {
@@ -339,6 +359,42 @@ internal fun mergeAndRankCharts(
         .sortedByDescending { it.score }
         .take(limit)
         .map { it.track }
+}
+
+/**
+ * Combines [deezerAlbums] and [appleAlbums] using rank-based points plus a consensus bonus.
+ */
+internal fun mergeAndRankAlbums(
+    deezerAlbums: List<Album>,
+    appleAlbums: List<Album>,
+    limit: Int
+): List<Album> {
+    if (deezerAlbums.isEmpty() && appleAlbums.isEmpty()) return emptyList()
+    val maxRankScore = maxOf(deezerAlbums.size, appleAlbums.size, 1)
+    data class ScoredAlbum(val album: Album, var score: Int, val sources: MutableSet<String>)
+
+    val scored = linkedMapOf<String, ScoredAlbum>()
+
+    fun record(albums: List<Album>, source: String) {
+        albums.forEachIndexed { index, album ->
+            val key = chartMatchKey(album.title, album.artist)
+            val points = (maxRankScore - index).coerceAtLeast(1)
+            val existing = scored[key]
+            if (existing == null) {
+                scored[key] = ScoredAlbum(album = album, score = points, sources = mutableSetOf(source))
+            } else if (existing.sources.add(source)) {
+                existing.score += points + 15
+            }
+        }
+    }
+
+    record(deezerAlbums, "deezer")
+    record(appleAlbums, "apple")
+
+    return scored.values
+        .sortedByDescending { it.score }
+        .take(limit)
+        .map { it.album }
 }
 
 /**

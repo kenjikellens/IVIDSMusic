@@ -66,20 +66,23 @@ class HomeViewModel(
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val chartsJob = async { discoveryRepository.getGenreCharts() }
             val chartTracksJob = async { discoveryRepository.getChartTracks(limit = 30) }
+            val chartArtistsJob = async { discoveryRepository.getChartArtists(limit = 12) }
+            val chartAlbumsJob = async { discoveryRepository.getChartAlbums(limit = 12) }
 
             val chartsResult = chartsJob.await()
             val chartTracks = chartTracksJob.await().getOrNull().orEmpty()
+            val chartArtists = chartArtistsJob.await().getOrNull().orEmpty()
+            val chartAlbums = chartAlbumsJob.await().getOrNull().orEmpty()
 
             when (chartsResult) {
                 is AppResult.Success -> {
                     val rows = chartsResult.data.filter { it.tracks.isNotEmpty() }
                     val sourceTracks = chartTracks + rows.flatMap { it.tracks }
-                    val artists = extractTopArtists(sourceTracks)
-                    val derivedAlbums = extractTopAlbums(sourceTracks)
-                    val albums = if (derivedAlbums.size >= 4) {
-                        derivedAlbums
-                    } else {
-                        discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
+                    val artists = chartArtists.ifEmpty { extractTopArtists(sourceTracks) }
+                    val albums = chartAlbums.ifEmpty {
+                        val derived = extractTopAlbums(sourceTracks)
+                        if (derived.size >= 4) derived
+                        else discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
                     }
                     val featured = chartTracks.firstOrNull() ?: rows.firstOrNull()?.tracks?.firstOrNull()
                     _uiState.update {
