@@ -101,7 +101,7 @@ fun MusicCard(
 
     val cardHoverColor = rememberArtworkHoverColor(
         artworkUrl = artworkUrl,
-        fallbackColor = Color(0x1EFFFFFF),
+        fallbackColor = IvidsColorTokens.HoverOverlay,
         alpha = 0.24f
     )
     val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)

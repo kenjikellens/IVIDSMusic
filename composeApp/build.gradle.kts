@@ -89,8 +89,8 @@ android {
         applicationId = "com.kenjigames.ividsmusic"
         minSdk = 24
         targetSdk = 36
-        versionCode = 34
-        versionName = "0.3.0"
+        versionCode = 35
+        versionName = "0.3.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -167,7 +167,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.AppImage)
             packageName = "IVIDS Music"
-            packageVersion = "0.3.0"
+            packageVersion = "0.3.1"
             description = "IVIDS Music — High-Fidelity Native Music Player & Downloader"
             vendor = "KenjiGames"
             appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))

@@ -4,13 +4,8 @@ cd /d "%~dp0"
 
 if /i "%~1"=="--dev" goto :run_gradle
 
-if exist "dist\IVIDSMusic_PC\IVIDS Music.exe" (
-    start "" "dist\IVIDSMusic_PC\IVIDS Music.exe"
-    exit /b 0
-)
-
-if exist "composeApp\build\compose\binaries\main\app\IVIDS Music\IVIDS Music.exe" (
-    start "" "composeApp\build\compose\binaries\main\app\IVIDS Music\IVIDS Music.exe"
+if exist "IVIDSMusic.exe" (
+    start "" "IVIDSMusic.exe"
     exit /b 0
 )
 

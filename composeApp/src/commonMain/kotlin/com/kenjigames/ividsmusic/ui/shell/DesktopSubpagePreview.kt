@@ -142,7 +142,7 @@ internal fun DesktopFloatingSubpageCard(
                 BlurredArtworkBackdrop(
                     artworkUrl = artworkUrl,
                     tintColor = null,
-                    scrimAlpha = 0.72f,
+                    scrimAlpha = 0.62f,
                     fallbackColor = IvidsColorTokens.VinylSurface,
                     modifier = Modifier.matchParentSize()
                 )
@@ -152,8 +152,8 @@ internal fun DesktopFloatingSubpageCard(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.16f),
-                                    Color.Black.copy(alpha = 0.68f)
+                                    Color.White.copy(alpha = 0.05f),
+                                    Color.Transparent
                                 )
                             )
                         )

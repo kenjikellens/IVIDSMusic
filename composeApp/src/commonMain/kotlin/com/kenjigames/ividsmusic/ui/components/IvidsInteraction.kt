@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
@@ -267,7 +268,8 @@ fun rememberDelayedOnClick(
 
 /**
  * Samples the dominant accent color from [artworkUrl] via [ColorExtractor] for song, album, and
- * artist hover fills, falling back to [fallbackColor] when disabled, blank, or monochrome.
+ * artist hover fills, brightening it toward white with translucent alpha and falling back to
+ * [fallbackColor] when disabled, blank, or monochrome.
  */
 @Composable
 fun rememberArtworkHoverColor(
@@ -287,7 +289,9 @@ fun rememberArtworkHoverColor(
         }
     }
 
-    val target = extractedColor?.copy(alpha = alpha) ?: fallbackColor
+    val lightenedTint = extractedColor?.let { lerpColor(it, Color.White, 0.55f) }
+    val targetAlpha = alpha.coerceIn(0.20f, 0.28f)
+    val target = lightenedTint?.copy(alpha = targetAlpha) ?: fallbackColor
     val animated by animateColorAsState(
         targetValue = target,
         animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),

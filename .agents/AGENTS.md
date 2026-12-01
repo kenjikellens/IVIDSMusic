@@ -8,7 +8,7 @@ Build across the shared Kotlin Multiplatform modules (`:composeApp`, `:core:doma
 
 Switch the adaptive UI cleanly via `ShellMode`: render Mobile chrome (`< 600.dp`) with top header, bottom bar, and swipeable `MiniPlayerBar`, and Desktop/TV chrome (`>= 600.dp`) with `SidebarNavigationRail` (collapsible below `880.dp`), `DesktopTopBar`, `DesktopPlayerDeck`, and `QueueSideSheet`. Keep Desktop reading width constrained inside ergonomic containers (`880.dp` to `1360.dp`).
 
-After every Desktop, Android, UI, or core edit turn, ALWAYS run `:composeApp:desktopTest`, `:composeApp:assembleRelease`, `:composeApp:createDistributable`, and `:composeApp:packageExe` in a single command that creates the binaries, moves `IVIDSMusic.apk` and `IVIDSMusic.exe` to the workspace root, syncs `dist/IVIDSMusic_PC`, and deletes ALL temporary build/output folders (`composeApp/build/compose/binaries/main/exe`, `composeApp/build/compose/binaries/main/app`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) immediately afterwards.
+After every Desktop, Android, UI, or core edit turn, ALWAYS run `:core:domain:jvmTest`, `:core:data:jvmTest`, `:core:player:jvmTest`, `:composeApp:desktopTest`, `:composeApp:assembleRelease`, and `:composeApp:createDistributable` in a single command that creates the Android APK, moves `IVIDSMusic.apk` to root, packages standalone directly runnable `IVIDSMusic.exe` at workspace root via `.agents/scripts/package-standalone-exe.ps1`, and deletes `dist` plus ALL temporary build/output folders (`composeApp/build/compose/binaries`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) immediately afterwards. `run_pc.bat` must launch root `IVIDSMusic.exe` directly.
 
 ## 2. Clean Kotlin Architecture & OOP Composition
 
@@ -40,7 +40,7 @@ Never use raw Unicode emojis inside UI components or strings. Use Material Round
 
 Never run `git commit` or `git push` autonomously; leave all edits in the working tree unless explicitly instructed to commit, push, or publish a release.
 
-Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only `IVIDSMusic.apk` and `IVIDSMusic.exe` at root with descriptive release titles and changelogs, always moving the compiled EXE/APK to root and deleting temporary staging/build folders (`composeApp/build/compose/binaries/main/exe`, `composeApp/build/compose/binaries/main/app`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) in the same run.
+Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only standalone `IVIDSMusic.apk` and directly runnable `IVIDSMusic.exe` at root with descriptive release titles and changelogs, deleting `dist` and all temporary staging/build folders (`composeApp/build/compose/binaries`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) in the same run.
 
 ## 7. Implementation Plans & Documentation
 

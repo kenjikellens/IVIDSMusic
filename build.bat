@@ -21,33 +21,24 @@ if exist "composeApp\build\outputs\apk\release\composeApp-release.apk" (
 )
 
 echo.
-echo [3/4] Building Windows Desktop App Image and Installer (.exe)...
+echo [3/4] Building Standalone Windows Desktop Executable (IVIDSMusic.exe)...
 call gradlew.bat :composeApp:createDistributable
 if %ERRORLEVEL% NEQ 0 (
     echo [ERROR] Windows Desktop distributable build failed!
     exit /b %ERRORLEVEL%
 )
-if exist "composeApp\build\compose\binaries\main\app\IVIDS Music\IVIDS Music.exe" (
-    if exist "dist\IVIDSMusic_PC" rmdir /s /q "dist\IVIDSMusic_PC"
-    mkdir "dist\IVIDSMusic_PC" >nul 2>nul
-    xcopy /E /I /Y /Q "composeApp\build\compose\binaries\main\app\IVIDS Music\*" "dist\IVIDSMusic_PC\" >nul
-    echo OK Standalone Desktop app ready: dist\IVIDSMusic_PC\IVIDS Music.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File ".agents\scripts\package-standalone-exe.ps1"
+if %ERRORLEVEL% NEQ 0 (
+    echo [ERROR] Standalone Windows EXE packaging failed!
+    exit /b %ERRORLEVEL%
 )
-
-call gradlew.bat :composeApp:packageExe
-if %ERRORLEVEL% EQU 0 (
-    if exist "composeApp\build\compose\binaries\main\exe\*.exe" (
-        for %%f in ("composeApp\build\compose\binaries\main\exe\*.exe") do (
-            copy /Y "%%f" "IVIDSMusic.exe" >nul
-        )
-        echo OK Windows installer packaged: IVIDSMusic.exe
-    )
-) else (
-    echo [WARN] Windows installer packaging skipped or failed; standalone app remains ready at dist\IVIDSMusic_PC\IVIDS Music.exe
-)
+echo OK Standalone Desktop executable ready: IVIDSMusic.exe
 
 echo.
-echo [4/4] Cleaning temporary staging directories...
+echo [4/4] Cleaning temporary build and dist directories...
+if exist "dist" rmdir /s /q "dist"
+if exist "composeApp\build\compose\binaries" rmdir /s /q "composeApp\build\compose\binaries"
+if exist "composeApp\build\outputs\apk" rmdir /s /q "composeApp\build\outputs\apk"
 if exist "..\ividsmusic_release_temp" (
     rmdir /s /q "..\ividsmusic_release_temp"
     echo OK Deleted temporary release directory
@@ -57,6 +48,5 @@ echo.
 echo ============================================================
 echo   SUCCESS: All native binaries built!
 echo   - Android APK (Universal): IVIDSMusic.apk
-echo   - Desktop PC Installer   : IVIDSMusic.exe
-echo   - Desktop PC Portable    : dist\IVIDSMusic_PC\IVIDS Music.exe
+echo   - Desktop PC (Standalone): IVIDSMusic.exe
 echo ============================================================

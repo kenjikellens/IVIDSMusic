@@ -310,7 +310,7 @@ fun <T> IvidsSegmentedBar(
 
         val baseBg = when {
             isSelected -> IvidsColorTokens.ChalkInk
-            else -> Color(0xFF1D1D1D)
+            else -> Color(0x1AFFFFFF)
         }
         val fg by animateColorAsState(
             targetValue = when {
@@ -385,7 +385,7 @@ fun IvidsTonalPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    baseColor: Color = Color(0xFF1D1D1D),
+    baseColor: Color = Color(0x1AFFFFFF),
     hoverColor: Color = IvidsColorTokens.GlassHover,
     hoverStyle: IvidsHoverStyle = IvidsHoverStyle.NEUTRAL,
     contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
@@ -396,7 +396,7 @@ fun IvidsTonalPill(
     val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
     val resolvedBase = if (baseColor == IvidsColorTokens.RecessedTrough || baseColor == IvidsColorTokens.GlassSurface) {
-        Color(0xFF1D1D1D)
+        Color(0x1AFFFFFF)
     } else {
         baseColor
     }

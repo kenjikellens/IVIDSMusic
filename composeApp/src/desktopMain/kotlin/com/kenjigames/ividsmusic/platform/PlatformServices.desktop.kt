@@ -27,7 +27,7 @@ actual class PlatformBridge {
     actual val isDesktop: Boolean = true
     actual val isTvDevice: Boolean = false
     actual val appVersion: String =
-        System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "0.3.0"
+        System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "0.3.1"
 
     /**
      * Opens a Swing folder chooser dialog on the Event Dispatch Thread and invokes [onPicked] with

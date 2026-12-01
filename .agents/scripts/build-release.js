@@ -2,8 +2,8 @@
  * IVIDS Music - Native Multiplatform Release Packager
  *
  * Updates version metadata in Gradle and Desktop platform services, runs unit tests,
- * compiles the universal Android APK (Mobile + TV) and Windows Desktop EXE/app-image,
- * and constructs an orphan Git tag containing only the 2 compiled binaries.
+ * compiles the universal Android APK (Mobile + TV) and standalone Windows Desktop EXE,
+ * and constructs an orphan Git tag containing only the release manifest.
  *
  * Usage:
  *   node .agents/scripts/build-release.js <versionName> [versionCode] [--skip-commit]
@@ -61,18 +61,12 @@ function findArtifactByExt(dir, ext) {
     return path.join(dir, files[0]);
 }
 
-/** Copies a directory tree recursively cleanly replacing [dst]. */
-function copyDirSync(src, dst) {
-    fs.rmSync(dst, { recursive: true, force: true });
-    fs.mkdirSync(dst, { recursive: true });
-    for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
-        const srcPath = path.join(src, entry.name);
-        const dstPath = path.join(dst, entry.name);
-        if (entry.isDirectory()) {
-            copyDirSync(srcPath, dstPath);
-        } else {
-            fs.copyFileSync(srcPath, dstPath);
-        }
+/** Safely removes [targetPath] without aborting the release if a background process locks an old file. */
+function safeRmSync(targetPath) {
+    try {
+        fs.rmSync(targetPath, { recursive: true, force: true });
+    } catch (error) {
+        console.warn(`[Warn] Could not fully remove ${targetPath}: ${error.message}`);
     }
 }
 
@@ -132,36 +126,36 @@ function main() {
         }
     }
 
-    // 2. Run verification tests & build Universal Android APK + Desktop distributable + EXE installer
+    // 2. Run verification tests & build Universal Android APK + Desktop distributable
     const gradleCmd = process.platform === 'win32' ? 'cmd /c gradlew.bat' : './gradlew';
     if (!runCommand(
-        `${gradleCmd} :core:domain:jvmTest :core:data:jvmTest :core:player:jvmTest :composeApp:desktopTest :composeApp:assembleRelease :composeApp:createDistributable :composeApp:packageExe --console=plain`,
+        `${gradleCmd} :core:domain:jvmTest :core:data:jvmTest :core:player:jvmTest :composeApp:desktopTest :composeApp:assembleRelease :composeApp:createDistributable --console=plain`,
         'Gradle verification or release compilation failed'
     )) {
         process.exit(1);
     }
 
-    // 3. Locate compiled artifacts and copy to root & dist/IVIDSMusic_PC
+    // 3. Locate compiled artifacts and package standalone IVIDSMusic.exe + IVIDSMusic.apk at root
     const androidSource = findArtifactByExt(path.join(ROOT_DIR, 'composeApp/build/outputs/apk/release'), '.apk');
-    const pcExeSource = findArtifactByExt(path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/exe'), '.exe');
     const pcDistAppDir = path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/app/IVIDS Music');
 
-    if (!androidSource || !pcExeSource) {
-        console.error('\x1b[31m[Error] Missing Universal Android APK or Windows EXE artifact.\x1b[0m');
+    if (!androidSource || !fs.existsSync(pcDistAppDir)) {
+        console.error('\x1b[31m[Error] Missing Universal Android APK or Windows Desktop distributable.\x1b[0m');
         process.exit(1);
     }
 
     const rootApk = path.join(ROOT_DIR, 'IVIDSMusic.apk');
-    const rootPc = path.join(ROOT_DIR, 'IVIDSMusic.exe');
     fs.copyFileSync(androidSource, rootApk);
-    fs.copyFileSync(pcExeSource, rootPc);
-    if (fs.existsSync(pcDistAppDir)) {
-        copyDirSync(pcDistAppDir, path.join(ROOT_DIR, 'dist/IVIDSMusic_PC'));
+    if (!runCommand(
+        `powershell -NoProfile -ExecutionPolicy Bypass -File ".agents/scripts/package-standalone-exe.ps1" -AppVersion "${targetVersionName}"`,
+        'Standalone Windows EXE packaging failed'
+    )) {
+        process.exit(1);
     }
-    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/exe'), { recursive: true, force: true });
-    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/app'), { recursive: true, force: true });
-    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/outputs/apk'), { recursive: true, force: true });
-    fs.rmSync(path.join(ROOT_DIR, '../ividsmusic_release_temp'), { recursive: true, force: true });
+    safeRmSync(path.join(ROOT_DIR, 'dist'));
+    safeRmSync(path.join(ROOT_DIR, 'composeApp/build/compose/binaries'));
+    safeRmSync(path.join(ROOT_DIR, 'composeApp/build/outputs/apk'));
+    safeRmSync(path.join(ROOT_DIR, '../ividsmusic_release_temp'));
 
     // 4. Create isolated orphan commit & annotated tag (keeps source code out of tag and avoids GitHub's 100 MB Git blob limit)
     const releaseManifest = [
@@ -169,7 +163,7 @@ function main() {
         '',
         'Compiled release binaries are attached as GitHub Release assets:',
         '- IVIDSMusic.apk (Universal Android Mobile & Android TV)',
-        '- IVIDSMusic.exe (Windows Desktop Installer)',
+        '- IVIDSMusic.exe (Windows Desktop Standalone Executable)',
         '',
     ].join('\n');
     const blobManifest = capture('git', ['hash-object', '-w', '--stdin'], releaseManifest);

@@ -5,8 +5,8 @@
  * main should also be pushed.
  *
  * Usage:
- *   node .agents/scripts/publish-release.js v0.2.1
- *   node .agents/scripts/publish-release.js v0.2.1 --push-main
+ *   node .agents/scripts/publish-release.js v0.3.1
+ *   node .agents/scripts/publish-release.js v0.3.1 --notes-file notes.md --push-main
  */
 
 const fs = require('fs');
@@ -84,48 +84,58 @@ function ensureRootAssetsExist() {
     return ASSET_NAMES.map(assetName => path.join(ROOT_DIR, assetName));
 }
 
+/** Builds default fallback markdown release notes when no external `--notes-file` is provided. */
 function releaseNotes(versionName) {
     return [
         `## IVIDS Music ${versionName}`,
         '',
         'Native Kotlin & Compose Multiplatform release featuring adaptive Mobile, Android TV, and Windows Desktop experiences.',
         '',
-        '### Highlights',
-        '- **Instant Progressive Desktop Streaming**: Windows Desktop now starts playback progressively via `ProgressiveMp3StreamProxy` as soon as the first audio buffer is ready, teeing the finished MP3 to disk cache in the background.',
-        '- **Sliding-Window Prefetch & Proactive Autoplay**: `SmartPrefetchCoordinator` pre-caches `N+1` audio bytes (Desktop MP3 cache & Android Media3 `SimpleCache`) and pre-warms `N+2` stream URLs while proactively seeding autoplay radio tracks before the current track ends.',
-        '- **Persistent Video ID Cache & Singleflight Resolution**: Added SQLite `video_id_cache` (with automatic schema migration) and singleflight deduplication in `CompositeStreamResolver` to eliminate duplicate YouTube lookups.',
-        '- **Unified Settings Data Management**: Consolidated Clear Audio Cache, Clear Listening History, Reset Audio Taste, and Reset to Defaults under Settings with destructive styling, confirmation dialogs, and 16-language localization.',
-        '- **Universal Single-APK Packaging**: Unified Android Mobile and Android TV into a single `IVIDSMusic.apk` alongside `IVIDSMusic.exe`.',
-        '',
         '### Distribution Assets',
         '- `IVIDSMusic.apk` (Universal Android Mobile & Android TV Native Compose APK)',
-        '- `IVIDSMusic.exe` (Windows Desktop Native Installer)',
+        '- `IVIDSMusic.exe` (Windows Desktop Standalone Directly Runnable Executable)',
     ].join('\n');
+}
+
+/** Resolves `--notes-file <path>` argument from CLI flags when provided. */
+function parseNotesFileArg(args) {
+    const idx = args.indexOf('--notes-file');
+    if (idx === -1 || idx + 1 >= args.length) return null;
+    return path.resolve(ROOT_DIR, args[idx + 1]);
 }
 
 function main() {
     const args = process.argv.slice(2);
-    const versionArg = args.find(arg => !arg.startsWith('--'));
+    const customNotesPath = parseNotesFileArg(args);
+    const notesFlagIdx = args.indexOf('--notes-file');
+    const versionArg = args.find((arg, idx) => !arg.startsWith('--') && idx !== notesFlagIdx + 1);
     const pushMain = args.includes('--push-main');
 
     const wantsHelp = args.includes('--help') || args.includes('-h');
     if (!versionArg || wantsHelp) {
         console.log('Usage:');
-        console.log('  node .agents/scripts/publish-release.js v0.2.1');
-        console.log('  node .agents/scripts/publish-release.js v0.2.1 --push-main');
+        console.log('  node .agents/scripts/publish-release.js v0.3.1');
+        console.log('  node .agents/scripts/publish-release.js v0.3.1 --notes-file notes.md --push-main');
         process.exit(wantsHelp ? 0 : 1);
     }
 
     const tagName = versionArg.startsWith('v') ? versionArg : `v${versionArg}`;
     const versionName = tagName.replace(/^v/, 'v');
     const title = `Release ${tagName}`;
-    const notesPath = path.join(os.tmpdir(), `ividsmusic-${tagName}-release-notes.md`);
+    const tempNotesPath = path.join(os.tmpdir(), `ividsmusic-${tagName}-release-notes.md`);
+    let resolvedNotesPath = tempNotesPath;
+    let ownsNotesFile = true;
 
     ensureCommand('gh', ['--version']);
     ensureTag(tagName);
     ensureOrphanTag(tagName);
 
-    fs.writeFileSync(notesPath, releaseNotes(versionName), 'utf8');
+    if (customNotesPath && fs.existsSync(customNotesPath)) {
+        resolvedNotesPath = customNotesPath;
+        ownsNotesFile = false;
+    } else {
+        fs.writeFileSync(tempNotesPath, releaseNotes(versionName), 'utf8');
+    }
     const assetPaths = ensureRootAssetsExist();
 
     if (pushMain) {
@@ -143,10 +153,12 @@ function main() {
         '--title',
         title,
         '--notes-file',
-        notesPath,
+        resolvedNotesPath,
     ]);
 
-    fs.rmSync(notesPath, { force: true });
+    if (ownsNotesFile) {
+        fs.rmSync(tempNotesPath, { force: true });
+    }
 
     console.log(`Published ${title}.`);
 }

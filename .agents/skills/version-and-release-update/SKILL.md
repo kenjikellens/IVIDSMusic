@@ -22,13 +22,13 @@ This document defines the strict, standardized protocol for launching new releas
 
 ### 2. Clean Temporary Build Folders and Run the Release Packager Script
 - **ACTION**: Clean up existing temp build/output directories to ensure a clean build and avoid bloated release caches, then execute the release script:
-  1. Clean the Android build caches: Run `./gradlew clean` (or `gradlew clean` on Windows) to fully delete `build` and `app/build` directories.
+  1. Clean the Android build caches if needed: Run `./gradlew clean` (or `gradlew clean` on Windows) to reset `build` directories.
   2. Wipe desktop dist directories: Delete the `dist/` folder at the root of the workspace if present.
   3. Execute:
      ```powershell
      node .agents/scripts/build-release.js <versionName>
      ```
-     *(e.g., `node .agents/scripts/build-release.js 1.2.0`)*
+     *(e.g., `node .agents/scripts/build-release.js 1.2.0`; internally compiles `:composeApp:assembleRelease` -> `IVIDSMusic.apk`, builds `:composeApp:createDistributable`, packs standalone directly runnable `IVIDSMusic.exe` at root via `.agents/scripts/package-standalone-exe.ps1`, and deletes `dist/`, `composeApp/build/compose/binaries`, `composeApp/build/outputs/apk`, and `../ividsmusic_release_temp`.)*
 
 ### 3. Publish Scope Selection
 - **Release-only request**: If the developer/user only asks to make, create, publish, or draft a new release for `vX.Y.Z`, publish only the release tag and GitHub Release. Do **not** push `main`.
@@ -51,15 +51,15 @@ This document defines the strict, standardized protocol for launching new releas
 - **ACTION**: You MUST push the tag and create/publish the formal release on GitHub targeting the tag `vX.Y.Z` to make it fully available for users to download. Use the professional release title and description formulated in Step 1.
 - **Isolate Source Code (GitHub Assets)**: Ensure that only the two compiled universal binaries generated at the tag root are advertised as the main release assets:
   1. `IVIDSMusic.apk` (Universal Android Mobile & Android TV native Compose APK)
-  2. `IVIDSMusic.exe` (Windows Desktop native Compose/jpackage EXE)
+  2. `IVIDSMusic.exe` (Windows Desktop standalone directly runnable EXE)
   (Note: GitHub automatically archives the orphan repository state for this tag, which due to our orphan release flow, will naturally contain ONLY these two compiled binaries and no source code).
-- **Automation Helper**: Prefer the scoped publish helper after the local orphan tag exists:
+- **Automation Helper**: Write descriptive release highlights to a temporary markdown notes file and pass `--notes-file` to the scoped publish helper after the local orphan tag exists:
   ```powershell
   # Release-only request: tag + GitHub Release only
-  node .agents/scripts/publish-release.js vX.Y.Z
+  node .agents/scripts/publish-release.js vX.Y.Z --notes-file path/to/notes.md
 
   # Combined branch + release request: branch + tag + GitHub Release
-  node .agents/scripts/publish-release.js vX.Y.Z --push-main
+  node .agents/scripts/publish-release.js vX.Y.Z --notes-file path/to/notes.md --push-main
   ```
 - **CLI Authentication Fallback**:
   - If the `gh` tool returns a `401 Unauthorized` or requests login, command the developer to run `gh auth login` and re-run the publish helper command (removing the sandboxed dummy token via `$env:GITHUB_TOKEN=$null` on Windows PowerShell).

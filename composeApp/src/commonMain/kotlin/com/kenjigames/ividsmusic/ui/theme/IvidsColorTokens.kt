@@ -17,7 +17,7 @@ object IvidsColorTokens {
     val RecessedTrough: Color = Color(0xFF1C1C1C)
     val HairlineSubtle: Color = Color(0x14FFFFFF)
     val HoverBorder: Color = Color.Transparent
-    val HoverOverlay: Color = Color(0x24FFFFFF)
+    val HoverOverlay: Color = Color(0x30FFFFFF)
 
     val VinylSurface: Color = GlassSurface
     val GrooveElevated: Color = GlassHover
