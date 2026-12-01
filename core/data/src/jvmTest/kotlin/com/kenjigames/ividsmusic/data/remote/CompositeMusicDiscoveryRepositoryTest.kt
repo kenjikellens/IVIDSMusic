@@ -171,4 +171,20 @@ class CompositeMusicDiscoveryRepositoryTest {
         assertEquals(listOf("Electronic"), track.genres)
         assertTrue(track.coverUrl.contains("600x600bb"))
     }
+
+    @Test
+    fun mergeAndRankChartsCombinesDeezerAndAppleConsensus() {
+        val deezer = listOf(
+            com.kenjigames.ividsmusic.domain.model.Track("d1", "Deezer Only Top", "Artist A", durationSeconds = 180),
+            com.kenjigames.ividsmusic.domain.model.Track("d2", "Shared Hit (with Guest)", "Artist B", durationSeconds = 200)
+        )
+        val apple = listOf(
+            com.kenjigames.ividsmusic.domain.model.Track("a1", "Shared Hit", "Artist B & Guest", durationSeconds = 0),
+            com.kenjigames.ividsmusic.domain.model.Track("a2", "Apple Only", "Artist C", durationSeconds = 0)
+        )
+
+        val ranked = mergeAndRankCharts(deezer, apple, limit = 10)
+        assertEquals(3, ranked.size)
+        assertEquals("d2", ranked.first().id)
+    }
 }

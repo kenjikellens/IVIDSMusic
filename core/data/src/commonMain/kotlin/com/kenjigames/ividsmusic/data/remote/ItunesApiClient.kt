@@ -14,6 +14,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -26,6 +27,35 @@ class ItunesApiClient(
     private val json: Json,
     private val baseUrl: String = BASE_URL
 ) {
+    /** Fetches top chart tracks from Apple Music's public RSS feed without requiring an API key. */
+    suspend fun getChartTracks(
+        limit: Int = 25,
+        country: String = "us"
+    ): AppResult<List<Track>> = safeRequest {
+        val clamped = limit.coerceIn(1, 50)
+        val response = httpClient.get("$APPLE_RSS_BASE_URL/api/v2/${country.lowercase()}/music/most-played/$clamped/songs.json")
+        if (!response.status.isSuccess()) {
+            throw ItunesHttpException(response.status.value, "Apple RSS HTTP ${response.status.value}")
+        }
+        val payload = json.decodeFromString(AppleRssResponse.serializer(), response.bodyAsText())
+        val tracks = payload.feed.results
+            .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            .map { item ->
+                Track(
+                    id = item.id,
+                    title = item.name,
+                    artist = item.artistName.ifBlank { "Unknown Artist" },
+                    artistId = item.artistId.orEmpty(),
+                    album = "",
+                    albumId = "",
+                    durationSeconds = 0,
+                    coverUrl = upgradeArtwork(item.artworkUrl100),
+                    releaseYear = parseYear(item.releaseDate)
+                )
+            }
+        AppResult.Success(tracks)
+    }
+
     /** Searches iTunes song items matching [query] with offset pagination and optional [yearRange] filter. */
     suspend fun searchTracks(
         query: String,
@@ -206,7 +236,24 @@ class ItunesApiClient(
 
     private class ItunesHttpException(val statusCode: Int, message: String) : Exception(message)
 
+    @Serializable
+    private data class AppleRssResponse(val feed: AppleRssFeed = AppleRssFeed())
+
+    @Serializable
+    private data class AppleRssFeed(val results: List<AppleRssItem> = emptyList())
+
+    @Serializable
+    private data class AppleRssItem(
+        val id: String = "",
+        val name: String = "",
+        val artistName: String = "",
+        val artistId: String? = null,
+        val artworkUrl100: String? = null,
+        val releaseDate: String? = null
+    )
+
     companion object {
         const val BASE_URL = "https://itunes.apple.com"
+        const val APPLE_RSS_BASE_URL = "https://rss.marketingtools.apple.com"
     }
 }

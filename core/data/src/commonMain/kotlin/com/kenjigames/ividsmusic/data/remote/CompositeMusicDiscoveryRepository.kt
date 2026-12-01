@@ -163,15 +163,27 @@ class CompositeMusicDiscoveryRepository(
     }
 
     /** Retrieves top global chart tracks with iTunes fallback when Deezer fails. */
+    /**
+     * Retrieves top global chart tracks up to [limit] items by combining Deezer and Apple Music
+     * RSS charts with rank-based point scoring (plus a cross-chart consensus bonus).
+     */
     override suspend fun getChartTracks(limit: Int): AppResult<List<Track>> {
         val key = "chart:$limit"
         return cached(key) {
-            val primary = deezerClient.getChartTracks(limit)
-            if (primary is AppResult.Success && primary.data.isNotEmpty()) {
-                primary
-            } else {
-                val fallback = itunesClient.searchTracks("top hits", limit = limit)
-                if (fallback is AppResult.Success && fallback.data.isNotEmpty()) fallback else primary
+            coroutineScope {
+                val deezerJob = async { deezerClient.getChartTracks(limit) }
+                val appleJob = async { itunesClient.getChartTracks(limit) }
+                val deezerRes = deezerJob.await()
+                val appleRes = appleJob.await()
+                val deezerTracks = (deezerRes as? AppResult.Success)?.data.orEmpty()
+                val appleTracks = (appleRes as? AppResult.Success)?.data.orEmpty()
+                val merged = mergeAndRankCharts(deezerTracks, appleTracks, limit)
+                if (merged.isNotEmpty()) {
+                    AppResult.Success(merged)
+                } else {
+                    val fallback = itunesClient.searchTracks("top hits", limit = limit)
+                    if (fallback is AppResult.Success && fallback.data.isNotEmpty()) fallback else deezerRes
+                }
             }
         }
     }
@@ -288,5 +300,62 @@ class CompositeMusicDiscoveryRepository(
         const val DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000L
         private const val MAX_CACHE_ENTRIES = 200
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private const val CROSS_CHART_CONSENSUS_BONUS = 15
     }
+}
+
+/**
+ * Combines [deezerTracks] and [appleTracks] using rank-based points (`maxSize - index`) plus a
+ * consensus bonus when a track charts on both platforms, returning up to [limit] sorted tracks.
+ */
+internal fun mergeAndRankCharts(
+    deezerTracks: List<Track>,
+    appleTracks: List<Track>,
+    limit: Int
+): List<Track> {
+    if (deezerTracks.isEmpty() && appleTracks.isEmpty()) return emptyList()
+    val maxRankScore = maxOf(deezerTracks.size, appleTracks.size, 1)
+    data class ScoredTrack(val track: Track, var score: Int, val sources: MutableSet<String>)
+
+    val scored = linkedMapOf<String, ScoredTrack>()
+
+    fun record(tracks: List<Track>, source: String) {
+        tracks.forEachIndexed { index, track ->
+            val key = chartMatchKey(track.title, track.artist)
+            val points = (maxRankScore - index).coerceAtLeast(1)
+            val existing = scored[key]
+            if (existing == null) {
+                scored[key] = ScoredTrack(track = track, score = points, sources = mutableSetOf(source))
+            } else if (existing.sources.add(source)) {
+                existing.score += points + 15
+            }
+        }
+    }
+
+    record(deezerTracks, "deezer")
+    record(appleTracks, "apple")
+
+    return scored.values
+        .sortedByDescending { it.score }
+        .take(limit)
+        .map { it.track }
+}
+
+/**
+ * Produces a normalized `title|primaryArtist` key for matching tracks across Deezer and Apple charts.
+ */
+internal fun chartMatchKey(title: String, artist: String): String {
+    val cleanTitle = title.lowercase()
+        .replace(Regex("\\([^)]*\\)|\\[[^\\]]*\\]"), " ")
+        .replace(Regex("[^a-z0-9\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    val cleanArtist = artist.lowercase()
+        .split(Regex("\\s*(?:,|&|feat\\.?|ft\\.?|with|x)\\s*"), limit = 2)
+        .firstOrNull()
+        .orEmpty()
+        .replace(Regex("[^a-z0-9\\s]"), " ")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+    return "$cleanTitle|$cleanArtist"
 }
