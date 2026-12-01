@@ -3,10 +3,14 @@ package com.kenjigames.ividsmusic.ui.screens.song
 import androidx.compose.runtime.Immutable
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
+import com.kenjigames.ividsmusic.domain.model.Artist
+import com.kenjigames.ividsmusic.domain.model.MetadataEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
+import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -19,12 +23,15 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Immutable UI state for [SongDetailScreen] holding detailed track metadata, related tracks,
- * and artist discography shelves.
+ * Immutable UI state for [SongDetailScreen] holding detailed track metadata, artist profile,
+ * album context, editorial description, related tracks, and artist discography shelves.
  */
 @Immutable
 data class SongDetailUiState(
     val track: Track? = null,
+    val artist: Artist? = null,
+    val album: Album? = null,
+    val description: String? = null,
     val artistAlbums: List<Album> = emptyList(),
     val similarTracks: List<Track> = emptyList(),
     val isLoading: Boolean = true,
@@ -32,12 +39,15 @@ data class SongDetailUiState(
 )
 
 /**
- * Loads enriched track details, similar tracks, and artist discography for [SongDetailScreen].
+ * Loads enriched track details, artist profile, album context, editorial description, similar
+ * tracks, and artist discography for [SongDetailScreen].
  */
 class SongDetailViewModel(
     private val trackId: String,
     private val discoveryRepository: MusicDiscoveryRepository,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val richMetadataRepository: RichMetadataRepository? = null,
+    private val localizationManager: LocalizationManager? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(SongDetailUiState())
@@ -50,8 +60,8 @@ class SongDetailViewModel(
     }
 
     /**
-     * Fetches track details from remote API (falling back to SQLite if offline), related tracks,
-     * and artist albums concurrently.
+     * Fetches track details from remote API (falling back to SQLite if offline), artist profile,
+     * album metadata, editorial description, related tracks, and artist albums concurrently.
      */
     fun load() {
         scope.launch {
@@ -66,6 +76,7 @@ class SongDetailViewModel(
                 return@launch
             }
 
+            val languageCode = localizationManager?.strings?.value?.language?.code ?: "en"
             val relatedJob = async { discoveryRepository.getRelatedTracks(resolvedTrack.id).getOrNull().orEmpty() }
             val artistJob = async {
                 if (resolvedTrack.artistId.isNotBlank() || resolvedTrack.artist.isNotBlank()) {
@@ -74,15 +85,34 @@ class SongDetailViewModel(
                     null
                 }
             }
+            val descriptionJob = async {
+                richMetadataRepository?.getDescription(
+                    title = resolvedTrack.title,
+                    artistHint = resolvedTrack.artist,
+                    entityType = MetadataEntityType.SONG,
+                    languageCode = languageCode
+                )?.getOrNull()
+            }
 
             val related = relatedJob.await()
             val artistDetails = artistJob.await()
+            val artistAlbums = artistDetails?.albums.orEmpty()
+            val matchedAlbum = artistAlbums.firstOrNull { it.id == resolvedTrack.albumId }
+                ?: if (resolvedTrack.albumId.isNotBlank()) {
+                    discoveryRepository.getAlbumDetails(resolvedTrack.albumId).getOrNull()?.album
+                } else {
+                    null
+                }
+            val description = descriptionJob.await()
 
             _uiState.update {
                 it.copy(
                     track = resolvedTrack,
+                    artist = artistDetails?.artist,
+                    album = matchedAlbum,
+                    description = description,
                     similarTracks = related,
-                    artistAlbums = artistDetails?.albums.orEmpty(),
+                    artistAlbums = artistAlbums,
                     isLoading = false,
                     errorMessage = null
                 )

@@ -53,6 +53,7 @@ import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailViewModel
 import com.kenjigames.ividsmusic.ui.screens.profile.ProfileScreen
 import com.kenjigames.ividsmusic.ui.screens.profile.ProfileViewModel
+import com.kenjigames.ividsmusic.ui.screens.queue.QueueScreen
 import com.kenjigames.ividsmusic.ui.screens.recommended.RecommendedScreen
 import com.kenjigames.ividsmusic.ui.screens.recommended.RecommendedViewModel
 import com.kenjigames.ividsmusic.ui.screens.search.SearchScreen
@@ -262,6 +263,7 @@ fun IvidsApp(
                                 discoveryRepository = discoveryRepository,
                                 libraryRepository = libraryRepository,
                                 richMetadataRepository = richMetadataRepository,
+                                playerState = playerState,
                                 playerViewModel = playerViewModel,
                                 settingsViewModel = remember { koin.get<SettingsViewModel>() },
                                 playlists = playlists,
@@ -410,6 +412,13 @@ fun IvidsApp(
                                 )
                             }
 
+                            is AppRoute.Queue -> QueueScreen(
+                                playerState = playerState,
+                                playerViewModel = playerViewModel,
+                                onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
+                                onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) }
+                            )
+
                             is AppRoute.Downloader -> DownloaderScreen(
                                 viewModel = remember { koin.get<DownloaderViewModel>() },
                                 playerState = playerState,
@@ -429,7 +438,10 @@ fun IvidsApp(
                                 onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
                                 onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
                                 onOpenAlbum = { id, _ -> navigator.navigateTo(AppRoute.AlbumDetail(id)) },
-                                onPickAvatarImage = { onPicked -> platformBridge.pickImageFile(onPicked) }
+                                onPickAvatarImage = { onPicked -> platformBridge.pickImageFile(onPicked) },
+                                playlists = playlists,
+                                libraryRepository = libraryRepository,
+                                toastController = toastController
                             )
 
                             is AppRoute.Recommended -> RecommendedScreen(
@@ -441,7 +453,10 @@ fun IvidsApp(
                                     searchViewModel.submitQuery(topic)
                                     navigator.navigateTo(AppRoute.Search(topic))
                                 },
-                                onExploreMusic = { navigator.switchRootTab(AppRoute.Home) }
+                                onExploreMusic = { navigator.switchRootTab(AppRoute.Home) },
+                                playlists = playlists,
+                                libraryRepository = libraryRepository,
+                                toastController = toastController
                             )
 
                             is AppRoute.Settings -> SettingsScreen(

@@ -36,6 +36,8 @@ sealed interface AppRoute {
     data class SongDetail(val trackId: String) : AppRoute
     /** Custom user playlist detail supporting inline rename, reordering, removal, and deletion. */
     data class PlaylistDetail(val playlistId: Long) : AppRoute
+    /** Active playback queue subpage supporting reorder, jump, autoplay radio, and clear actions. */
+    data object Queue : AppRoute
 }
 
 /**
@@ -47,7 +49,8 @@ val AppRoute.isSubpage: Boolean
         this is AppRoute.ArtistDetail ||
         this is AppRoute.AlbumDetail ||
         this is AppRoute.SongDetail ||
-        this is AppRoute.PlaylistDetail
+        this is AppRoute.PlaylistDetail ||
+        this is AppRoute.Queue
 
 /**
  * Enumerates push sub-pages reachable from [AppRoute.Settings] without modal popups.

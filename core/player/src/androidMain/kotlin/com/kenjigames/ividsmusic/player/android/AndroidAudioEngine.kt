@@ -388,8 +388,8 @@ class AndroidAudioEngine(
     }
 
     /**
-     * Builds a Media3 [MediaItem] embedding lockscreen metadata, artwork URI, MIME type, and custom headers.
-     * Populates both `requestMetadata.mediaUri` and `mediaMetadata.extras` for safe Media3 session IPC transfer.
+     * Builds a Media3 [MediaItem] embedding lockscreen metadata, duration, artwork URI, MIME type,
+     * and custom headers for safe Media3 session IPC transfer.
      */
     private fun buildMediaItem(
         track: Track,
@@ -405,6 +405,13 @@ class AndroidAudioEngine(
             .setArtist(track.artist)
             .setAlbumTitle(track.album)
             .setArtworkUri(track.coverUrl.takeIf { it.isNotBlank() }?.let(Uri::parse))
+            .apply {
+                if (track.durationSeconds > 0) {
+                    setDurationMs(track.durationSeconds.toLong() * 1000L)
+                }
+            }
+            .setIsPlayable(true)
+            .setIsBrowsable(false)
             .setExtras(extras)
             .build()
 

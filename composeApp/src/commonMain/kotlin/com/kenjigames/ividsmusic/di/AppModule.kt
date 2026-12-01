@@ -115,7 +115,9 @@ fun uiModule(): Module = module {
         SongDetailViewModel(
             trackId = trackId,
             discoveryRepository = get(),
-            libraryRepository = get()
+            libraryRepository = get(),
+            richMetadataRepository = get(),
+            localizationManager = get()
         )
     }
     factory { (playlistId: Long) ->

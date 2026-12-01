@@ -3,8 +3,15 @@ package com.kenjigames.ividsmusic
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
+import com.kenjigames.ividsmusic.domain.model.RepeatMode
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.ui.player.resolveUpcomingPreviewTrack
 import com.kenjigames.ividsmusic.domain.model.TrackSortOption
+import com.kenjigames.ividsmusic.ui.components.MediaCardKind
+import com.kenjigames.ividsmusic.ui.components.MediaCardModel
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
+import com.kenjigames.ividsmusic.ui.player.TransportBarStyle
 import com.kenjigames.ividsmusic.ui.components.formatByteSize
 import com.kenjigames.ividsmusic.ui.components.formatDurationMillis
 import com.kenjigames.ividsmusic.ui.components.formatDurationSeconds
@@ -13,6 +20,7 @@ import com.kenjigames.ividsmusic.ui.i18n.AppStrings
 import com.kenjigames.ividsmusic.ui.i18n.SupportedLanguage
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
+import com.kenjigames.ividsmusic.ui.navigation.isSubpage
 import com.kenjigames.ividsmusic.ui.screens.home.formatHeroTrackSubtitle
 import com.kenjigames.ividsmusic.ui.screens.home.healRecentTrackCovers
 import com.kenjigames.ividsmusic.ui.screens.library.sortAndFilterTracks
@@ -74,6 +82,12 @@ class UiLogicTest {
         nav.navigateTo(AppRoute.AlbumDetail("123"))
         nav.switchRootTab(AppRoute.Library)
         assertEquals(listOf(AppRoute.Library), nav.backStack.value)
+
+        assertTrue(AppRoute.Queue.isSubpage)
+        nav.navigateTo(AppRoute.Queue)
+        assertEquals(AppRoute.Queue, nav.currentRoute)
+        assertTrue(nav.closeSubpages())
+        assertEquals(AppRoute.Library, nav.currentRoute)
     }
 
     /**
@@ -163,5 +177,70 @@ class UiLogicTest {
             durationSeconds = 0
         )
         assertEquals("Kavinsky • Synthwave", formatHeroTrackSubtitle(sparse))
+    }
+
+    /**
+     * Verifies [resolveUpcomingPreviewTrack] returns the next queued track or wraps on RepeatMode.ALL.
+     */
+    @Test
+    fun resolveUpcomingPreviewTrackRespectsQueueBoundsAndRepeatAll() {
+        val t1 = Track(id = "1", title = "One", artist = "A")
+        val t2 = Track(id = "2", title = "Two", artist = "B")
+        assertEquals(t2, resolveUpcomingPreviewTrack(listOf(t1, t2), currentIndex = 0, repeatMode = RepeatMode.OFF))
+        assertEquals(null, resolveUpcomingPreviewTrack(listOf(t1, t2), currentIndex = 1, repeatMode = RepeatMode.OFF))
+        assertEquals(t1, resolveUpcomingPreviewTrack(listOf(t1, t2), currentIndex = 1, repeatMode = RepeatMode.ALL))
+        assertEquals(null, resolveUpcomingPreviewTrack(listOf(t1), currentIndex = 0, repeatMode = RepeatMode.ALL))
+        assertEquals(null, resolveUpcomingPreviewTrack(emptyList(), currentIndex = -1, repeatMode = RepeatMode.OFF))
+    }
+
+    /**
+     * Verifies [TrackDisplayStyle] capability methods and [TrackItemState] defaults across CARD, LIST, and QUEUE.
+     */
+    @Test
+    fun trackDisplayStyleCapabilitiesAndStateDefaultsAreConsistent() {
+        assertFalse(TrackDisplayStyle.CARD.showsLikeButton())
+        assertTrue(TrackDisplayStyle.CARD.showsOverflowMenu())
+        assertFalse(TrackDisplayStyle.CARD.showsQueueControls())
+        assertFalse(TrackDisplayStyle.CARD.showsDuration())
+
+        assertTrue(TrackDisplayStyle.LIST.showsLikeButton())
+        assertTrue(TrackDisplayStyle.LIST.showsOverflowMenu())
+        assertFalse(TrackDisplayStyle.LIST.showsQueueControls())
+        assertTrue(TrackDisplayStyle.LIST.showsDuration())
+
+        assertFalse(TrackDisplayStyle.QUEUE.showsLikeButton())
+        assertFalse(TrackDisplayStyle.QUEUE.showsOverflowMenu())
+        assertTrue(TrackDisplayStyle.QUEUE.showsQueueControls())
+        assertFalse(TrackDisplayStyle.QUEUE.showsDuration())
+
+        val track = Track(id = "t1", title = "Song", artist = "Artist", isLiked = true, isDownloaded = true)
+        val itemState = TrackItemState(track = track)
+        assertTrue(itemState.isLiked)
+        assertTrue(itemState.isDownloaded)
+        assertFalse(itemState.isCurrentlyPlaying)
+    }
+
+    /**
+     * Verifies [MediaCardKind] artwork shape capabilities, [MediaCardModel] defaults, and
+     * [TransportBarStyle] layout capabilities.
+     */
+    @Test
+    fun mediaCardKindAndTransportBarStyleCapabilitiesAreConsistent() {
+        assertTrue(MediaCardKind.ARTIST.isCircularArtwork())
+        assertFalse(MediaCardKind.ALBUM.isCircularArtwork())
+        assertFalse(MediaCardKind.PLAYLIST.isCircularArtwork())
+
+        val card = MediaCardModel(
+            id = "a1",
+            title = "Artist",
+            kind = MediaCardKind.ARTIST,
+            onClick = {}
+        )
+        assertTrue(card.kind.isCircularArtwork())
+        assertEquals(null, card.badgeText)
+        assertTrue(card.contextActions.isEmpty())
+
+        assertTrue(TransportBarStyle.DESKTOP_DECK.showsSideButtonsInline())
+        assertFalse(TransportBarStyle.MOBILE_SHEET.showsSideButtonsInline())
     }
 }

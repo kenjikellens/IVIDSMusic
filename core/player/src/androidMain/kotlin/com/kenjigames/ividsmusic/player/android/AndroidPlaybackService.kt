@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.player.android
 import android.app.PendingIntent
 import android.content.Intent
 import android.os.Bundle
+import android.os.Process
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -10,13 +11,17 @@ import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.CacheBitmapLoader
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import com.google.common.util.concurrent.ListenableFuture
+import com.kenjigames.ividsmusic.player.R
 import okhttp3.OkHttpClient
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -72,27 +77,38 @@ class AndroidPlaybackService : MediaSessionService() {
             onSkipPrevious = { broadcastCustomSessionCommand(ACTION_COMMAND_PREVIOUS) },
         )
 
+        val bitmapLoader = CacheBitmapLoader(
+            DataSourceBitmapLoader(
+                DataSourceBitmapLoader.DEFAULT_EXECUTOR_SERVICE.get(),
+                OkHttpDataSource.Factory(client),
+            ),
+        )
         val sessionBuilder = MediaSession.Builder(this, sessionPlayer)
             .setCallback(IvidsMediaSessionCallback())
+            .setBitmapLoader(bitmapLoader)
         createLaunchActivityPendingIntent()?.let { pendingIntent ->
             sessionBuilder.setSessionActivity(pendingIntent)
         }
 
         mediaSession = sessionBuilder.build()
-        setMediaNotificationProvider(DefaultMediaNotificationProvider.Builder(this).build())
+        val notificationProvider = DefaultMediaNotificationProvider.Builder(this)
+            .setChannelId(NOTIFICATION_CHANNEL_ID)
+            .setChannelName(R.string.ivids_notification_channel_playback)
+            .build()
+        notificationProvider.setSmallIcon(R.drawable.ic_notification_music)
+        setMediaNotificationProvider(notificationProvider)
     }
 
     /**
-     * Returns the active [MediaSession] for incoming MediaController and system media-button connections.
-     * Returns null only before [onCreate] or after [onDestroy].
+     * Returns the active [MediaSession] for trusted system UI, Bluetooth, Android Auto, WearOS, and
+     * in-app [MediaController] connections; returns null for untrusted external callers.
      */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         val pkg = controllerInfo.packageName
         val isTrusted = pkg == packageName ||
-            pkg == "com.android.systemui" ||
-            pkg == "com.google.android.projection.gearhead" ||
-            pkg == "com.google.android.wearable.app" ||
-            pkg == "com.android.bluetooth"
+            pkg == "android" ||
+            pkg in TRUSTED_MEDIA_PACKAGES ||
+            controllerInfo.uid == Process.SYSTEM_UID
         return if (isTrusted) mediaSession else null
     }
 
@@ -132,12 +148,13 @@ class AndroidPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Builds a launch [PendingIntent] targeting the host application's launcher activity when available.
-     * Avoids coupling `:core:player` directly to `:composeApp` activity class names.
+     * Builds a launch [PendingIntent] targeting the host application's launcher activity with
+     * [EXTRA_OPEN_NOW_PLAYING] set so tapping the media notification opens the Now Playing sheet.
      */
     private fun createLaunchActivityPendingIntent(): PendingIntent? {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return null
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        launchIntent.putExtra(EXTRA_OPEN_NOW_PLAYING, true)
         return PendingIntent.getActivity(
             this,
             0,
@@ -292,5 +309,14 @@ class AndroidPlaybackService : MediaSessionService() {
     companion object {
         const val ACTION_COMMAND_NEXT: String = "com.kenjigames.ividsmusic.ACTION_NEXT"
         const val ACTION_COMMAND_PREVIOUS: String = "com.kenjigames.ividsmusic.ACTION_PREVIOUS"
+        const val NOTIFICATION_CHANNEL_ID: String = "ivids_playback"
+        const val EXTRA_OPEN_NOW_PLAYING: String = "com.kenjigames.ividsmusic.EXTRA_OPEN_NOW_PLAYING"
+        private val TRUSTED_MEDIA_PACKAGES: Set<String> = setOf(
+            "com.android.systemui",
+            "com.google.android.projection.gearhead",
+            "com.google.android.wearable.app",
+            "com.android.bluetooth",
+            "com.google.android.gms",
+        )
     }
 }

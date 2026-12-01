@@ -8,8 +8,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,14 +19,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -38,8 +35,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -137,174 +132,34 @@ fun ToastHost(
 }
 
 /**
- * Modal dialog allowing users to create a new custom playlist with a title and optional description.
+ * Unified modal dialog shell rendering a title, custom [ColumnScope] body, and primary/dismiss
+ * pill actions on [IvidsColorTokens.VinylSurface].
  */
 @Composable
-fun CreatePlaylistDialog(
-    onDismiss: () -> Unit,
-    onCreate: (title: String, description: String) -> Unit
-) {
-    val strings = LocalStrings.current
-    var name by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = IvidsColorTokens.VinylSurface,
-        title = {
-            Text(strings["create_playlist"], color = IvidsColorTokens.ChalkInk)
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text(strings["playlist_name"]) },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IvidsColorTokens.ChalkInk,
-                        unfocusedBorderColor = IvidsColorTokens.HairlineBorder,
-                        focusedTextColor = IvidsColorTokens.ChalkInk,
-                        unfocusedTextColor = IvidsColorTokens.ChalkInk
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = description,
-                    onValueChange = { description = it },
-                    label = { Text(strings["playlist_desc"]) },
-                    maxLines = 3,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = IvidsColorTokens.ChalkInk,
-                        unfocusedBorderColor = IvidsColorTokens.HairlineBorder,
-                        focusedTextColor = IvidsColorTokens.ChalkInk,
-                        unfocusedTextColor = IvidsColorTokens.ChalkInk
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        onCreate(name.trim(), description.trim())
-                    }
-                },
-                enabled = name.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = IvidsColorTokens.ChalkInk,
-                    contentColor = IvidsColorTokens.ObsidianStage
-                ),
-                modifier = Modifier.then(if (name.isNotBlank()) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            ) {
-                Text(strings["profile_save"])
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-            ) {
-                Text(strings["close"], color = IvidsColorTokens.SlateMuted)
-            }
-        }
-    )
-}
-
-/**
- * Modal dialog allowing the user to append a track to an existing playlist using hover-highlighted
- * [IvidsSelectableDialogItem] rows or create a new playlist.
- */
-@Composable
-fun PlaylistPickerDialog(
-    playlists: List<Playlist>,
-    onSelectPlaylist: (Playlist) -> Unit,
-    onCreateNew: () -> Unit,
-    onDismiss: () -> Unit
-) {
-    val strings = LocalStrings.current
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = IvidsColorTokens.VinylSurface,
-        title = { Text(strings["add_to_playlist"], color = IvidsColorTokens.ChalkInk) },
-        text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                if (playlists.isEmpty()) {
-                    Text(
-                        text = strings["no_playlists"],
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = IvidsColorTokens.SlateMuted
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        items(playlists, key = { it.id }) { playlist ->
-                            IvidsSelectableDialogItem(
-                                selected = false,
-                                onClick = { onSelectPlaylist(playlist) }
-                            ) {
-                                Text(
-                                    text = playlist.title,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = IvidsColorTokens.ChalkInk
-                                )
-                                Text(
-                                    text = "${playlist.tracks.size}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = IvidsColorTokens.SlateMuted
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                IvidsTonalPill(
-                    onClick = onCreateNew,
-                    baseColor = IvidsColorTokens.RecessedTrough,
-                    hoverColor = IvidsColorTokens.GlassHover,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(strings["create_playlist"], color = IvidsColorTokens.ChalkInk)
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-            ) {
-                Text(strings["close"], color = IvidsColorTokens.SlateMuted)
-            }
-        }
-    )
-}
-
-/**
- * Reusable confirmation prompt guarding destructive actions such as playlist deletion or resetting scores.
- */
-@Composable
-fun ConfirmationDialog(
+fun IvidsDialogShell(
     title: String,
-    message: String,
     confirmLabel: String,
-    isDestructive: Boolean = false,
     onConfirm: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    confirmEnabled: Boolean = true,
+    isDestructive: Boolean = false,
+    dismissLabel: String = LocalStrings.current["close"],
+    content: @Composable ColumnScope.() -> Unit
 ) {
-    val strings = LocalStrings.current
-
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = IvidsColorTokens.VinylSurface,
         title = { Text(title, color = IvidsColorTokens.ChalkInk) },
-        text = { Text(message, color = IvidsColorTokens.SlateMuted) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                content = content
+            )
+        },
         confirmButton = {
             IvidsPrimaryButton(
                 onClick = onConfirm,
+                enabled = confirmEnabled,
                 isDestructive = isDestructive,
                 contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
                 modifier = Modifier.height(40.dp)
@@ -325,11 +180,143 @@ fun ConfirmationDialog(
                 modifier = Modifier.height(40.dp)
             ) {
                 Text(
-                    text = strings["cancel"],
+                    text = dismissLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = IvidsColorTokens.SlateMuted
                 )
             }
         }
     )
+}
+
+/**
+ * Modal dialog allowing users to create a new custom playlist with a title and optional description.
+ */
+@Composable
+fun CreatePlaylistDialog(
+    onDismiss: () -> Unit,
+    onCreate: (title: String, description: String) -> Unit
+) {
+    val strings = LocalStrings.current
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+
+    IvidsDialogShell(
+        title = strings["create_playlist"],
+        confirmLabel = strings["profile_save"],
+        onConfirm = {
+            if (name.isNotBlank()) {
+                onCreate(name.trim(), description.trim())
+            }
+        },
+        onDismiss = onDismiss,
+        confirmEnabled = name.isNotBlank()
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text(strings["playlist_name"]) },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = IvidsColorTokens.ChalkInk,
+                    unfocusedBorderColor = IvidsColorTokens.HairlineBorder,
+                    focusedTextColor = IvidsColorTokens.ChalkInk,
+                    unfocusedTextColor = IvidsColorTokens.ChalkInk
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                label = { Text(strings["playlist_desc"]) },
+                maxLines = 3,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = IvidsColorTokens.ChalkInk,
+                    unfocusedBorderColor = IvidsColorTokens.HairlineBorder,
+                    focusedTextColor = IvidsColorTokens.ChalkInk,
+                    unfocusedTextColor = IvidsColorTokens.ChalkInk
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/**
+ * Modal dialog allowing the user to append a track to an existing playlist using hover-highlighted
+ * [IvidsSelectableDialogItem] rows or create a new playlist.
+ */
+@Composable
+fun PlaylistPickerDialog(
+    playlists: List<Playlist>,
+    onSelectPlaylist: (Playlist) -> Unit,
+    onCreateNew: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+
+    IvidsDialogShell(
+        title = strings["add_to_playlist"],
+        confirmLabel = strings["create_playlist"],
+        onConfirm = onCreateNew,
+        onDismiss = onDismiss
+    ) {
+        if (playlists.isEmpty()) {
+            Text(
+                text = strings["no_playlists"],
+                style = MaterialTheme.typography.bodyMedium,
+                color = IvidsColorTokens.SlateMuted
+            )
+        } else {
+            LazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 260.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(playlists, key = { it.id }) { playlist ->
+                    IvidsSelectableDialogItem(
+                        selected = false,
+                        onClick = { onSelectPlaylist(playlist) }
+                    ) {
+                        Text(
+                            text = playlist.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = IvidsColorTokens.ChalkInk
+                        )
+                        Text(
+                            text = "${playlist.tracks.size}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = IvidsColorTokens.SlateMuted
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Reusable confirmation prompt guarding destructive actions such as playlist deletion or resetting scores.
+ */
+@Composable
+fun ConfirmationDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    isDestructive: Boolean = false,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+
+    IvidsDialogShell(
+        title = title,
+        confirmLabel = confirmLabel,
+        onConfirm = onConfirm,
+        onDismiss = onDismiss,
+        isDestructive = isDestructive,
+        dismissLabel = strings["cancel"]
+    ) {
+        Text(message, color = IvidsColorTokens.SlateMuted)
+    }
 }

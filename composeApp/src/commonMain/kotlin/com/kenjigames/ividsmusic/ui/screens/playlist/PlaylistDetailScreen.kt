@@ -2,9 +2,6 @@ package com.kenjigames.ividsmusic.ui.screens.playlist
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,8 +16,10 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,18 +38,23 @@ import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.TrackSortOption
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
+import com.kenjigames.ividsmusic.ui.components.AsyncContentHost
 import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
-import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
+import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
+import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
-import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import com.kenjigames.ividsmusic.ui.components.TrackRowItem
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.TrackSortFilterRow
 import com.kenjigames.ividsmusic.ui.components.TrackTableHeader
 import com.kenjigames.ividsmusic.ui.components.formatPlaylistTotalDuration
 import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
@@ -63,10 +67,9 @@ import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
- * Displays a framed custom playlist page (max 1360dp) with adaptive mobile padding, [FlowRow]
- * management pills, empty-playlist Play/Shuffle disabled guards, reordering, and track removal.
+ * Displays a framed custom playlist page (max 1360dp) with [AsyncContentHost], unified
+ * [IvidsActionBar] management actions, empty-playlist Play/Shuffle guards, reordering, and removal.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PlaylistDetailScreen(
     viewModel: PlaylistDetailViewModel,
@@ -87,6 +90,12 @@ fun PlaylistDetailScreen(
     val metrics = LocalLayoutMetrics.current
     val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(allPlaylists, libraryRepository, toastController)
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
 
     LaunchedEffect(state.isDeleted) {
         if (state.isDeleted) onNavigateBack()
@@ -127,17 +136,20 @@ fun PlaylistDetailScreen(
         maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsListScreenPadding(top = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
-        ) {
-            val playlist = state.playlist
-            if (playlist == null) {
-                item(key = "pl_empty") {
-                    Text(strings["loading"], color = IvidsColorTokens.SlateMuted, modifier = Modifier.padding(horizontal = gutter))
-                }
-            } else {
+        AsyncContentHost(
+            isLoading = state.playlist == null,
+            errorMessage = null,
+            data = state.playlist,
+            onRetry = {},
+            loadingLabel = strings["loading"],
+            retryLabel = strings["retry"],
+            horizontalPadding = gutter
+        ) { playlist ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = ividsListScreenPadding(top = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
                 val totalSeconds = playlist.tracks.sumOf { it.durationSeconds.coerceAtLeast(0) }
                 val countLabel = if (playlist.tracks.size == 1) {
                     strings["track_singular"]
@@ -168,46 +180,42 @@ fun PlaylistDetailScreen(
                             onPrimaryAction = {
                                 if (playlist.tracks.isNotEmpty()) playerViewModel.playQueue(playlist.tracks)
                             },
-                            secondaryActionLabel = strings["shuffle"],
-                            secondaryEnabled = playlist.tracks.isNotEmpty(),
-                            onSecondaryAction = {
-                                if (playlist.tracks.isNotEmpty()) playerViewModel.playQueue(playlist.tracks, shuffled = true)
+                            customActionsRow = {
+                                val heroActions = listOf(
+                                    IvidsActionItem(
+                                        icon = Icons.Rounded.PlayArrow,
+                                        label = strings["play_all"],
+                                        role = IvidsActionRole.PRIMARY,
+                                        enabled = playlist.tracks.isNotEmpty(),
+                                        onClick = {
+                                            if (playlist.tracks.isNotEmpty()) playerViewModel.playQueue(playlist.tracks)
+                                        }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.Rounded.Shuffle,
+                                        label = strings["shuffle"],
+                                        enabled = playlist.tracks.isNotEmpty(),
+                                        onClick = {
+                                            if (playlist.tracks.isNotEmpty()) playerViewModel.playQueue(playlist.tracks, shuffled = true)
+                                        }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.Rounded.Edit,
+                                        label = strings["rename"],
+                                        active = state.isEditing,
+                                        onClick = { viewModel.setEditing(!state.isEditing) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.Rounded.Delete,
+                                        label = strings["delete_playlist"],
+                                        role = IvidsActionRole.DESTRUCTIVE,
+                                        active = true,
+                                        onClick = { viewModel.setDeleteConfirmVisible(true) }
+                                    )
+                                )
+                                IvidsActionBar(actions = heroActions, iconOnly = metrics.isCompactMobile)
                             }
                         )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            IvidsTonalPill(
-                                onClick = { viewModel.setEditing(!state.isEditing) },
-                                baseColor = IvidsColorTokens.GlassSurface,
-                                hoverColor = IvidsColorTokens.GlassHover
-                            ) {
-                                Icon(Icons.Rounded.Edit, null, tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = strings["rename"],
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = IvidsColorTokens.ChalkInk,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                            IvidsTonalPill(
-                                onClick = { viewModel.setDeleteConfirmVisible(true) },
-                                baseColor = IvidsColorTokens.DangerCoral.copy(alpha = 0.08f),
-                                hoverStyle = IvidsHoverStyle.DESTRUCTIVE
-                            ) {
-                                Icon(Icons.Rounded.Delete, null, tint = IvidsColorTokens.DangerCoral, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = strings["delete_playlist"],
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = IvidsColorTokens.DangerCoral,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
-                            }
-                        }
 
                         if (state.isEditing) {
                             Surface(
@@ -300,20 +308,16 @@ fun PlaylistDetailScreen(
                         }
                     }
                     itemsIndexed(visibleTracks, key = { idx, t -> "pl_${playlist.id}_${idx}_${t.id}" }) { idx, track ->
-                        TrackRowItem(
-                            index = idx + 1,
-                            track = track,
-                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                            isLiked = track.id in likedIds || track.isLiked,
-                            isDownloaded = track.id in downloadedIds || track.isDownloaded,
-                            onPlay = { playerViewModel.playTrack(track, visibleTracks) },
-                            onToggleLike = { playerViewModel.toggleTrackLike(track) },
-                            onPlayNext = { playerViewModel.enqueueNext(track) },
-                            onAddToQueue = { playerViewModel.enqueueLast(track) },
-                            onAddToPlaylist = { playlistModal.openPicker(track) },
-                            onDownload = { playerViewModel.downloadTrack(track) },
-                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) },
-                            onOpenSongDetail = { onOpenSongDetail(track.id) },
+                        TrackItem(
+                            state = TrackItemState(
+                                track = track,
+                                index = idx + 1,
+                                isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                                isLiked = track.id in likedIds || track.isLiked,
+                                isDownloaded = track.id in downloadedIds || track.isDownloaded
+                            ),
+                            style = TrackDisplayStyle.LIST,
+                            actions = trackActions.forTrack(track, visibleTracks),
                             trailingContent = {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (allowReorder) {

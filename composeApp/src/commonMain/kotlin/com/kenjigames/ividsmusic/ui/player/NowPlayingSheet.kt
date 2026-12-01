@@ -1,8 +1,13 @@
 package com.kenjigames.ividsmusic.ui.player
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,7 +42,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ArrowDownward
@@ -53,13 +60,6 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.ThumbDownOffAlt
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -85,6 +85,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -96,12 +97,14 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
-import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
+import com.kenjigames.ividsmusic.ui.components.IvidsMarqueeText
 import com.kenjigames.ividsmusic.ui.components.IvidsScrubber
-import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.PlaylistPickerDialog
-import com.kenjigames.ividsmusic.ui.components.formatDurationMillis
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemActions
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
 import com.kenjigames.ividsmusic.ui.components.rememberArtworkHoverColor
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -116,6 +119,21 @@ import kotlin.math.roundToInt
 
 /** Portrait sub-tabs shown inside [NowPlayingSheet] on compact screens to separate player and queue. */
 private enum class MobileSheetTab { PLAYER, QUEUE }
+
+/**
+ * Resolves the next upcoming [Track] to display in the mobile player's bottom queue trigger,
+ * wrapping to the first track when [repeatMode] is [RepeatMode.ALL] and multiple items exist.
+ */
+internal fun resolveUpcomingPreviewTrack(
+    queue: List<Track>,
+    currentIndex: Int,
+    repeatMode: RepeatMode
+): Track? {
+    if (queue.isEmpty() || currentIndex !in queue.indices) return null
+    val nextIdx = currentIndex + 1
+    if (nextIdx in queue.indices) return queue[nextIdx]
+    return if (repeatMode == RepeatMode.ALL && queue.size > 1) queue.first() else null
+}
 
 /**
  * Full-screen expandable Now Playing sheet featuring [BlurredArtworkBackdrop], split-pane Desktop
@@ -259,7 +277,12 @@ fun NowPlayingSheet(
                     modifier = Modifier.weight(1f).widthIn(max = 1140.dp).fillMaxWidth()
                 ) {
                     val isWideSplit = maxWidth >= 860.dp
-                    val portraitCoverLimit = if (maxHeight < 680.dp) 188.dp else 276.dp
+                    val splitCoverLimit = if (maxHeight < 500.dp) 156.dp else 310.dp
+                    val portraitCoverLimit = when {
+                        maxHeight < 460.dp -> 136.dp
+                        maxHeight < 680.dp -> 188.dp
+                        else -> 276.dp
+                    }
 
                     if (isWideSplit) {
                         Row(
@@ -268,7 +291,10 @@ fun NowPlayingSheet(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
-                                modifier = Modifier.weight(0.54f).fillMaxHeight(),
+                                modifier = Modifier
+                                    .weight(0.54f)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState()),
                                 contentAlignment = Alignment.Center
                             ) {
                                 NowPlayingHeroCard(
@@ -281,7 +307,8 @@ fun NowPlayingSheet(
                                         }
                                     },
                                     onOpenPlaylistPicker = { showPlaylistPicker = true },
-                                    playerViewModel = playerViewModel
+                                    playerViewModel = playerViewModel,
+                                    maxArtworkSize = splitCoverLimit
                                 )
                             }
 
@@ -320,36 +347,30 @@ fun NowPlayingSheet(
                             }
                         }
                     } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize().widthIn(max = 760.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            IvidsSegmentedBar(
-                                items = listOf(MobileSheetTab.PLAYER, MobileSheetTab.QUEUE),
-                                selected = activeMobileTab,
-                                labelProvider = { tab ->
-                                    when (tab) {
-                                        MobileSheetTab.PLAYER -> strings["tab_player"]
-                                        MobileSheetTab.QUEUE -> "${strings["tab_queue"]} (${playerState.queue.size})"
-                                    }
-                                },
-                                onSelect = { activeMobileTab = it }
-                            )
-
-                            when (activeMobileTab) {
+                        AnimatedContent(
+                            targetState = activeMobileTab,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                            label = "MobileNowPlayingView",
+                            modifier = Modifier.fillMaxSize().widthIn(max = 760.dp)
+                        ) { tab ->
+                            when (tab) {
                                 MobileSheetTab.PLAYER -> {
                                     val playerScrollState = rememberScrollState()
+                                    val nextTrack = resolveUpcomingPreviewTrack(
+                                        queue = playerState.queue,
+                                        currentIndex = playerState.currentIndex,
+                                        repeatMode = playerState.repeatMode
+                                    )
                                     Column(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
+                                            .fillMaxSize()
                                             .then(if (playerScrollState.value == 0) swipeDismissModifier else Modifier)
                                             .verticalScroll(playerScrollState)
                                             .padding(vertical = 8.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.Center
+                                        verticalArrangement = Arrangement.SpaceBetween
                                     ) {
+                                        Spacer(modifier = Modifier.height(4.dp))
                                         NowPlayingHeroCard(
                                             track = track,
                                             playerState = playerState,
@@ -366,22 +387,46 @@ fun NowPlayingSheet(
                                             onSwipePrevious = playerViewModel::previous,
                                             onSwipeNext = playerViewModel::next
                                         )
+                                        MobileNextUpQueueTrigger(
+                                            nextTrack = nextTrack,
+                                            queueSize = playerState.queue.size,
+                                            onOpenQueue = { activeMobileTab = MobileSheetTab.QUEUE },
+                                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                                        )
                                     }
                                 }
 
                                 MobileSheetTab.QUEUE -> {
                                     Surface(
-                                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                                        modifier = Modifier.fillMaxSize(),
                                         shape = RoundedCornerShape(20.dp),
                                         color = IvidsColorTokens.GlassSurface.copy(alpha = 0.78f)
                                     ) {
                                         Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                                            NowPlayingQueueHeader(
-                                                hasItems = playerState.queue.isNotEmpty(),
-                                                autoplayEnabled = playerState.autoplayEnabled,
-                                                onToggleAutoplay = playerViewModel::toggleAutoplay,
-                                                onClear = playerViewModel::clearQueue
-                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                IvidsIconButton(
+                                                    onClick = { activeMobileTab = MobileSheetTab.PLAYER },
+                                                    size = 38.dp
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                                        contentDescription = strings["back"],
+                                                        tint = IvidsColorTokens.ChalkInk
+                                                    )
+                                                }
+                                                Box(modifier = Modifier.weight(1f)) {
+                                                    NowPlayingQueueHeader(
+                                                        hasItems = playerState.queue.isNotEmpty(),
+                                                        autoplayEnabled = playerState.autoplayEnabled,
+                                                        onToggleAutoplay = playerViewModel::toggleAutoplay,
+                                                        onClear = playerViewModel::clearQueue
+                                                    )
+                                                }
+                                            }
                                             HorizontalDivider(
                                                 color = IvidsColorTokens.HairlineSubtle,
                                                 modifier = Modifier.padding(vertical = 8.dp)
@@ -436,16 +481,20 @@ private fun NowPlayingQueueList(
             items = queue,
             key = { idx, item -> "${item.id}_${queue.take(idx).count { it.id == item.id }}" }
         ) { index, item ->
-            NowPlayingQueueRow(
-                index = index,
-                item = item,
-                isActive = index == currentIndex,
-                canMoveUp = index > 0,
-                canMoveDown = index < queue.lastIndex,
-                onJump = { playerViewModel.jumpToQueueIndex(index) },
-                onMoveUp = { playerViewModel.moveQueueTrack(index, index - 1) },
-                onMoveDown = { playerViewModel.moveQueueTrack(index, index + 1) },
-                onRemove = { playerViewModel.removeFromQueue(index) }
+            TrackItem(
+                state = TrackItemState(
+                    track = item,
+                    isCurrentlyPlaying = index == currentIndex,
+                    canMoveUp = index > 0,
+                    canMoveDown = index < queue.lastIndex
+                ),
+                style = TrackDisplayStyle.QUEUE,
+                actions = TrackItemActions(
+                    onPlay = { playerViewModel.jumpToQueueIndex(index) },
+                    onMoveUp = { playerViewModel.moveQueueTrack(index, index - 1) },
+                    onMoveDown = { playerViewModel.moveQueueTrack(index, index + 1) },
+                    onRemove = { playerViewModel.removeFromQueue(index) }
+                )
             )
         }
     }
@@ -511,117 +560,6 @@ private fun NowPlayingQueueHeader(
 }
 
 /**
- * Renders a single borderless queue item inside [NowPlayingSheet] with cover art, reorder controls,
- * and active cyan playing highlight.
- */
-@Composable
-private fun NowPlayingQueueRow(
-    index: Int,
-    item: Track,
-    isActive: Boolean,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    onJump: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val strings = LocalStrings.current
-    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val rowShape = if (isCompactMobile) RectangleShape else RoundedCornerShape(12.dp)
-    val queueHoverColor = rememberArtworkHoverColor(
-        artworkUrl = item.coverUrl,
-        fallbackColor = if (isActive) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay,
-        alpha = if (isActive) 0.28f else 0.22f
-    )
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .hoverable(interactionSource)
-            .tvFocusable(shape = RoundedCornerShape(12.dp))
-            .clickable(onClick = onJump),
-        shape = rowShape,
-        color = if (isActive) Color(0x1CFFFFFF) else Color(0x0AFFFFFF)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .ividsHoverZoom(hovered = isHovered, shape = rowShape, hoverColor = queueHoverColor)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(IvidsColorTokens.RecessedTrough),
-                contentAlignment = Alignment.Center
-            ) {
-                if (item.coverUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = item.coverUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(Icons.Rounded.MusicNote, null, tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(18.dp))
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = if (isActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = item.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = IvidsColorTokens.SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            if (isActive) {
-                Icon(
-                    imageVector = Icons.Rounded.GraphicEq,
-                    contentDescription = null,
-                    tint = IvidsColorTokens.PrimaryCyan,
-                    modifier = Modifier.size(18.dp)
-                )
-            } else {
-                if (canMoveUp) {
-                    IconButton(onClick = onMoveUp, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.ArrowUpward, strings["move_up"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(15.dp))
-                    }
-                }
-                if (canMoveDown) {
-                    IconButton(onClick = onMoveDown, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.ArrowDownward, strings["move_down"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(15.dp))
-                    }
-                }
-            }
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = strings["remove"],
-                    tint = IvidsColorTokens.SlateMuted,
-                    modifier = Modifier.size(15.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
  * Renders the central artwork (supporting horizontal swipe skip), [IvidsScrubber] seek bar,
  * transport controls, quick actions, and optional software volume controls inside [NowPlayingSheet].
  */
@@ -639,7 +577,6 @@ private fun NowPlayingHeroCard(
 ) {
     val strings = LocalStrings.current
     val density = LocalDensity.current
-    var dragPositionMs by remember(track?.id) { mutableStateOf<Float?>(null) }
     var coverSwipePx by remember(track?.id) { mutableStateOf(0f) }
     val animatedCoverSwipePx by animateFloatAsState(
         targetValue = coverSwipePx,
@@ -647,8 +584,6 @@ private fun NowPlayingHeroCard(
         label = "CoverSwipeOffset"
     )
     val maxSwipePx = with(density) { 96.dp.toPx() }
-    val durationMs = playerState.durationMs.coerceAtLeast(1L)
-    val effectivePos = dragPositionMs ?: playerState.positionMs.toFloat().coerceIn(0f, durationMs.toFloat())
 
     Column(
         modifier = Modifier.fillMaxWidth().widthIn(max = 460.dp),
@@ -710,112 +645,65 @@ private fun NowPlayingHeroCard(
 
         Spacer(modifier = Modifier.height(22.dp))
 
-        Text(
-            text = track?.title ?: strings["song_no_track"],
-            style = MaterialTheme.typography.headlineMedium,
-            color = IvidsColorTokens.ChalkInk,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = track?.artist ?: "—",
-            style = MaterialTheme.typography.titleMedium,
-            color = IvidsColorTokens.SlateMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.clickable(enabled = track != null, onClick = onOpenArtist)
-        )
+        if (LocalLayoutMetrics.current.isCompactMobile) {
+            IvidsMarqueeText(
+                text = track?.title ?: strings["song_no_track"],
+                style = MaterialTheme.typography.headlineMedium,
+                color = IvidsColorTokens.ChalkInk,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            IvidsMarqueeText(
+                text = track?.artist ?: "—",
+                style = MaterialTheme.typography.titleMedium,
+                color = IvidsColorTokens.SlateMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.clickable(enabled = track != null, onClick = onOpenArtist)
+            )
+        } else {
+            Text(
+                text = track?.title ?: strings["song_no_track"],
+                style = MaterialTheme.typography.headlineMedium,
+                color = IvidsColorTokens.ChalkInk,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = track?.artist ?: "—",
+                style = MaterialTheme.typography.titleMedium,
+                color = IvidsColorTokens.SlateMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.clickable(enabled = track != null, onClick = onOpenArtist)
+            )
+        }
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        IvidsScrubber(
-            value = effectivePos,
-            onValueChange = { dragPositionMs = it },
-            onValueChangeFinished = {
-                dragPositionMs?.let { playerViewModel.seekTo(it.toLong()) }
-                dragPositionMs = null
-            },
-            valueRange = 0f..durationMs.toFloat(),
-            alwaysShowThumb = true,
-            trackHeight = 5.dp,
-            enabled = track != null,
+        PlaybackTransportControls(
+            state = PlaybackTransportState(
+                isPlaying = playerState.isPlaying,
+                isShuffle = playerState.isShuffleEnabled,
+                repeatMode = playerState.repeatMode,
+                positionMs = playerState.positionMs,
+                durationMs = playerState.durationMs,
+                isBuffering = playerState.isBuffering,
+                isSeekEnabled = track != null
+            ),
+            actions = PlaybackTransportActions(
+                onTogglePlayPause = playerViewModel::togglePlayPause,
+                onPrevious = playerViewModel::previous,
+                onNext = playerViewModel::next,
+                onToggleShuffle = playerViewModel::toggleShuffle,
+                onCycleRepeat = playerViewModel::cycleRepeatMode,
+                onSeekToFraction = { fraction ->
+                    playerViewModel.seekTo((fraction * playerState.durationMs.coerceAtLeast(0L)).toLong())
+                }
+            ),
+            style = TransportBarStyle.MOBILE_SHEET,
             modifier = Modifier.fillMaxWidth()
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                text = formatDurationMillis(effectivePos.toLong()),
-                style = IvidsTextStyles.tabularTime(),
-                color = IvidsColorTokens.SlateMuted
-            )
-            Text(
-                text = formatDurationMillis(playerState.durationMs),
-                style = IvidsTextStyles.tabularTime(),
-                color = IvidsColorTokens.SlateMuted
-            )
-        }
-
-        Spacer(modifier = Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IvidsIconButton(
-                onClick = playerViewModel::toggleShuffle,
-                size = 44.dp,
-                hoverStyle = if (playerState.isShuffleEnabled) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Shuffle,
-                    contentDescription = strings["shuffle"],
-                    tint = if (playerState.isShuffleEnabled) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
-                )
-            }
-            IvidsIconButton(onClick = playerViewModel::previous, size = 48.dp) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
-                    contentDescription = strings["previous"],
-                    tint = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-            IvidsPlayCircleButton(
-                isPlaying = playerState.isPlaying,
-                isBuffering = playerState.isBuffering,
-                contentDescription = strings["play"],
-                onClick = playerViewModel::togglePlayPause,
-                size = 64.dp,
-                iconSize = 34.dp
-            )
-            IvidsIconButton(onClick = playerViewModel::next, size = 48.dp) {
-                Icon(
-                    imageVector = Icons.Rounded.SkipNext,
-                    contentDescription = strings["next"],
-                    tint = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(32.dp)
-                )
-            }
-            IvidsIconButton(
-                onClick = playerViewModel::cycleRepeatMode,
-                size = 44.dp,
-                hoverStyle = if (playerState.repeatMode != RepeatMode.OFF) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-            ) {
-                Icon(
-                    imageVector = if (playerState.repeatMode == RepeatMode.ONE) {
-                        Icons.Rounded.RepeatOne
-                    } else {
-                        Icons.Rounded.Repeat
-                    },
-                    contentDescription = "Repeat",
-                    tint = if (playerState.repeatMode != RepeatMode.OFF) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
-                )
-            }
-        }
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -911,5 +799,94 @@ private fun NowPlayingHeroCard(
                 )
             }
         }
+    }
+}
+
+/**
+ * Renders the bottom Next Song preview button with a `"View queue"` caption underneath so mobile
+ * users can jump directly from the player view into the queue without top tab chrome.
+ */
+@Composable
+private fun MobileNextUpQueueTrigger(
+    nextTrack: Track?,
+    queueSize: Int,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 460.dp)
+            .clickable(onClick = onOpenQueue),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = IvidsColorTokens.GlassSurface.copy(alpha = 0.78f),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(IvidsColorTokens.RecessedTrough),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (nextTrack != null && nextTrack.coverUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = nextTrack.coverUrl,
+                            contentDescription = nextTrack.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = null,
+                            tint = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (nextTrack != null) {
+                            "${strings["next_up"]}: ${nextTrack.title}"
+                        } else {
+                            "${strings["tab_queue"]} ($queueSize)"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = nextTrack?.artist ?: strings["queue_empty"],
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = strings["view_queue"],
+                    tint = IvidsColorTokens.SlateMuted,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+        Text(
+            text = strings["view_queue"],
+            style = MaterialTheme.typography.labelMedium,
+            color = IvidsColorTokens.SlateMuted
+        )
     }
 }

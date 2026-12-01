@@ -33,7 +33,6 @@ import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
-import com.kenjigames.ividsmusic.ui.components.CardContextMenuAction
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
@@ -41,7 +40,12 @@ import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemActions
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.formatDurationSeconds
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
@@ -143,19 +147,17 @@ fun HomeScreen(
         null
     }
 
-    /** Builds desktop right-click context menu actions for a Home [track] card. */
-    fun cardActionsFor(track: Track): List<CardContextMenuAction> {
-        val pv = playerViewModel ?: return emptyList()
-        return buildList {
-            add(CardContextMenuAction(strings["play_next"]) { pv.enqueueNext(track) })
-            add(CardContextMenuAction(strings["add_to_queue"]) { pv.enqueueLast(track) })
-            if (playlistModal != null) {
-                add(CardContextMenuAction(strings["add_to_playlist"]) { playlistModal.openPicker(track) })
-            }
-            add(CardContextMenuAction(strings["download_track"]) { pv.downloadTrack(track) })
-            add(CardContextMenuAction(strings["view_artist"]) { onOpenArtist(track.artistId, track.artist) })
-            add(CardContextMenuAction(strings["more_info"]) { onOpenTrack(track) })
-        }
+    val trackActionsFactory = playerViewModel?.let { pv ->
+        rememberTrackActionsFactory(
+            playerViewModel = pv,
+            playlistModal = playlistModal,
+            onOpenSongDetail = { id ->
+                (recentTracks + state.genreSections.flatMap { it.tracks })
+                    .firstOrNull { it.id == id }
+                    ?.let(onOpenTrack)
+            },
+            onOpenArtist = onOpenArtist
+        )
     }
 
     FramedScreenContainer(
@@ -266,13 +268,18 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
                         ) {
                             items(recentTracks, key = { "recent_${it.id}" }) { track ->
-                                MusicCard(
-                                    title = track.title,
-                                    subtitle = track.artist,
-                                    artworkUrl = track.coverUrl,
-                                    onClick = { onOpenTrack(track) },
-                                    onPlayClick = { onPlayTrack(track, recentTracks) },
-                                    contextMenuItems = cardActionsFor(track)
+                                TrackItem(
+                                    state = TrackItemState(
+                                        track = track,
+                                        isLiked = track.id in likedIds || track.isLiked
+                                    ),
+                                    style = TrackDisplayStyle.CARD,
+                                    actions = trackActionsFactory?.forTrack(track, recentTracks)
+                                        ?: TrackItemActions(
+                                            onPlay = { onPlayTrack(track, recentTracks) },
+                                            onOpenDetails = { onOpenTrack(track) },
+                                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
+                                        )
                                 )
                             }
                         }
@@ -309,13 +316,18 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
                         ) {
                             items(section.tracks, key = { "${section.id}_${it.id}" }) { track ->
-                                MusicCard(
-                                    title = track.title,
-                                    subtitle = track.artist,
-                                    artworkUrl = track.coverUrl,
-                                    onClick = { onOpenTrack(track) },
-                                    onPlayClick = { onPlayTrack(track, section.tracks) },
-                                    contextMenuItems = cardActionsFor(track)
+                                TrackItem(
+                                    state = TrackItemState(
+                                        track = track,
+                                        isLiked = track.id in likedIds || track.isLiked
+                                    ),
+                                    style = TrackDisplayStyle.CARD,
+                                    actions = trackActionsFactory?.forTrack(track, section.tracks)
+                                        ?: TrackItemActions(
+                                            onPlay = { onPlayTrack(track, section.tracks) },
+                                            onOpenDetails = { onOpenTrack(track) },
+                                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
+                                        )
                                 )
                             }
                         }

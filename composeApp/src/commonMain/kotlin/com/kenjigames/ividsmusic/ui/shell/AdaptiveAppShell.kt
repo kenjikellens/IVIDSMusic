@@ -173,7 +173,6 @@ fun AdaptiveAppShell(
         internalNowPlayingExpanded = expanded
         onNowPlayingExpandedChange?.invoke(expanded)
     }
-    var desktopQueueOpen by remember { mutableStateOf(false) }
     val layoutMetrics = remember(shellMode) { resolveLayoutMetrics(shellMode) }
     val transitionType by navigator.transitionType.collectAsState()
 
@@ -267,8 +266,11 @@ fun AdaptiveAppShell(
                     LaunchedEffect(activeSubpage != null) {
                         if (activeSubpage == null) {
                             subpageExpanded = false
-                        } else {
-                            desktopQueueOpen = false
+                        }
+                    }
+                    LaunchedEffect(activeSubpage) {
+                        if (activeSubpage is AppRoute.SongDetail) {
+                            subpageExpanded = true
                         }
                     }
 
@@ -377,23 +379,6 @@ fun AdaptiveAppShell(
                                         }
                                     }
                                 }
-
-                                AnimatedVisibility(
-                                    visible = desktopQueueOpen,
-                                    enter = slideInHorizontally { it } + fadeIn(),
-                                    exit = slideOutHorizontally { it } + fadeOut()
-                                ) {
-                                    Row {
-                                        VerticalDivider(
-                                            thickness = 1.dp,
-                                            color = IvidsColorTokens.HairlineSubtle
-                                        )
-                                        QueueSideSheetHost(
-                                            playerViewModel = playerViewModel,
-                                            onClose = { desktopQueueOpen = false }
-                                        )
-                                    }
-                                }
                             }
 
                             HorizontalDivider(
@@ -402,19 +387,19 @@ fun AdaptiveAppShell(
                             )
                             DesktopPlayerHost(
                                 playerViewModel = playerViewModel,
-                                queueOpen = desktopQueueOpen,
+                                queueOpen = currentRoute is AppRoute.Queue,
                                 onToggleQueue = {
-                                    val opening = !desktopQueueOpen
-                                    if (opening && showDockedSubpage) {
+                                    if (currentRoute is AppRoute.Queue) {
                                         navigator.closeSubpages()
+                                    } else {
+                                        navigator.navigateTo(AppRoute.Queue)
                                     }
-                                    desktopQueueOpen = opening
                                 },
-                                onOpenNowPlaying = { setNowPlayingExpanded(true) },
                                 onOpenArtist = { id, name ->
                                     navigator.navigateTo(AppRoute.ArtistDetail(id, name))
                                 },
                                 onOpenSongDetail = { id ->
+                                    subpageExpanded = true
                                     navigator.navigateTo(AppRoute.SongDetail(id))
                                 }
                             )
@@ -424,7 +409,7 @@ fun AdaptiveAppShell(
             }
 
             AnimatedVisibility(
-                visible = isNowPlayingExpanded,
+                visible = shellMode == ShellMode.MOBILE && isNowPlayingExpanded,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
@@ -433,7 +418,10 @@ fun AdaptiveAppShell(
                     playlists = playlists,
                     onCreatePlaylist = onCreatePlaylist,
                     onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
-                    onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
+                    onOpenSongDetail = { id ->
+                        setNowPlayingExpanded(false)
+                        navigator.navigateTo(AppRoute.SongDetail(id))
+                    },
                     onDismiss = { setNowPlayingExpanded(false) }
                 )
             }
@@ -475,7 +463,6 @@ private fun DesktopPlayerHost(
     playerViewModel: PlayerViewModel,
     queueOpen: Boolean,
     onToggleQueue: () -> Unit,
-    onOpenNowPlaying: () -> Unit,
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
     onOpenSongDetail: (trackId: String) -> Unit
 ) {
@@ -484,30 +471,9 @@ private fun DesktopPlayerHost(
         playerState = liveState,
         queueOpen = queueOpen,
         onToggleQueue = onToggleQueue,
-        onOpenNowPlaying = onOpenNowPlaying,
         onOpenArtist = onOpenArtist,
         onOpenSongDetail = onOpenSongDetail,
         playerViewModel = playerViewModel
-    )
-}
-
-/**
- * Isolates live queue/track observation for Desktop's docked [QueueSideSheet].
- */
-@Composable
-private fun QueueSideSheetHost(
-    playerViewModel: PlayerViewModel,
-    onClose: () -> Unit
-) {
-    val liveState by playerViewModel.uiState.collectAsState()
-    QueueSideSheet(
-        playerState = liveState,
-        onJumpTo = playerViewModel::jumpToQueueIndex,
-        onMoveTrack = playerViewModel::moveQueueTrack,
-        onRemove = playerViewModel::removeFromQueue,
-        onClear = playerViewModel::clearQueue,
-        onToggleAutoplay = playerViewModel::toggleAutoplay,
-        onClose = onClose
     )
 }
 

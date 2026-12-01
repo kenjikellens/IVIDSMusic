@@ -25,15 +25,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
 import com.kenjigames.ividsmusic.ui.theme.LocalIsTvMode
@@ -65,6 +69,58 @@ data class CardContextMenuAction(
     val label: String,
     val onClick: () -> Unit
 )
+
+/**
+ * Classifies the media entity represented by a [MediaCardModel] to determine artwork geometry.
+ */
+enum class MediaCardKind {
+    ALBUM,
+    ARTIST,
+    PLAYLIST;
+
+    /**
+     * Returns `true` when this card kind uses circular artist avatar framing.
+     */
+    fun isCircularArtwork(): Boolean = this == ARTIST
+}
+
+/**
+ * Immutable UI model describing a typed album, artist, or playlist card rendered by [MediaCard].
+ */
+@Immutable
+data class MediaCardModel(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    val artworkUrl: String? = null,
+    val kind: MediaCardKind,
+    val badgeText: String? = null,
+    val contextActions: List<CardContextMenuAction> = emptyList(),
+    val onClick: () -> Unit
+)
+
+/**
+ * Renders a typed [MediaCardModel] by delegating to [MusicCard] with circular framing derived
+ * from [MediaCardKind.isCircularArtwork].
+ */
+@Composable
+fun MediaCard(
+    model: MediaCardModel,
+    modifier: Modifier = Modifier,
+    width: Dp = 176.dp
+) {
+    MusicCard(
+        title = model.title,
+        subtitle = model.subtitle.orEmpty(),
+        artworkUrl = model.artworkUrl,
+        onClick = model.onClick,
+        modifier = modifier,
+        isCircular = model.kind.isCircularArtwork(),
+        badgeText = model.badgeText,
+        contextMenuItems = model.contextActions,
+        width = width
+    )
+}
 
 /**
  * Renders a borderless album, artist, or track card with smooth hover illumination, optional
@@ -127,30 +183,15 @@ fun MusicCard(
                 )
                 .padding(if (metrics.isCompactMobile) 4.dp else 8.dp)
         ) {
-            Box(
+            MediaArtworkBox(
+                artworkUrl = artworkUrl,
+                contentDescription = title,
+                isCircular = isCircular,
+                placeholderIconSize = 44.dp,
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(1f)
-                    .clip(if (isCircular) CircleShape else RoundedCornerShape(10.dp))
-                    .background(IvidsColorTokens.GlassSurface),
-                contentAlignment = Alignment.Center
             ) {
-                if (!artworkUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = IvidsColorTokens.SlateMuted,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-
                 if (!badgeText.isNullOrBlank()) {
                     Surface(
                         color = IvidsColorTokens.AbyssRail.copy(alpha = 0.82f),
@@ -204,44 +245,66 @@ fun MusicCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = IvidsColorTokens.ChalkInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            if (subtitle.isNotBlank()) {
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = IvidsColorTokens.SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-    }
-
-        if (contextMenuItems.isNotEmpty()) {
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-                containerColor = IvidsColorTokens.GlassSurface
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                contextMenuItems.forEach { item ->
-                    DropdownMenuItem(
-                        text = { Text(item.label, color = IvidsColorTokens.ChalkInk) },
-                        onClick = {
-                            menuExpanded = false
-                            item.onClick()
-                        }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+
+                    if (subtitle.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IvidsColorTokens.SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (contextMenuItems.isNotEmpty()) {
+                    Box {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier
+                                .size(28.dp)
+                                .pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = title,
+                                tint = IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            containerColor = IvidsColorTokens.GlassSurface
+                        ) {
+                            contextMenuItems.forEach { item ->
+                                DropdownMenuItem(
+                                    text = { Text(item.label, color = IvidsColorTokens.ChalkInk) },
+                                    onClick = {
+                                        menuExpanded = false
+                                        item.onClick()
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+    }
     }
 }
 
@@ -359,7 +422,8 @@ fun SpotifyQuickPickTile(
 
 /**
  * Renders the adaptive Living Album Hero banner using [BlurredArtworkBackdrop], stacking content
- * cleanly on compact mobile viewports so titles and [FlowRow] CTAs never clip or misalign with `×`.
+ * cleanly on compact mobile viewports with expandable `... more` overflow text for long titles
+ * and subtitles, optional [secondaryIcon], and [FlowRow] CTAs.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -372,14 +436,17 @@ fun LivingAlbumHero(
     onPrimaryAction: () -> Unit,
     modifier: Modifier = Modifier,
     secondaryActionLabel: String? = null,
+    secondaryIcon: ImageVector? = null,
     onSecondaryAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
     primaryEnabled: Boolean = true,
     secondaryEnabled: Boolean = true,
     compact: Boolean = false,
-    trailingActions: (@Composable () -> Unit)? = null
+    trailingActions: (@Composable () -> Unit)? = null,
+    customActionsRow: (@Composable () -> Unit)? = null
 ) {
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val strings = LocalStrings.current
     val cornerRadius = if (compact || isCompactMobile) 18.dp else 24.dp
 
     Surface(
@@ -402,38 +469,64 @@ fun LivingAlbumHero(
 
             @Composable
             fun HeroBodyContent(bodyModifier: Modifier = Modifier) {
+                val titleStyle = if (isCompactMobile || compact) {
+                    MaterialTheme.typography.headlineSmall
+                } else {
+                    MaterialTheme.typography.displaySmall
+                }
+                val titleModifier = if (onDismiss != null && (isCompactMobile || artworkUrl.isNullOrBlank())) {
+                    Modifier.padding(end = 36.dp)
+                } else if (onDismiss != null) {
+                    Modifier.padding(end = 32.dp)
+                } else {
+                    Modifier
+                }
+
                 Column(modifier = bodyModifier) {
-                    Text(
-                        text = title,
-                        style = if (isCompactMobile || compact) {
-                            MaterialTheme.typography.headlineSmall
-                        } else {
-                            MaterialTheme.typography.displaySmall
-                        },
-                        color = IvidsColorTokens.ChalkInk,
-                        maxLines = if (compact) 1 else 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = if (onDismiss != null && (isCompactMobile || artworkUrl.isNullOrBlank())) {
-                            Modifier.padding(end = 36.dp)
-                        } else if (onDismiss != null) {
-                            Modifier.padding(end = 32.dp)
-                        } else {
-                            Modifier
-                        }
-                    )
+                    if (isCompactMobile) {
+                        ExpandableOverflowText(
+                            text = title,
+                            style = titleStyle,
+                            color = IvidsColorTokens.ChalkInk,
+                            moreLabel = strings["more"],
+                            collapsedMaxLines = if (compact) 1 else 2,
+                            modifier = titleModifier
+                        )
+                    } else {
+                        Text(
+                            text = title,
+                            style = titleStyle,
+                            color = IvidsColorTokens.ChalkInk,
+                            maxLines = if (compact) 1 else 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = titleModifier
+                        )
+                    }
                     if (subtitle.isNotBlank()) {
                         Spacer(modifier = Modifier.height(if (compact || isCompactMobile) 4.dp else 8.dp))
-                        Text(
-                            text = subtitle,
-                            style = if (compact || isCompactMobile) {
-                                MaterialTheme.typography.bodyMedium
-                            } else {
-                                MaterialTheme.typography.bodyLarge
-                            },
-                            color = IvidsColorTokens.SlateMuted,
-                            maxLines = if (compact) 1 else 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        val subtitleStyle = if (compact || isCompactMobile) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        }
+                        if (isCompactMobile) {
+                            ExpandableOverflowText(
+                                text = subtitle,
+                                style = subtitleStyle,
+                                color = IvidsColorTokens.SlateMuted,
+                                moreLabel = strings["more"],
+                                collapsedMaxLines = if (compact) 1 else 2,
+                                moreColor = IvidsColorTokens.ChalkInk
+                            )
+                        } else {
+                            Text(
+                                text = subtitle,
+                                style = subtitleStyle,
+                                color = IvidsColorTokens.SlateMuted,
+                                maxLines = if (compact) 1 else 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     } else if (eyebrow.isNotBlank()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -443,55 +536,67 @@ fun LivingAlbumHero(
                         )
                     }
                     Spacer(modifier = Modifier.height(if (compact) 12.dp else if (isCompactMobile) 14.dp else 18.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        IvidsPrimaryButton(
-                            onClick = onPrimaryAction,
-                            enabled = primaryEnabled,
-                            contentPadding = PaddingValues(
-                                horizontal = if (compact || isCompactMobile) 16.dp else 22.dp,
-                                vertical = if (compact || isCompactMobile) 9.dp else 12.dp
-                            )
+                    if (customActionsRow != null) {
+                        customActionsRow()
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = IvidsColorTokens.ObsidianStage,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = primaryActionLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = IvidsColorTokens.ObsidianStage,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-
-                        if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
-                            IvidsTonalPill(
-                                onClick = onSecondaryAction,
-                                enabled = secondaryEnabled,
-                                baseColor = Color(0x22FFFFFF),
-                                hoverColor = Color(0x3DFFFFFF),
+                            IvidsPrimaryButton(
+                                onClick = onPrimaryAction,
+                                enabled = primaryEnabled,
                                 contentPadding = PaddingValues(
-                                    horizontal = if (compact || isCompactMobile) 15.dp else 20.dp,
+                                    horizontal = if (compact || isCompactMobile) 16.dp else 22.dp,
                                     vertical = if (compact || isCompactMobile) 9.dp else 12.dp
                                 )
                             ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = null,
+                                    tint = IvidsColorTokens.ObsidianStage,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Text(
-                                    text = secondaryActionLabel,
+                                    text = primaryActionLabel,
                                     style = MaterialTheme.typography.labelLarge,
-                                    color = IvidsColorTokens.ChalkInk,
+                                    color = IvidsColorTokens.ObsidianStage,
                                     maxLines = 1,
                                     softWrap = false
                                 )
                             }
-                        }
 
-                        trailingActions?.invoke()
+                            if (!secondaryActionLabel.isNullOrBlank() && onSecondaryAction != null) {
+                                IvidsTonalPill(
+                                    onClick = onSecondaryAction,
+                                    enabled = secondaryEnabled,
+                                    baseColor = Color(0x22FFFFFF),
+                                    hoverColor = Color(0x3DFFFFFF),
+                                    contentPadding = PaddingValues(
+                                        horizontal = if (compact || isCompactMobile) 15.dp else 20.dp,
+                                        vertical = if (compact || isCompactMobile) 9.dp else 12.dp
+                                    )
+                                ) {
+                                    if (secondaryIcon != null) {
+                                        Icon(
+                                            imageVector = secondaryIcon,
+                                            contentDescription = null,
+                                            tint = IvidsColorTokens.ChalkInk,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = secondaryActionLabel,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IvidsColorTokens.ChalkInk,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+
+                            trailingActions?.invoke()
+                        }
                     }
                 }
             }

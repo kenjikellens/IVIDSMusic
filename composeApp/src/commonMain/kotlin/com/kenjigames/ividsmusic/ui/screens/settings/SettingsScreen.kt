@@ -46,9 +46,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -95,6 +97,72 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val UI_SCALE_PRESETS = listOf(0.75f, 0.90f, 1.00f, 1.10f, 1.25f, 1.50f)
+
+/**
+ * Declarative specification for an entry rendered in the main [SettingsScreen] list.
+ * Each subtype represents a distinct row role keyed uniquely for LazyColumn diffing.
+ */
+private sealed interface SettingsItemSpec {
+    val key: String
+
+    /** Section header label separating logical groups of settings rows. */
+    @Immutable
+    data class Header(
+        override val key: String,
+        val title: String
+    ) : SettingsItemSpec
+
+    /** Horizontal hairline divider separating settings sections. */
+    @Immutable
+    data class Divider(
+        override val key: String
+    ) : SettingsItemSpec
+
+    /** Navigational settings row that opens a detail sub-page on click. */
+    @Immutable
+    data class Navigation(
+        override val key: String,
+        val icon: ImageVector,
+        val title: String,
+        val subtitle: String,
+        val onClick: () -> Unit
+    ) : SettingsItemSpec
+
+    /** Boolean preference row rendered with a trailing [IvidsSwitch] and full-row toggle click. */
+    @Immutable
+    data class Toggle(
+        override val key: String,
+        val icon: ImageVector,
+        val title: String,
+        val subtitle: String? = null,
+        val checked: Boolean,
+        val onCheckedChange: (Boolean) -> Unit
+    ) : SettingsItemSpec
+
+    /** Actionable settings row supporting optional status color, custom trailing widget, and extra content. */
+    @Immutable
+    data class Action(
+        override val key: String,
+        val icon: ImageVector,
+        val title: String,
+        val subtitle: String? = null,
+        val subtitleColor: Color = IvidsColorTokens.SlateMuted,
+        val isDestructive: Boolean = false,
+        val trailing: (@Composable () -> Unit)? = null,
+        val extraContent: (@Composable () -> Unit)? = null,
+        val onClick: () -> Unit
+    ) : SettingsItemSpec
+}
+
+/**
+ * Declarative radio-option specification pairing a typed [value] with its display [label] and [selected] state.
+ * Used by [SettingsRadioList] to render single-choice sub-page options uniformly.
+ */
+private data class SettingsOptionSpec<T>(
+    val value: T,
+    val label: String,
+    val selected: Boolean
+)
 
 /**
  * Renders the flat, borderless YouTube-style Settings list directly on the dark stage, navigating
@@ -160,6 +228,145 @@ fun SettingsScreen(
     }
 
     val rowHPad = if (metrics.isCompactMobile) 16.dp else 20.dp
+    val (updateStatusText, updateStatusColor) = when (val upd = state.updateState) {
+        is AppUpdateState.Idle -> "${strings["version"]} ${state.appVersion}" to IvidsColorTokens.SlateMuted
+        is AppUpdateState.Checking -> strings[upd.statusKey] to IvidsColorTokens.ChalkInk
+        is AppUpdateState.UpToDate -> strings["up_to_date"] to IvidsColorTokens.SuccessMint
+        is AppUpdateState.Available -> {
+            val header = if (upd.isDeveloperBuild) strings["update_main_available"] else strings["update_title"]
+            "$header (${upd.version})" to IvidsColorTokens.ChalkInk
+        }
+        is AppUpdateState.Downloading -> "${(upd.progress * 100).roundToInt()}%" to IvidsColorTokens.ChalkInk
+        is AppUpdateState.ReadyToInstall -> strings[upd.message] to IvidsColorTokens.SuccessMint
+        is AppUpdateState.Error -> upd.message to IvidsColorTokens.DangerCoral
+    }
+
+    val settingsItems: List<SettingsItemSpec> = listOf(
+        SettingsItemSpec.Header(key = "sec_appearance", title = strings["appearance"]),
+        SettingsItemSpec.Navigation(
+            key = "row_language",
+            icon = Icons.Rounded.Language,
+            title = strings["language"],
+            subtitle = state.language.displayName,
+            onClick = { onOpenSection(SettingsSection.LANGUAGE) }
+        ),
+        SettingsItemSpec.Navigation(
+            key = "row_scale",
+            icon = Icons.Rounded.ZoomOutMap,
+            title = strings["interface_scale"],
+            subtitle = "${(state.uiScale * 100).roundToInt()}%",
+            onClick = { onOpenSection(SettingsSection.INTERFACE_SCALE) }
+        ),
+        SettingsItemSpec.Toggle(
+            key = "row_tint",
+            icon = Icons.Rounded.AutoAwesome,
+            title = strings["dynamic_tint"],
+            checked = state.dynamicTintEnabled,
+            onCheckedChange = viewModel::setDynamicTintEnabled
+        ),
+        SettingsItemSpec.Divider(key = "div_audio"),
+        SettingsItemSpec.Header(key = "sec_audio", title = strings["home_quality"]),
+        SettingsItemSpec.Navigation(
+            key = "row_quality",
+            icon = Icons.Rounded.GraphicEq,
+            title = strings["default_quality"],
+            subtitle = state.defaultQuality.label,
+            onClick = { onOpenSection(SettingsSection.AUDIO_QUALITY) }
+        ),
+        SettingsItemSpec.Toggle(
+            key = "row_autoplay",
+            icon = Icons.Rounded.AutoAwesome,
+            title = strings["autoplay_radio"],
+            subtitle = strings["autoplay_radio_desc"],
+            checked = state.autoplayEnabled,
+            onCheckedChange = viewModel::setAutoplayEnabled
+        ),
+        SettingsItemSpec.Divider(key = "div_updates"),
+        SettingsItemSpec.Header(key = "sec_updates", title = strings["update"]),
+        SettingsItemSpec.Navigation(
+            key = "row_update_mode",
+            icon = Icons.Rounded.Tune,
+            title = strings["update_mode"],
+            subtitle = formatUpdateModeLabel(state.updateMode, strings),
+            onClick = { onOpenSection(SettingsSection.UPDATE_MODE) }
+        ),
+        SettingsItemSpec.Action(
+            key = "row_check_updates",
+            icon = Icons.Rounded.SystemUpdate,
+            title = strings["check_updates"],
+            subtitle = updateStatusText,
+            subtitleColor = updateStatusColor,
+            trailing = if (state.updateState is AppUpdateState.Available) {
+                {
+                    IvidsPrimaryButton(
+                        onClick = viewModel::downloadAndInstallUpdate,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                    ) {
+                        Text(strings["update_now"], style = MaterialTheme.typography.labelMedium, color = IvidsColorTokens.ObsidianStage)
+                    }
+                }
+            } else {
+                null
+            },
+            extraContent = if (state.updateState is AppUpdateState.Downloading) {
+                val downloading = state.updateState as AppUpdateState.Downloading
+                {
+                    LinearProgressIndicator(
+                        progress = { downloading.progress },
+                        color = IvidsColorTokens.ChalkInk,
+                        trackColor = IvidsColorTokens.RecessedTrough,
+                        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(CircleShape)
+                    )
+                }
+            } else {
+                null
+            },
+            onClick = if (state.updateState is AppUpdateState.Available) {
+                viewModel::downloadAndInstallUpdate
+            } else {
+                viewModel::checkForUpdates
+            }
+        ),
+        SettingsItemSpec.Divider(key = "div_data"),
+        SettingsItemSpec.Header(key = "sec_data", title = strings["data_management"]),
+        SettingsItemSpec.Action(
+            key = "row_clear_cache",
+            icon = Icons.Rounded.DeleteSweep,
+            title = strings["clear_cache"],
+            subtitle = strings.format("cache_size_label", "size" to formatByteSize(state.audioCacheBytes)),
+            isDestructive = true,
+            onClick = { viewModel.setClearCacheConfirmOpen(true) }
+        ),
+        SettingsItemSpec.Action(
+            key = "row_clear_history",
+            icon = Icons.Rounded.History,
+            title = strings["clear_history"],
+            isDestructive = true,
+            onClick = { viewModel.setClearHistoryConfirmOpen(true) }
+        ),
+        SettingsItemSpec.Action(
+            key = "row_clear_scores",
+            icon = Icons.Rounded.DeleteSweep,
+            title = strings["clear_scores"],
+            isDestructive = true,
+            onClick = { viewModel.setResetScoresConfirmOpen(true) }
+        ),
+        SettingsItemSpec.Action(
+            key = "row_reset_defaults",
+            icon = Icons.Rounded.RestartAlt,
+            title = strings["reset_defaults"],
+            isDestructive = true,
+            onClick = { viewModel.setResetDefaultsConfirmOpen(true) }
+        ),
+        SettingsItemSpec.Navigation(
+            key = "row_error_log",
+            icon = Icons.Rounded.BugReport,
+            title = strings["error_log"],
+            subtitle = strings.format("error_log_count", "count" to errorEntries.size.toString()),
+            onClick = { onOpenSection(SettingsSection.ERROR_LOG) }
+        ),
+        SettingsItemSpec.Divider(key = "div_about")
+    )
 
     FramedScreenContainer(
         maxWidth = 760.dp,
@@ -181,196 +388,10 @@ fun SettingsScreen(
                 )
             }
 
-            item(key = "sec_appearance") {
-                SettingsSectionHeader(title = strings["appearance"], horizontalPadding = rowHPad)
-            }
-            item(key = "row_language") {
-                SettingsListRow(
-                    icon = Icons.Rounded.Language,
-                    title = strings["language"],
-                    subtitle = state.language.displayName,
-                    horizontalPadding = rowHPad,
-                    onClick = { onOpenSection(SettingsSection.LANGUAGE) }
-                )
-            }
-            item(key = "row_scale") {
-                SettingsListRow(
-                    icon = Icons.Rounded.ZoomOutMap,
-                    title = strings["interface_scale"],
-                    subtitle = "${(state.uiScale * 100).roundToInt()}%",
-                    horizontalPadding = rowHPad,
-                    onClick = { onOpenSection(SettingsSection.INTERFACE_SCALE) }
-                )
-            }
-            item(key = "row_tint") {
-                SettingsListRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = strings["dynamic_tint"],
-                    horizontalPadding = rowHPad,
-                    trailing = {
-                        IvidsSwitch(
-                            checked = state.dynamicTintEnabled,
-                            onCheckedChange = viewModel::setDynamicTintEnabled
-                        )
-                    },
-                    onClick = { viewModel.setDynamicTintEnabled(!state.dynamicTintEnabled) }
-                )
+            items(settingsItems, key = { it.key }) { spec ->
+                SettingsItemRow(spec = spec, horizontalPadding = rowHPad)
             }
 
-            item(key = "div_audio") {
-                HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            item(key = "sec_audio") {
-                SettingsSectionHeader(title = strings["home_quality"], horizontalPadding = rowHPad)
-            }
-            item(key = "row_quality") {
-                SettingsListRow(
-                    icon = Icons.Rounded.GraphicEq,
-                    title = strings["default_quality"],
-                    subtitle = state.defaultQuality.label,
-                    horizontalPadding = rowHPad,
-                    onClick = { onOpenSection(SettingsSection.AUDIO_QUALITY) }
-                )
-            }
-            item(key = "row_autoplay") {
-                SettingsListRow(
-                    icon = Icons.Rounded.AutoAwesome,
-                    title = strings["autoplay_radio"],
-                    subtitle = strings["autoplay_radio_desc"],
-                    horizontalPadding = rowHPad,
-                    trailing = {
-                        IvidsSwitch(
-                            checked = state.autoplayEnabled,
-                            onCheckedChange = viewModel::setAutoplayEnabled
-                        )
-                    },
-                    onClick = { viewModel.setAutoplayEnabled(!state.autoplayEnabled) }
-                )
-            }
-
-            item(key = "div_updates") {
-                HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            item(key = "sec_updates") {
-                SettingsSectionHeader(title = strings["update"], horizontalPadding = rowHPad)
-            }
-            item(key = "row_update_mode") {
-                SettingsListRow(
-                    icon = Icons.Rounded.Tune,
-                    title = strings["update_mode"],
-                    subtitle = formatUpdateModeLabel(state.updateMode, strings),
-                    horizontalPadding = rowHPad,
-                    onClick = { onOpenSection(SettingsSection.UPDATE_MODE) }
-                )
-            }
-            item(key = "row_check_updates") {
-                val (statusText, statusColor) = when (val upd = state.updateState) {
-                    is AppUpdateState.Idle -> "${strings["version"]} ${state.appVersion}" to IvidsColorTokens.SlateMuted
-                    is AppUpdateState.Checking -> strings[upd.statusKey] to IvidsColorTokens.ChalkInk
-                    is AppUpdateState.UpToDate -> strings["up_to_date"] to IvidsColorTokens.SuccessMint
-                    is AppUpdateState.Available -> {
-                        val header = if (upd.isDeveloperBuild) strings["update_main_available"] else strings["update_title"]
-                        "$header (${upd.version})" to IvidsColorTokens.ChalkInk
-                    }
-                    is AppUpdateState.Downloading -> "${(upd.progress * 100).roundToInt()}%" to IvidsColorTokens.ChalkInk
-                    is AppUpdateState.ReadyToInstall -> strings[upd.message] to IvidsColorTokens.SuccessMint
-                    is AppUpdateState.Error -> upd.message to IvidsColorTokens.DangerCoral
-                }
-                SettingsListRow(
-                    icon = Icons.Rounded.SystemUpdate,
-                    title = strings["check_updates"],
-                    subtitle = statusText,
-                    subtitleColor = statusColor,
-                    horizontalPadding = rowHPad,
-                    trailing = if (state.updateState is AppUpdateState.Available) {
-                        {
-                            IvidsPrimaryButton(
-                                onClick = viewModel::downloadAndInstallUpdate,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                            ) {
-                                Text(strings["update_now"], style = MaterialTheme.typography.labelMedium, color = IvidsColorTokens.ObsidianStage)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    extraContent = if (state.updateState is AppUpdateState.Downloading) {
-                        val downloading = state.updateState as AppUpdateState.Downloading
-                        {
-                            LinearProgressIndicator(
-                                progress = { downloading.progress },
-                                color = IvidsColorTokens.ChalkInk,
-                                trackColor = IvidsColorTokens.RecessedTrough,
-                                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(CircleShape)
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    onClick = if (state.updateState is AppUpdateState.Available) {
-                        viewModel::downloadAndInstallUpdate
-                    } else {
-                        viewModel::checkForUpdates
-                    }
-                )
-            }
-
-            item(key = "div_data") {
-                HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
-            }
-            item(key = "sec_data") {
-                SettingsSectionHeader(title = strings["data_management"], horizontalPadding = rowHPad)
-            }
-            item(key = "row_clear_cache") {
-                SettingsListRow(
-                    icon = Icons.Rounded.DeleteSweep,
-                    title = strings["clear_cache"],
-                    subtitle = strings.format("cache_size_label", "size" to formatByteSize(state.audioCacheBytes)),
-                    isDestructive = true,
-                    horizontalPadding = rowHPad,
-                    onClick = { viewModel.setClearCacheConfirmOpen(true) }
-                )
-            }
-            item(key = "row_clear_history") {
-                SettingsListRow(
-                    icon = Icons.Rounded.History,
-                    title = strings["clear_history"],
-                    isDestructive = true,
-                    horizontalPadding = rowHPad,
-                    onClick = { viewModel.setClearHistoryConfirmOpen(true) }
-                )
-            }
-            item(key = "row_clear_scores") {
-                SettingsListRow(
-                    icon = Icons.Rounded.DeleteSweep,
-                    title = strings["clear_scores"],
-                    isDestructive = true,
-                    horizontalPadding = rowHPad,
-                    onClick = { viewModel.setResetScoresConfirmOpen(true) }
-                )
-            }
-            item(key = "row_reset_defaults") {
-                SettingsListRow(
-                    icon = Icons.Rounded.RestartAlt,
-                    title = strings["reset_defaults"],
-                    isDestructive = true,
-                    horizontalPadding = rowHPad,
-                    onClick = { viewModel.setResetDefaultsConfirmOpen(true) }
-                )
-            }
-            item(key = "row_error_log") {
-                SettingsListRow(
-                    icon = Icons.Rounded.BugReport,
-                    title = strings["error_log"],
-                    subtitle = strings.format("error_log_count", "count" to errorEntries.size.toString()),
-                    horizontalPadding = rowHPad,
-                    onClick = { onOpenSection(SettingsSection.ERROR_LOG) }
-                )
-            }
-
-            item(key = "div_about") {
-                HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
-            }
             item(key = "sec_about") {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = rowHPad, vertical = 10.dp),
@@ -452,46 +473,44 @@ fun SettingsDetailScreen(
             }
 
             when (section) {
-                SettingsSection.LANGUAGE -> {
-                    items(SupportedLanguage.entries, key = { it.code }) { lang ->
-                        SettingsRadioRow(
-                            label = lang.displayName,
-                            selected = lang == state.language,
-                            horizontalPadding = rowHPad,
-                            onClick = { commitAndPop { viewModel.selectLanguage(lang) } }
-                        )
-                    }
+                SettingsSection.LANGUAGE -> item(key = "radio_language") {
+                    SettingsRadioList(
+                        options = SupportedLanguage.entries.map { lang ->
+                            SettingsOptionSpec(lang, lang.displayName, lang == state.language)
+                        },
+                        horizontalPadding = rowHPad,
+                        onSelect = { lang -> commitAndPop { viewModel.selectLanguage(lang) } }
+                    )
                 }
                 SettingsSection.INTERFACE_SCALE -> {
                     val closestScale = UI_SCALE_PRESETS.minByOrNull { abs(it - state.uiScale) } ?: 1.0f
-                    items(UI_SCALE_PRESETS, key = { it }) { preset ->
-                        SettingsRadioRow(
-                            label = "${(preset * 100).roundToInt()}%",
-                            selected = preset == closestScale,
+                    item(key = "radio_scale") {
+                        SettingsRadioList(
+                            options = UI_SCALE_PRESETS.map { preset ->
+                                SettingsOptionSpec(preset, "${(preset * 100).roundToInt()}%", preset == closestScale)
+                            },
                             horizontalPadding = rowHPad,
-                            onClick = { commitAndPop { viewModel.setUiScale(preset) } }
+                            onSelect = { preset -> commitAndPop { viewModel.setUiScale(preset) } }
                         )
                     }
                 }
-                SettingsSection.AUDIO_QUALITY -> {
-                    items(AudioQuality.entries, key = { it.name }) { quality ->
-                        SettingsRadioRow(
-                            label = quality.label,
-                            selected = quality == state.defaultQuality,
-                            horizontalPadding = rowHPad,
-                            onClick = { commitAndPop { viewModel.setDefaultDownloadQuality(quality) } }
-                        )
-                    }
+                SettingsSection.AUDIO_QUALITY -> item(key = "radio_quality") {
+                    SettingsRadioList(
+                        options = AudioQuality.entries.map { quality ->
+                            SettingsOptionSpec(quality, quality.label, quality == state.defaultQuality)
+                        },
+                        horizontalPadding = rowHPad,
+                        onSelect = { quality -> commitAndPop { viewModel.setDefaultDownloadQuality(quality) } }
+                    )
                 }
-                SettingsSection.UPDATE_MODE -> {
-                    items(UpdateMode.entries, key = { it.name }) { mode ->
-                        SettingsRadioRow(
-                            label = formatUpdateModeLabel(mode, strings),
-                            selected = mode == state.updateMode,
-                            horizontalPadding = rowHPad,
-                            onClick = { commitAndPop { viewModel.setUpdateMode(mode) } }
-                        )
-                    }
+                SettingsSection.UPDATE_MODE -> item(key = "radio_update_mode") {
+                    SettingsRadioList(
+                        options = UpdateMode.entries.map { mode ->
+                            SettingsOptionSpec(mode, formatUpdateModeLabel(mode, strings), mode == state.updateMode)
+                        },
+                        horizontalPadding = rowHPad,
+                        onSelect = { mode -> commitAndPop { viewModel.setUpdateMode(mode) } }
+                    )
                 }
                 SettingsSection.ERROR_LOG -> {
                     item(key = "error_log_actions") {
@@ -575,6 +594,82 @@ fun SettingsDetailScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Dispatches a declarative [SettingsItemSpec] to its corresponding settings list composable
+ * while applying consistent [horizontalPadding] across headers, rows, and dividers.
+ */
+@Composable
+private fun SettingsItemRow(
+    spec: SettingsItemSpec,
+    horizontalPadding: Dp
+) {
+    when (spec) {
+        is SettingsItemSpec.Header -> SettingsSectionHeader(
+            title = spec.title,
+            horizontalPadding = horizontalPadding
+        )
+        is SettingsItemSpec.Divider -> HorizontalDivider(
+            color = IvidsColorTokens.HairlineSubtle,
+            modifier = Modifier.padding(vertical = 8.dp)
+        )
+        is SettingsItemSpec.Navigation -> SettingsListRow(
+            icon = spec.icon,
+            title = spec.title,
+            subtitle = spec.subtitle,
+            horizontalPadding = horizontalPadding,
+            onClick = spec.onClick
+        )
+        is SettingsItemSpec.Toggle -> SettingsListRow(
+            icon = spec.icon,
+            title = spec.title,
+            subtitle = spec.subtitle,
+            horizontalPadding = horizontalPadding,
+            trailing = {
+                IvidsSwitch(
+                    checked = spec.checked,
+                    onCheckedChange = spec.onCheckedChange
+                )
+            },
+            onClick = { spec.onCheckedChange(!spec.checked) }
+        )
+        is SettingsItemSpec.Action -> SettingsListRow(
+            icon = spec.icon,
+            title = spec.title,
+            subtitle = spec.subtitle,
+            subtitleColor = spec.subtitleColor,
+            isDestructive = spec.isDestructive,
+            horizontalPadding = horizontalPadding,
+            trailing = spec.trailing,
+            extraContent = spec.extraContent,
+            onClick = spec.onClick
+        )
+    }
+}
+
+/**
+ * Renders a vertical list of single-choice [options] using [SettingsRadioRow] and invokes [onSelect]
+ * with the chosen option's typed value.
+ */
+@Composable
+private fun <T> SettingsRadioList(
+    options: List<SettingsOptionSpec<T>>,
+    horizontalPadding: Dp,
+    onSelect: (T) -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        options.forEach { option ->
+            key(option.value) {
+                SettingsRadioRow(
+                    label = option.label,
+                    selected = option.selected,
+                    horizontalPadding = horizontalPadding,
+                    onClick = { onSelect(option.value) }
+                )
             }
         }
     }

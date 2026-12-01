@@ -100,6 +100,7 @@ fun IvidsScrubber(
     onValueChangeFinished: () -> Unit = {},
     trackHeight: Dp = 4.dp,
     alwaysShowThumb: Boolean = false,
+    translucentFill: Boolean = false,
     enabled: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -176,10 +177,10 @@ fun IvidsScrubber(
             val corner = CornerRadius(barH / 2f, barH / 2f)
             val thumbPx = animatedThumbRadius.toPx()
             val fillWidth = (size.width * fraction).coerceIn(0f, size.width)
-            val activeAccent = if (enabled && (isHovered || isDragging)) {
-                IvidsColorTokens.PrimaryCyan
-            } else {
-                IvidsColorTokens.ChalkInk
+            val activeAccent = when {
+                enabled && (isHovered || isDragging) -> IvidsColorTokens.PrimaryCyan
+                translucentFill -> IvidsColorTokens.ChalkInk.copy(alpha = 0.76f)
+                else -> IvidsColorTokens.ChalkInk
             }
 
             drawRoundRect(
@@ -825,6 +826,84 @@ fun TrackSortFilterRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 content = trailingContent
             )
+        }
+    }
+}
+
+/**
+ * Formats [durationSeconds] into a crisp `m:ss` or `h:mm:ss` timestamp string for tabular rendering.
+ */
+fun formatDurationSeconds(durationSeconds: Int): String {
+    if (durationSeconds <= 0) return "0:00"
+    val hours = durationSeconds / 3600
+    val minutes = (durationSeconds % 3600) / 60
+    val seconds = durationSeconds % 60
+    val secPad = seconds.toString().padStart(2, '0')
+    return if (hours > 0) {
+        val minPad = minutes.toString().padStart(2, '0')
+        "$hours:$minPad:$secPad"
+    } else {
+        "$minutes:$secPad"
+    }
+}
+
+/**
+ * Formats [durationMs] into a tabular `m:ss` playback scrubber timestamp string.
+ */
+fun formatDurationMillis(durationMs: Long): String {
+    if (durationMs <= 0L) return "0:00"
+    return formatDurationSeconds((durationMs / 1000L).toInt())
+}
+
+/**
+ * Centralizes async loading ([IvidsVinylLoadingBox]), error retry ([IvidsColorTokens.DangerCoral]
+ * banner), and loaded [content] rendering for detail and discovery screens.
+ */
+@Composable
+fun <T> AsyncContentHost(
+    isLoading: Boolean,
+    errorMessage: String?,
+    data: T?,
+    onRetry: () -> Unit,
+    loadingLabel: String,
+    retryLabel: String,
+    horizontalPadding: Dp,
+    content: @Composable (T) -> Unit
+) {
+    when {
+        isLoading -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 22.dp)
+            ) {
+                IvidsVinylLoadingBox(label = loadingLabel)
+            }
+        }
+        errorMessage != null && data == null -> {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = IvidsColorTokens.DangerCoral.copy(alpha = 0.12f),
+                modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 22.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(18.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = errorMessage,
+                        color = IvidsColorTokens.ChalkInk,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
+                    IvidsPrimaryButton(onClick = onRetry) {
+                        Text(retryLabel, color = IvidsColorTokens.ObsidianStage)
+                    }
+                }
+            }
+        }
+        data != null -> {
+            content(data)
         }
     }
 }

@@ -65,9 +65,12 @@ import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import com.kenjigames.ividsmusic.ui.components.TrackRowItem
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
 import com.kenjigames.ividsmusic.ui.components.ividsTouchFeedback
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
@@ -109,6 +112,12 @@ fun SearchScreen(
     val gutter = ividsContentHorizontalPadding()
     var showYearPanel by remember { mutableStateOf(false) }
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
 
     LaunchedEffect(initialQuery) {
         if (initialQuery.isNotBlank() && initialQuery != state.query) {
@@ -473,19 +482,15 @@ fun SearchScreen(
                         }
                     }
                     items(state.songs, key = { "ss_${it.id}" }) { track ->
-                        TrackRowItem(
-                            track = track,
-                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                            isLiked = track.id in likedIds || track.isLiked,
-                            isDownloaded = track.id in downloadedIds || track.isDownloaded,
-                            onPlay = { playerViewModel.playTrack(track, state.songs) },
-                            onToggleLike = { playerViewModel.toggleTrackLike(track) },
-                            onPlayNext = { playerViewModel.enqueueNext(track) },
-                            onAddToQueue = { playerViewModel.enqueueLast(track) },
-                            onAddToPlaylist = { playlistModal.openPicker(track) },
-                            onDownload = { playerViewModel.downloadTrack(track) },
-                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) },
-                            onOpenSongDetail = { onOpenSongDetail(track.id) }
+                        TrackItem(
+                            state = TrackItemState(
+                                track = track,
+                                isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                                isLiked = track.id in likedIds || track.isLiked,
+                                isDownloaded = track.id in downloadedIds || track.isDownloaded
+                            ),
+                            style = TrackDisplayStyle.LIST,
+                            actions = trackActions.forTrack(track, state.songs)
                         )
                     }
                 }

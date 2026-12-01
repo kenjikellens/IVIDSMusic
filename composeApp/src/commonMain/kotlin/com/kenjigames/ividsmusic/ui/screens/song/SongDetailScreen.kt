@@ -1,6 +1,9 @@
 package com.kenjigames.ividsmusic.ui.screens.song
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -18,12 +21,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -34,31 +40,45 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import com.kenjigames.ividsmusic.domain.model.Album
+import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.Playlist
+import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
+import com.kenjigames.ividsmusic.ui.components.ExpandableOverflowText
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
+import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
+import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import com.kenjigames.ividsmusic.ui.components.TrackRowItem
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.formatDurationSeconds
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
 import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
-import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
  * Displays detailed metadata for a track inside a framed viewport (max 1360dp) alongside
- * adaptive paddings, clickable genre search chips, artist albums, and similar tracks.
+ * Play/Play Next/Add to Queue hero controls, icon-only library actions, editorial description,
+ * artist photo and album context cards, artist albums, and similar tracks.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -79,8 +99,15 @@ fun SongDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
 
     FramedScreenContainer(
         maxWidth = 1360.dp,
@@ -116,6 +143,7 @@ fun SongDetailScreen(
             } else {
                 val track = state.track!!
                 val isLiked = track.id in likedIds || track.isLiked
+                val isDownloaded = track.id in downloadedIds || track.isDownloaded
 
                 item(key = "song_hero") {
                     Column(
@@ -131,48 +159,47 @@ fun SongDetailScreen(
                             onPrimaryAction = {
                                 playerViewModel.playTrack(track, listOf(track) + state.similarTracks)
                             },
-                            secondaryActionLabel = strings["play_next"],
-                            onSecondaryAction = { playerViewModel.enqueueNext(track) }
-                        )
-
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            SongActionPill(
-                                icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                                label = strings["add_to_queue"],
-                                onClick = { playerViewModel.enqueueLast(track) }
-                            )
-                            SongActionPill(
-                                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                                label = strings["add_to_playlist"],
-                                onClick = { playlistModal.openPicker(track) }
-                            )
-                            SongActionPill(
-                                icon = Icons.Rounded.Download,
-                                label = strings["download_track"],
-                                onClick = { playerViewModel.downloadTrack(track) }
-                            )
-                            SongActionPill(
-                                icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                label = strings["like"],
-                                highlighted = isLiked,
-                                onClick = { playerViewModel.toggleTrackLike(track) }
-                            )
-                            SongActionPill(
-                                icon = Icons.Rounded.Person,
-                                label = strings["view_artist"],
-                                onClick = { onOpenArtist(track.artistId, track.artist) }
-                            )
-                            if (track.albumId.isNotBlank()) {
-                                SongActionPill(
-                                    icon = Icons.Rounded.Album,
-                                    label = track.album.ifBlank { strings["albums"] },
-                                    onClick = { onOpenAlbum(track.albumId) }
+                            customActionsRow = {
+                                val heroActions = listOf(
+                                    IvidsActionItem(
+                                        icon = Icons.Rounded.PlayArrow,
+                                        label = strings["play"],
+                                        role = IvidsActionRole.PRIMARY,
+                                        onClick = { playerViewModel.playTrack(track, listOf(track) + state.similarTracks) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                        label = strings["play_next"],
+                                        onClick = { playerViewModel.enqueueNext(track) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                        label = strings["add_to_queue"],
+                                        onClick = { playerViewModel.enqueueLast(track) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                                        label = strings["add_to_playlist"],
+                                        onClick = { playlistModal.openPicker(track) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        label = if (isDownloaded) strings["saved_offline"] else strings["download_track"],
+                                        role = IvidsActionRole.POSITIVE,
+                                        active = isDownloaded,
+                                        onClick = { playerViewModel.downloadTrack(track) }
+                                    ),
+                                    IvidsActionItem(
+                                        icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                        label = strings["like"],
+                                        role = IvidsActionRole.DESTRUCTIVE,
+                                        active = isLiked,
+                                        onClick = { playerViewModel.toggleTrackLike(track) }
+                                    )
                                 )
+                                IvidsActionBar(actions = heroActions, iconOnly = isCompactMobile)
                             }
-                        }
+                        )
 
                         if (track.genres.isNotEmpty()) {
                             FlowRow(
@@ -196,6 +223,30 @@ fun SongDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (!state.description.isNullOrBlank() || track.releaseYear != null) {
+                    item(key = "song_description") {
+                        SongDescriptionSection(
+                            track = track,
+                            description = state.description,
+                            isCompactMobile = isCompactMobile,
+                            modifier = Modifier.padding(horizontal = gutter)
+                        )
+                    }
+                }
+
+                item(key = "song_context_cards") {
+                    SongContextCardsSection(
+                        track = track,
+                        artist = state.artist,
+                        album = state.album,
+                        onOpenArtist = { onOpenArtist(track.artistId, track.artist) },
+                        onOpenAlbum = {
+                            if (track.albumId.isNotBlank()) onOpenAlbum(track.albumId)
+                        },
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
                 }
 
                 if (state.artistAlbums.isNotEmpty()) {
@@ -234,20 +285,16 @@ fun SongDetailScreen(
                         )
                     }
                     itemsIndexed(state.similarTracks, key = { idx, t -> "sim_${idx}_${t.id}" }) { idx, sim ->
-                        TrackRowItem(
-                            index = idx + 1,
-                            track = sim,
-                            isCurrentlyPlaying = playerState.currentTrack?.id == sim.id,
-                            isLiked = sim.id in likedIds || sim.isLiked,
-                            isDownloaded = sim.id in downloadedIds || sim.isDownloaded,
-                            onPlay = { playerViewModel.playTrack(sim, state.similarTracks) },
-                            onToggleLike = { playerViewModel.toggleTrackLike(sim) },
-                            onPlayNext = { playerViewModel.enqueueNext(sim) },
-                            onAddToQueue = { playerViewModel.enqueueLast(sim) },
-                            onAddToPlaylist = { playlistModal.openPicker(sim) },
-                            onDownload = { playerViewModel.downloadTrack(sim) },
-                            onOpenArtist = { onOpenArtist(sim.artistId, sim.artist) },
-                            onOpenSongDetail = { onOpenSongDetail(sim.id) }
+                        TrackItem(
+                            state = TrackItemState(
+                                track = sim,
+                                index = idx + 1,
+                                isCurrentlyPlaying = playerState.currentTrack?.id == sim.id,
+                                isLiked = sim.id in likedIds || sim.isLiked,
+                                isDownloaded = sim.id in downloadedIds || sim.isDownloaded
+                            ),
+                            style = TrackDisplayStyle.LIST,
+                            actions = trackActions.forTrack(sim, state.similarTracks)
                         )
                     }
                 }
@@ -257,25 +304,181 @@ fun SongDetailScreen(
 }
 
 /**
- * Renders a sleek tonal pill button used in [SongDetailScreen]'s action bar.
+ * Renders the track's editorial description and release year/duration summary below the hero.
  */
 @Composable
-private fun SongActionPill(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean = false,
-    onClick: () -> Unit
+private fun SongDescriptionSection(
+    track: Track,
+    description: String?,
+    isCompactMobile: Boolean,
+    modifier: Modifier = Modifier
 ) {
-    IvidsTonalPill(
-        onClick = onClick,
-        baseColor = if (highlighted) IvidsColorTokens.DangerCoral.copy(alpha = 0.16f) else IvidsColorTokens.GlassSurface,
-        hoverColor = if (highlighted) IvidsColorTokens.DangerCoral.copy(alpha = 0.28f) else IvidsColorTokens.GlassHover
+    val strings = LocalStrings.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = IvidsColorTokens.GlassSurface,
+        modifier = modifier.fillMaxWidth()
     ) {
-        Icon(icon, null, tint = if (highlighted) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted, modifier = Modifier.size(18.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (highlighted) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = strings["description"],
+                    style = MaterialTheme.typography.titleMedium,
+                    color = IvidsColorTokens.ChalkInk
+                )
+                track.releaseYear?.let { year ->
+                    Text(
+                        text = "${strings["year"]}: $year",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = IvidsColorTokens.SlateMuted
+                    )
+                }
+            }
+            if (!description.isNullOrBlank()) {
+                if (isCompactMobile) {
+                    ExpandableOverflowText(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = IvidsColorTokens.SlateMuted,
+                        moreLabel = strings["more"],
+                        collapsedMaxLines = 3
+                    )
+                } else {
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = IvidsColorTokens.SlateMuted
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Displays visual navigation cards for the track's artist (with circular photo) and album
+ * (with cover artwork) directly below the song description.
+ */
+@Composable
+private fun SongContextCardsSection(
+    track: Track,
+    artist: Artist?,
+    album: Album?,
+    onOpenArtist: () -> Unit,
+    onOpenAlbum: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        SongContextCard(
+            artworkUrl = artist?.coverUrl.orEmpty(),
+            eyebrow = strings["artists"],
+            title = artist?.name?.ifBlank { track.artist } ?: track.artist,
+            subtitle = artist?.fanCount?.takeIf { it > 0L }?.let { "$it fans" } ?: strings["view_artist"],
+            isCircular = true,
+            onClick = onOpenArtist
         )
+
+        if (track.album.isNotBlank() || album != null) {
+            val albumTitle = album?.title?.ifBlank { track.album } ?: track.album
+            val albumCover = album?.coverUrl?.ifBlank { track.coverUrl } ?: track.coverUrl
+            val albumYear = album?.releaseYear ?: track.releaseYear
+            SongContextCard(
+                artworkUrl = albumCover,
+                eyebrow = strings["albums"],
+                title = albumTitle,
+                subtitle = albumYear?.toString() ?: "",
+                isCircular = false,
+                enabled = track.albumId.isNotBlank(),
+                onClick = onOpenAlbum
+            )
+        }
+    }
+}
+
+/**
+ * Renders a single borderless artist or album navigation row card inside [SongContextCardsSection].
+ */
+@Composable
+private fun SongContextCard(
+    artworkUrl: String,
+    eyebrow: String,
+    title: String,
+    subtitle: String,
+    isCircular: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    val imageShape = if (isCircular) CircleShape else RoundedCornerShape(10.dp)
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = IvidsColorTokens.GlassSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(52.dp)
+                    .clip(imageShape)
+                    .background(IvidsColorTokens.RecessedTrough),
+                contentAlignment = Alignment.Center
+            ) {
+                if (artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = artworkUrl,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = if (isCircular) Icons.Rounded.Person else Icons.Rounded.Album,
+                        contentDescription = null,
+                        tint = IvidsColorTokens.SlateMuted,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = eyebrow.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IvidsColorTokens.PrimaryCyan
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = IvidsColorTokens.ChalkInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (subtitle.isNotBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }

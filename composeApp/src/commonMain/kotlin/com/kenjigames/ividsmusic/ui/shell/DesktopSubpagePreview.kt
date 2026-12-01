@@ -6,9 +6,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -44,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,15 +77,19 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
+import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
+import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
+import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
-import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
+import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
+import com.kenjigames.ividsmusic.ui.screens.queue.QueueContentPanel
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
@@ -226,6 +228,7 @@ internal fun DesktopSubpagePreviewHost(
     discoveryRepository: MusicDiscoveryRepository,
     libraryRepository: LibraryRepository,
     richMetadataRepository: RichMetadataRepository,
+    playerState: PlayerUiState,
     playerViewModel: PlayerViewModel,
     settingsViewModel: SettingsViewModel,
     playlists: List<Playlist>,
@@ -249,51 +252,60 @@ internal fun DesktopSubpagePreviewHost(
         onClose = onClose
     ) {
         when (route) {
-            is AppRoute.SongDetail -> SongSidePreview(
-                trackId = route.trackId,
-                languageCode = languageCode,
-                discoveryRepository = discoveryRepository,
-                libraryRepository = libraryRepository,
-                richMetadataRepository = richMetadataRepository,
-                playerViewModel = playerViewModel,
-                playlists = playlists,
-                likedIds = likedIds,
-                toastController = toastController,
-                onArtworkResolved = { resolvedArtworkUrl = it },
-                onOpenArtist = onOpenArtist,
-                onOpenAlbum = onOpenAlbum,
-                onExpand = onExpand
+            is AppRoute.SongDetail -> MediaPreviewSlot(
+                result = rememberSongPreviewSpec(
+                    trackId = route.trackId,
+                    languageCode = languageCode,
+                    discoveryRepository = discoveryRepository,
+                    libraryRepository = libraryRepository,
+                    richMetadataRepository = richMetadataRepository,
+                    playerState = playerState,
+                    playerViewModel = playerViewModel,
+                    playlists = playlists,
+                    likedIds = likedIds,
+                    toastController = toastController,
+                    onArtworkResolved = { resolvedArtworkUrl = it },
+                    onOpenArtist = onOpenArtist,
+                    onOpenAlbum = onOpenAlbum,
+                    onExpand = onExpand
+                )
             )
 
-            is AppRoute.AlbumDetail -> AlbumSidePreview(
-                albumId = route.albumId,
-                languageCode = languageCode,
-                discoveryRepository = discoveryRepository,
-                libraryRepository = libraryRepository,
-                richMetadataRepository = richMetadataRepository,
-                playerViewModel = playerViewModel,
-                onArtworkResolved = { resolvedArtworkUrl = it },
-                onOpenArtist = onOpenArtist,
-                onExpand = onExpand
+            is AppRoute.AlbumDetail -> MediaPreviewSlot(
+                result = rememberAlbumPreviewSpec(
+                    albumId = route.albumId,
+                    languageCode = languageCode,
+                    discoveryRepository = discoveryRepository,
+                    libraryRepository = libraryRepository,
+                    richMetadataRepository = richMetadataRepository,
+                    playerViewModel = playerViewModel,
+                    onArtworkResolved = { resolvedArtworkUrl = it },
+                    onOpenArtist = onOpenArtist,
+                    onExpand = onExpand
+                )
             )
 
-            is AppRoute.ArtistDetail -> ArtistSidePreview(
-                artistId = route.artistId,
-                artistName = route.artistName,
-                languageCode = languageCode,
-                discoveryRepository = discoveryRepository,
-                richMetadataRepository = richMetadataRepository,
-                playerViewModel = playerViewModel,
-                onArtworkResolved = { resolvedArtworkUrl = it },
-                onExpand = onExpand
+            is AppRoute.ArtistDetail -> MediaPreviewSlot(
+                result = rememberArtistPreviewSpec(
+                    artistId = route.artistId,
+                    artistName = route.artistName,
+                    languageCode = languageCode,
+                    discoveryRepository = discoveryRepository,
+                    richMetadataRepository = richMetadataRepository,
+                    playerViewModel = playerViewModel,
+                    onArtworkResolved = { resolvedArtworkUrl = it },
+                    onExpand = onExpand
+                )
             )
 
-            is AppRoute.PlaylistDetail -> PlaylistSidePreview(
-                playlistId = route.playlistId,
-                libraryRepository = libraryRepository,
-                playerViewModel = playerViewModel,
-                onArtworkResolved = { resolvedArtworkUrl = it },
-                onExpand = onExpand
+            is AppRoute.PlaylistDetail -> MediaPreviewSlot(
+                result = rememberPlaylistPreviewSpec(
+                    playlistId = route.playlistId,
+                    libraryRepository = libraryRepository,
+                    playerViewModel = playerViewModel,
+                    onArtworkResolved = { resolvedArtworkUrl = it },
+                    onExpand = onExpand
+                )
             )
 
             is AppRoute.SettingsDetail -> {
@@ -305,19 +317,126 @@ internal fun DesktopSubpagePreviewHost(
                 )
             }
 
+            is AppRoute.Queue -> QueueSidePreview(
+                spec = QueuePreviewSpec(
+                    title = strings["queue"],
+                    playerState = playerState,
+                    onExpand = onExpand
+                ),
+                playerViewModel = playerViewModel,
+                onArtworkResolved = { resolvedArtworkUrl = it }
+            )
+
             else -> Unit
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Contract for contextual subpage preview models rendered inside [DesktopFloatingSubpageCard].
+ */
+private sealed interface SubpagePreviewSpec {
+    val title: String
+
+    /**
+     * Returns whether this preview can expand into a full-screen detail route.
+     */
+    fun supportsExpand(): Boolean
+}
+
+/**
+ * Immutable UI specification for a media entity preview (song, album, artist, or playlist)
+ * rendered by [MediaSidePreview].
+ */
+@Immutable
+private data class MediaPreviewSpec(
+    override val title: String,
+    val eyebrow: String = "",
+    val subtitle: String = "",
+    val artworkUrl: String? = null,
+    val isCircularArtwork: Boolean = false,
+    val metadataLine: String = "",
+    val onSubtitleClick: (() -> Unit)? = null,
+    val onMetadataClick: (() -> Unit)? = null,
+    val actions: List<IvidsActionItem> = emptyList(),
+    val description: String? = null,
+    val showLyricsSection: Boolean = false,
+    val lyricsPreview: TrackLyrics? = null,
+    val isLyricsLoading: Boolean = false,
+    val activeLyricsPositionMs: Long? = null,
+    val onSeekLyrics: ((Long) -> Unit)? = null,
+    val onExpand: () -> Unit
+) : SubpagePreviewSpec {
+    /**
+     * Media previews always support expanding into their full-screen detail route.
+     */
+    override fun supportsExpand(): Boolean = true
+}
+
+/**
+ * Immutable UI specification for the live playback queue preview rendered by [QueueSidePreview].
+ */
+@Immutable
+private data class QueuePreviewSpec(
+    override val title: String,
+    val playerState: PlayerUiState,
+    val onExpand: () -> Unit
+) : SubpagePreviewSpec {
+    /**
+     * Queue previews always support expanding into the full-screen [QueueScreen].
+     */
+    override fun supportsExpand(): Boolean = true
+}
+
+/**
+ * Represents the asynchronous loading state of a [MediaPreviewSpec] builder helper.
+ */
+private sealed interface PreviewLoadResult {
+    /**
+     * Indicates that entity metadata is still loading.
+     */
+    data object Loading : PreviewLoadResult
+
+    /**
+     * Indicates that no entity could be resolved, displaying [message].
+     */
+    data class Empty(val message: String) : PreviewLoadResult
+
+    /**
+     * Indicates that [spec] is ready to render via [MediaSidePreview].
+     */
+    data class Ready(val spec: MediaPreviewSpec) : PreviewLoadResult
+}
+
+/**
+ * Renders loading, empty, or [MediaSidePreview] states for a [PreviewLoadResult].
+ */
 @Composable
-private fun SongSidePreview(
+private fun MediaPreviewSlot(result: PreviewLoadResult) {
+    val strings = LocalStrings.current
+    when (result) {
+        PreviewLoadResult.Loading -> IvidsVinylLoadingBox(label = strings["loading"])
+        is PreviewLoadResult.Empty -> {
+            Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                Text(result.message, color = IvidsColorTokens.SlateMuted)
+            }
+        }
+        is PreviewLoadResult.Ready -> MediaSidePreview(spec = result.spec)
+    }
+}
+
+/**
+ * Loads track metadata, description, and lyrics for [trackId] and returns a [PreviewLoadResult]
+ * containing a [MediaPreviewSpec] when ready.
+ */
+@Composable
+private fun rememberSongPreviewSpec(
     trackId: String,
     languageCode: String,
     discoveryRepository: MusicDiscoveryRepository,
     libraryRepository: LibraryRepository,
     richMetadataRepository: RichMetadataRepository,
+    playerState: PlayerUiState,
     playerViewModel: PlayerViewModel,
     playlists: List<Playlist>,
     likedIds: Set<String>,
@@ -326,7 +445,7 @@ private fun SongSidePreview(
     onOpenArtist: (String, String) -> Unit,
     onOpenAlbum: (String) -> Unit,
     onExpand: () -> Unit
-) {
+): PreviewLoadResult {
     val strings = LocalStrings.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     var track by remember(trackId) { mutableStateOf<Track?>(null) }
@@ -366,110 +485,79 @@ private fun SongSidePreview(
         description = descDeferred.await()
     }
 
-    if (isLoadingTrack) {
-        IvidsVinylLoadingBox(label = strings["loading"])
-        return
-    }
-    val item = track
-    if (item == null) {
-        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(strings["song_no_track"], color = IvidsColorTokens.SlateMuted)
-        }
-        return
-    }
+    if (isLoadingTrack) return PreviewLoadResult.Loading
+    val item = track ?: return PreviewLoadResult.Empty(strings["song_no_track"])
 
     val isLiked = item.id in likedIds || item.isLiked
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        PreviewArtworkHeader(
-            artworkUrl = item.coverUrl,
-            eyebrow = strings["song"],
-            title = item.title,
-            primarySubtitle = item.artist,
-            onPrimarySubtitleClick = { onOpenArtist(item.artistId, item.artist) },
-            secondaryLine = buildString {
-                if (item.album.isNotBlank()) append(item.album)
-                if (item.releaseYear != null) {
-                    if (isNotEmpty()) append(" • ")
-                    append(item.releaseYear)
-                }
-                if (item.durationSeconds > 0) {
-                    if (isNotEmpty()) append(" • ")
-                    append(formatSideDuration(item.durationSeconds))
-                }
-            },
-            onSecondaryClick = if (item.albumId.isNotBlank()) ({ onOpenAlbum(item.albumId) }) else null
-        )
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IvidsPrimaryButton(
-                onClick = { playerViewModel.playTrack(item, listOf(item)) },
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(18.dp))
-                Text(strings["play"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
-            }
-            IvidsTonalPill(
-                onClick = { playerViewModel.enqueueNext(item) },
-                baseColor = Color(0x28FFFFFF)
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(16.dp))
-                Text(strings["play_next"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ChalkInk)
-            }
-            IvidsIconButton(
-                onClick = { playerViewModel.toggleTrackLike(item) },
-                size = 38.dp
-            ) {
-                Icon(
-                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = strings["like"],
-                    tint = if (isLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            IvidsIconButton(
-                onClick = { playlistModal.openPicker(item) },
-                size = 38.dp
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, strings["add_to_playlist"], tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(18.dp))
-            }
-            IvidsIconButton(
-                onClick = { playerViewModel.downloadTrack(item) },
-                size = 38.dp
-            ) {
-                Icon(Icons.Rounded.Download, strings["download_track"], tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(18.dp))
-            }
+    val isActivelyPlaying = playerState.currentTrack?.id == item.id
+    val metadataLine = buildString {
+        if (item.album.isNotBlank()) append(item.album)
+        if (item.releaseYear != null) {
+            if (isNotEmpty()) append(" • ")
+            append(item.releaseYear)
         }
-
-        if (!description.isNullOrBlank()) {
-            PreviewTextSection(
-                title = strings["description"],
-                body = description.orEmpty()
-            )
+        if (item.durationSeconds > 0) {
+            if (isNotEmpty()) append(" • ")
+            append(formatSideDuration(item.durationSeconds))
         }
-
-        LyricsPreviewSection(
-            trackId = item.id,
-            lyrics = lyrics,
-            isLoading = isLoadingLyrics,
-            playerViewModel = playerViewModel
-        )
-
-        OpenFullPageFooterButton(onExpand = onExpand)
     }
+
+    return PreviewLoadResult.Ready(
+        MediaPreviewSpec(
+            title = item.title,
+            eyebrow = strings["song"],
+            subtitle = item.artist,
+            artworkUrl = item.coverUrl,
+            metadataLine = metadataLine,
+            onSubtitleClick = { onOpenArtist(item.artistId, item.artist) },
+            onMetadataClick = if (item.albumId.isNotBlank()) ({ onOpenAlbum(item.albumId) }) else null,
+            actions = listOf(
+                IvidsActionItem(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = strings["play"],
+                    role = IvidsActionRole.PRIMARY,
+                    onClick = { playerViewModel.playTrack(item, listOf(item)) }
+                ),
+                IvidsActionItem(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    label = strings["play_next"],
+                    onClick = { playerViewModel.enqueueNext(item) }
+                ),
+                IvidsActionItem(
+                    icon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    label = strings["like"],
+                    role = IvidsActionRole.DESTRUCTIVE,
+                    active = isLiked,
+                    onClick = { playerViewModel.toggleTrackLike(item) }
+                ),
+                IvidsActionItem(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    label = strings["add_to_playlist"],
+                    onClick = { playlistModal.openPicker(item) }
+                ),
+                IvidsActionItem(
+                    icon = Icons.Rounded.Download,
+                    label = strings["download_track"],
+                    onClick = { playerViewModel.downloadTrack(item) }
+                )
+            ),
+            description = description,
+            showLyricsSection = true,
+            lyricsPreview = lyrics,
+            isLyricsLoading = isLoadingLyrics,
+            activeLyricsPositionMs = if (isActivelyPlaying) playerState.positionMs else null,
+            onSeekLyrics = if (isActivelyPlaying) playerViewModel::seekTo else null,
+            onExpand = onExpand
+        )
+    )
 }
 
+/**
+ * Loads album metadata, track list, and editorial description for [albumId] and returns a
+ * [PreviewLoadResult] containing a [MediaPreviewSpec] when ready.
+ */
 @Composable
-private fun AlbumSidePreview(
+private fun rememberAlbumPreviewSpec(
     albumId: String,
     languageCode: String,
     discoveryRepository: MusicDiscoveryRepository,
@@ -479,7 +567,7 @@ private fun AlbumSidePreview(
     onArtworkResolved: (String?) -> Unit,
     onOpenArtist: (String, String) -> Unit,
     onExpand: () -> Unit
-) {
+): PreviewLoadResult {
     val strings = LocalStrings.current
     val scope = rememberCoroutineScope()
     var album by remember(albumId) { mutableStateOf<Album?>(null) }
@@ -508,74 +596,51 @@ private fun AlbumSidePreview(
         ).getOrNull()
     }
 
-    if (isLoading) {
-        IvidsVinylLoadingBox(label = strings["loading"])
-        return
-    }
-    val item = album ?: return
+    if (isLoading) return PreviewLoadResult.Loading
+    val item = album ?: return PreviewLoadResult.Empty(strings["album_no_tracks"])
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        PreviewArtworkHeader(
-            artworkUrl = item.coverUrl,
-            eyebrow = strings["albums"],
+    return PreviewLoadResult.Ready(
+        MediaPreviewSpec(
             title = item.title,
-            primarySubtitle = item.artist,
-            onPrimarySubtitleClick = { onOpenArtist(item.artistId, item.artist) },
-            secondaryLine = "${item.releaseYear ?: "—"} • ${tracks.size} ${strings["songs"]}"
-        )
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IvidsPrimaryButton(
-                onClick = { tracks.firstOrNull()?.let { playerViewModel.playTrack(it, tracks) } },
-                enabled = tracks.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(18.dp))
-                Text(strings["play_album"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
-            }
-            IvidsTonalPill(
-                onClick = { if (tracks.isNotEmpty()) playerViewModel.playQueue(tracks, shuffled = true) },
-                enabled = tracks.isNotEmpty(),
-                baseColor = Color(0x28FFFFFF)
-            ) {
-                Icon(Icons.Rounded.Shuffle, null, tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(16.dp))
-                Text(strings["shuffle"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ChalkInk)
-            }
-            IvidsIconButton(
-                onClick = { scope.launch { libraryRepository.setAlbumSaved(item, !isSaved) } },
-                size = 38.dp
-            ) {
-                Icon(
-                    imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-                    contentDescription = strings["save_album"],
-                    tint = if (isSaved) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(18.dp)
+            eyebrow = strings["albums"],
+            subtitle = item.artist,
+            artworkUrl = item.coverUrl,
+            metadataLine = "${item.releaseYear ?: "—"} • ${tracks.size} ${strings["songs"]}",
+            onSubtitleClick = { onOpenArtist(item.artistId, item.artist) },
+            actions = listOf(
+                IvidsActionItem(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = strings["play_album"],
+                    role = IvidsActionRole.PRIMARY,
+                    enabled = tracks.isNotEmpty(),
+                    onClick = { tracks.firstOrNull()?.let { playerViewModel.playTrack(it, tracks) } }
+                ),
+                IvidsActionItem(
+                    icon = Icons.Rounded.Shuffle,
+                    label = strings["shuffle"],
+                    enabled = tracks.isNotEmpty(),
+                    onClick = { if (tracks.isNotEmpty()) playerViewModel.playQueue(tracks, shuffled = true) }
+                ),
+                IvidsActionItem(
+                    icon = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+                    label = strings["save_album"],
+                    role = IvidsActionRole.POSITIVE,
+                    active = isSaved,
+                    onClick = { scope.launch { libraryRepository.setAlbumSaved(item, !isSaved) } }
                 )
-            }
-        }
-
-        if (!description.isNullOrBlank()) {
-            PreviewTextSection(
-                title = strings["description"],
-                body = description.orEmpty()
-            )
-        }
-
-        OpenFullPageFooterButton(onExpand = onExpand)
-    }
+            ),
+            description = description,
+            onExpand = onExpand
+        )
+    )
 }
 
+/**
+ * Loads artist metadata, top tracks, and biography for [artistId] and returns a
+ * [PreviewLoadResult] containing a [MediaPreviewSpec] when ready.
+ */
 @Composable
-private fun ArtistSidePreview(
+private fun rememberArtistPreviewSpec(
     artistId: String,
     artistName: String,
     languageCode: String,
@@ -584,7 +649,7 @@ private fun ArtistSidePreview(
     playerViewModel: PlayerViewModel,
     onArtworkResolved: (String?) -> Unit,
     onExpand: () -> Unit
-) {
+): PreviewLoadResult {
     val strings = LocalStrings.current
     var artist by remember(artistId, artistName) { mutableStateOf<Artist?>(null) }
     var topTracks by remember(artistId, artistName) { mutableStateOf<List<Track>>(emptyList()) }
@@ -610,65 +675,49 @@ private fun ArtistSidePreview(
         ).getOrNull()
     }
 
-    if (isLoading) {
-        IvidsVinylLoadingBox(label = strings["loading"])
-        return
-    }
-    val item = artist ?: return
+    if (isLoading) return PreviewLoadResult.Loading
+    val item = artist ?: return PreviewLoadResult.Empty(strings["artist_no_tracks"])
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 44.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        PreviewArtworkHeader(
-            artworkUrl = item.coverUrl,
-            eyebrow = strings["view_artist"],
+    return PreviewLoadResult.Ready(
+        MediaPreviewSpec(
             title = item.name,
-            primarySubtitle = "${item.fanCount} fans • $albumCount ${strings["albums"]}",
-            isCircularArtwork = true
+            eyebrow = strings["view_artist"],
+            subtitle = "${item.fanCount} fans • $albumCount ${strings["albums"]}",
+            artworkUrl = item.coverUrl,
+            isCircularArtwork = true,
+            actions = listOf(
+                IvidsActionItem(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = strings["play_top_track"],
+                    role = IvidsActionRole.PRIMARY,
+                    enabled = topTracks.isNotEmpty(),
+                    onClick = { topTracks.firstOrNull()?.let { playerViewModel.playTrack(it, topTracks) } }
+                ),
+                IvidsActionItem(
+                    icon = Icons.Rounded.Shuffle,
+                    label = strings["shuffle"],
+                    enabled = topTracks.isNotEmpty(),
+                    onClick = { if (topTracks.isNotEmpty()) playerViewModel.playQueue(topTracks, shuffled = true) }
+                )
+            ),
+            description = description,
+            onExpand = onExpand
         )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IvidsPrimaryButton(
-                onClick = { topTracks.firstOrNull()?.let { playerViewModel.playTrack(it, topTracks) } },
-                enabled = topTracks.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(18.dp))
-                Text(strings["play_top_track"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
-            }
-            IvidsTonalPill(
-                onClick = { if (topTracks.isNotEmpty()) playerViewModel.playQueue(topTracks, shuffled = true) },
-                enabled = topTracks.isNotEmpty(),
-                baseColor = Color(0x28FFFFFF)
-            ) {
-                Icon(Icons.Rounded.Shuffle, null, tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(16.dp))
-                Text(strings["shuffle"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ChalkInk)
-            }
-        }
-
-        if (!description.isNullOrBlank()) {
-            PreviewTextSection(
-                title = strings["description"],
-                body = description.orEmpty()
-            )
-        }
-
-        OpenFullPageFooterButton(onExpand = onExpand)
-    }
+    )
 }
 
+/**
+ * Observes [playlistId] from [libraryRepository] and returns a [PreviewLoadResult] containing a
+ * [MediaPreviewSpec] when available.
+ */
 @Composable
-private fun PlaylistSidePreview(
+private fun rememberPlaylistPreviewSpec(
     playlistId: Long,
     libraryRepository: LibraryRepository,
     playerViewModel: PlayerViewModel,
     onArtworkResolved: (String?) -> Unit,
     onExpand: () -> Unit
-) {
+): PreviewLoadResult {
     val strings = LocalStrings.current
     val playlist by libraryRepository.observePlaylist(playlistId).collectAsState(initial = null)
     val leadArtwork = playlist?.tracks?.firstOrNull()?.coverUrl
@@ -677,12 +726,43 @@ private fun PlaylistSidePreview(
         onArtworkResolved(leadArtwork)
     }
 
-    val item = playlist
-    if (item == null) {
-        IvidsVinylLoadingBox(label = strings["loading"])
-        return
-    }
+    val item = playlist ?: return PreviewLoadResult.Loading
 
+    return PreviewLoadResult.Ready(
+        MediaPreviewSpec(
+            title = item.title,
+            eyebrow = strings["playlists"],
+            subtitle = strings.format("tracks_count", "count" to item.tracks.size.toString()),
+            artworkUrl = leadArtwork,
+            actions = listOf(
+                IvidsActionItem(
+                    icon = Icons.Rounded.PlayArrow,
+                    label = strings["play_all"],
+                    role = IvidsActionRole.PRIMARY,
+                    enabled = item.tracks.isNotEmpty(),
+                    onClick = { if (item.tracks.isNotEmpty()) playerViewModel.playQueue(item.tracks) }
+                ),
+                IvidsActionItem(
+                    icon = Icons.Rounded.Shuffle,
+                    label = strings["shuffle"],
+                    enabled = item.tracks.isNotEmpty(),
+                    onClick = { if (item.tracks.isNotEmpty()) playerViewModel.playQueue(item.tracks, shuffled = true) }
+                )
+            ),
+            description = item.description.takeIf { it.isNotBlank() },
+            onExpand = onExpand
+        )
+    )
+}
+
+/**
+ * Renders any [MediaPreviewSpec] (song, album, artist, or playlist) inside [DesktopFloatingSubpageCard]
+ * using [PreviewArtworkHeader], [IvidsActionBar], [PreviewTextSection], optional [LyricsPreviewSection],
+ * and [OpenFullPageFooterButton].
+ */
+@Composable
+private fun MediaSidePreview(spec: MediaPreviewSpec) {
+    val strings = LocalStrings.current
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -691,39 +771,78 @@ private fun PlaylistSidePreview(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         PreviewArtworkHeader(
-            artworkUrl = leadArtwork,
-            eyebrow = strings["playlists"],
-            title = item.title,
-            primarySubtitle = strings.format("tracks_count", "count" to item.tracks.size.toString())
+            artworkUrl = spec.artworkUrl,
+            eyebrow = spec.eyebrow,
+            title = spec.title,
+            primarySubtitle = spec.subtitle,
+            onPrimarySubtitleClick = spec.onSubtitleClick,
+            secondaryLine = spec.metadataLine,
+            onSecondaryClick = spec.onMetadataClick,
+            isCircularArtwork = spec.isCircularArtwork
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IvidsPrimaryButton(
-                onClick = { if (item.tracks.isNotEmpty()) playerViewModel.playQueue(item.tracks) },
-                enabled = item.tracks.isNotEmpty(),
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
-            ) {
-                Icon(Icons.Rounded.PlayArrow, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(18.dp))
-                Text(strings["play_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
-            }
-            IvidsTonalPill(
-                onClick = { if (item.tracks.isNotEmpty()) playerViewModel.playQueue(item.tracks, shuffled = true) },
-                enabled = item.tracks.isNotEmpty(),
-                baseColor = Color(0x28FFFFFF)
-            ) {
-                Icon(Icons.Rounded.Shuffle, null, tint = IvidsColorTokens.ChalkInk, modifier = Modifier.size(16.dp))
-                Text(strings["shuffle"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ChalkInk)
-            }
-        }
-
-        if (item.description.isNotBlank()) {
-            PreviewTextSection(
-                title = strings["description"],
-                body = item.description
+        if (spec.actions.isNotEmpty()) {
+            IvidsActionBar(
+                actions = spec.actions,
+                iconOnly = false
             )
         }
 
-        OpenFullPageFooterButton(onExpand = onExpand)
+        if (!spec.description.isNullOrBlank()) {
+            PreviewTextSection(
+                title = strings["description"],
+                body = spec.description
+            )
+        }
+
+        if (spec.showLyricsSection) {
+            LyricsPreviewSection(
+                lyrics = spec.lyricsPreview,
+                isLoading = spec.isLyricsLoading,
+                activePositionMs = spec.activeLyricsPositionMs,
+                onSeek = spec.onSeekLyrics
+            )
+        }
+
+        if (spec.supportsExpand()) {
+            OpenFullPageFooterButton(onExpand = spec.onExpand)
+        }
+    }
+}
+
+/**
+ * Renders the playback queue described by [spec] inside [DesktopFloatingSubpageCard] with blurred
+ * active artwork and an [OpenFullPageFooterButton] to expand into [QueueScreen].
+ */
+@Composable
+private fun QueueSidePreview(
+    spec: QueuePreviewSpec,
+    playerViewModel: PlayerViewModel,
+    onArtworkResolved: (String?) -> Unit
+) {
+    val coverUrl = spec.playerState.currentTrack?.coverUrl
+    LaunchedEffect(coverUrl) {
+        onArtworkResolved(coverUrl)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        QueueContentPanel(
+            playerState = spec.playerState,
+            onJumpTo = playerViewModel::jumpToQueueIndex,
+            onMoveTrack = playerViewModel::moveQueueTrack,
+            onRemove = playerViewModel::removeFromQueue,
+            onClear = playerViewModel::clearQueue,
+            onToggleAutoplay = playerViewModel::toggleAutoplay,
+            modifier = Modifier.weight(1f).fillMaxWidth()
+        )
+        if (spec.supportsExpand()) {
+            OpenFullPageFooterButton(onExpand = spec.onExpand)
+        }
     }
 }
 
@@ -839,19 +958,17 @@ private fun PreviewTextSection(title: String, body: String) {
 }
 
 /**
- * Renders plain or time-synced lyrics inside the Song side card with live active-line highlighting.
+ * Renders plain or time-synced lyrics inside the Song side card with live active-line highlighting
+ * and click-to-seek when [onSeek] is provided.
  */
 @Composable
 private fun LyricsPreviewSection(
-    trackId: String,
     lyrics: TrackLyrics?,
     isLoading: Boolean,
-    playerViewModel: PlayerViewModel
+    activePositionMs: Long?,
+    onSeek: ((Long) -> Unit)?
 ) {
     val strings = LocalStrings.current
-    val livePlayer by playerViewModel.uiState.collectAsState()
-    val isActivelyPlaying = livePlayer.currentTrack?.id == trackId
-    val positionMs = livePlayer.positionMs
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -882,8 +999,8 @@ private fun LyricsPreviewSection(
                 color = IvidsColorTokens.SlateMuted
             )
             lyrics.syncedLines.isNotEmpty() -> {
-                val activeIdx = if (isActivelyPlaying) {
-                    lyrics.syncedLines.indexOfLast { it.timeMs <= positionMs }
+                val activeIdx = if (activePositionMs != null) {
+                    lyrics.syncedLines.indexOfLast { it.timeMs <= activePositionMs }
                 } else {
                     -1
                 }
@@ -900,8 +1017,8 @@ private fun LyricsPreviewSection(
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(6.dp))
                                 .then(
-                                    if (isActivelyPlaying) {
-                                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { playerViewModel.seekTo(line.timeMs) }
+                                    if (onSeek != null) {
+                                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSeek(line.timeMs) }
                                     } else {
                                         Modifier
                                     }

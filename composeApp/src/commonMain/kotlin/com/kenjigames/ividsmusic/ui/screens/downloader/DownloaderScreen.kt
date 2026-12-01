@@ -55,9 +55,12 @@ import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import com.kenjigames.ividsmusic.ui.components.TrackRowItem
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.formatByteSize
 import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
@@ -93,6 +96,12 @@ fun DownloaderScreen(
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val gutter = ividsContentHorizontalPadding()
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
 
     FramedScreenContainer(
         maxWidth = 900.dp,
@@ -335,20 +344,18 @@ fun DownloaderScreen(
                     )
                 }
                 itemsIndexed(state.savedTracks, key = { idx, t -> "sav_${idx}_${t.id}" }) { idx, track ->
-                    TrackRowItem(
-                        index = idx + 1,
-                        track = track,
-                        isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                        isLiked = track.id in likedIds || track.isLiked,
-                        isDownloaded = true,
-                        onPlay = { playerViewModel.playTrack(track, state.savedTracks) },
-                        onToggleLike = { playerViewModel.toggleTrackLike(track) },
-                        onPlayNext = { playerViewModel.enqueueNext(track) },
-                        onAddToQueue = { playerViewModel.enqueueLast(track) },
-                        onAddToPlaylist = { playlistModal.openPicker(track) },
-                        onDownload = { playerViewModel.downloadTrack(track, state.selectedQuality) },
-                        onOpenArtist = { onOpenArtist(track.artistId, track.artist) },
-                        onOpenSongDetail = { onOpenSongDetail(track.id) },
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            index = idx + 1,
+                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = true
+                        ),
+                        style = TrackDisplayStyle.LIST,
+                        actions = trackActions.forTrack(track, state.savedTracks).copy(
+                            onDownload = { playerViewModel.downloadTrack(track, state.selectedQuality) }
+                        ),
                         trailingContent = {
                             IconButton(
                                 onClick = { viewModel.deleteOfflineTrack(track.id) },

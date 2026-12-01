@@ -29,14 +29,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
-import com.kenjigames.ividsmusic.ui.components.MusicCard
+import com.kenjigames.ividsmusic.ui.components.ToastController
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
+import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
@@ -57,11 +64,25 @@ fun RecommendedScreen(
     onOpenArtist: (String, String) -> Unit,
     onSearchTopic: (String) -> Unit,
     onExploreMusic: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playlists: List<Playlist> = emptyList(),
+    libraryRepository: LibraryRepository? = null,
+    toastController: ToastController? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val playlistModal = if (libraryRepository != null && toastController != null) {
+        rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+    } else {
+        null
+    }
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
 
     FramedScreenContainer(
         maxWidth = 1360.dp,
@@ -174,12 +195,10 @@ fun RecommendedScreen(
                         }
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)) {
                             items(tracks, key = { "rt_${title}_${it.id}" }) { track ->
-                                MusicCard(
-                                    title = track.title,
-                                    subtitle = track.artist,
-                                    artworkUrl = track.coverUrl,
-                                    onClick = { onOpenSongDetail(track.id) },
-                                    onPlayClick = { playerViewModel.playTrack(track, tracks) }
+                                TrackItem(
+                                    state = TrackItemState(track = track),
+                                    style = TrackDisplayStyle.CARD,
+                                    actions = trackActions.forTrack(track, tracks)
                                 )
                             }
                         }

@@ -71,6 +71,7 @@ import com.kenjigames.ividsmusic.resources.ic_ivids_brand
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
+import com.kenjigames.ividsmusic.ui.components.IvidsMarqueeText
 import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
 import com.kenjigames.ividsmusic.ui.components.ividsPressRipple
 import com.kenjigames.ividsmusic.ui.i18n.AppStrings
@@ -97,6 +98,7 @@ private fun resolveMobileHeaderTitle(route: AppRoute, strings: AppStrings): Stri
     is AppRoute.ArtistDetail -> route.artistName.ifBlank { strings["artists"] }
     is AppRoute.AlbumDetail -> strings["albums"]
     is AppRoute.SongDetail -> strings["song"]
+    is AppRoute.Queue -> strings["queue"]
 }
 
 /**
@@ -443,21 +445,27 @@ internal fun MiniPlayerBar(
                         }
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(
+                        IvidsMarqueeText(
                             text = track.title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = IvidsColorTokens.ChalkInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = IvidsColorTokens.ChalkInk
                         )
                         val errorText = playerState.errorMessage
-                        Text(
-                            text = errorText ?: track.artist,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (errorText != null) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (errorText != null) {
+                            Text(
+                                text = errorText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IvidsColorTokens.DangerCoral,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        } else {
+                            IvidsMarqueeText(
+                                text = track.artist,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = IvidsColorTokens.SlateMuted
+                            )
+                        }
                     }
                     if (playerState.errorMessage != null) {
                         IvidsIconButton(onClick = onRetry, size = 44.dp, hoverStyle = IvidsHoverStyle.DESTRUCTIVE) {
@@ -494,15 +502,15 @@ internal fun MiniPlayerBar(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(2.5.dp)
-                        .background(IvidsColorTokens.RecessedTrough.copy(alpha = 0.6f))
+                        .height(4.dp)
+                        .background(Color.White.copy(alpha = 0.16f))
                 ) {
                     if (progress > 0.001f) {
                         Box(
                             modifier = Modifier
                                 .fillMaxHeight()
                                 .fillMaxWidth(progress)
-                                .background(IvidsColorTokens.ChalkInk)
+                                .background(IvidsColorTokens.ChalkInk.copy(alpha = 0.72f))
                         )
                     }
                 }

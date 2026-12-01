@@ -59,12 +59,12 @@ import com.kenjigames.ividsmusic.ui.screens.library.LibraryScreen
 import com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel
 import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailViewModel
+import com.kenjigames.ividsmusic.ui.screens.queue.QueueContentPanel
 import com.kenjigames.ividsmusic.ui.screens.search.SearchScreen
 import com.kenjigames.ividsmusic.ui.screens.search.SearchViewModel
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsScreen
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
 import com.kenjigames.ividsmusic.ui.shell.AdaptiveAppShell
-import com.kenjigames.ividsmusic.ui.shell.QueueSideSheet
 import com.kenjigames.ividsmusic.ui.shell.ShellMode
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTheme
@@ -258,14 +258,13 @@ class UiVisualSnapshotRunner {
             }
 
             renderPng(outDir, "after_desktop_queue.png", 360, 720, strings) {
-                QueueSideSheet(
+                QueueContentPanel(
                     playerState = playerState,
                     onJumpTo = {},
                     onMoveTrack = { _, _ -> },
                     onRemove = {},
                     onClear = {},
-                    onToggleAutoplay = {},
-                    onClose = {}
+                    onToggleAutoplay = {}
                 )
             }
 

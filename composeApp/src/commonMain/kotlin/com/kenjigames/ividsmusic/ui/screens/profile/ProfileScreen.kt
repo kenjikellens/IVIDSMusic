@@ -41,14 +41,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.MusicCard
+import com.kenjigames.ividsmusic.ui.components.ToastController
+import com.kenjigames.ividsmusic.ui.components.TrackActionsFactory
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
+import com.kenjigames.ividsmusic.ui.components.TrackItem
+import com.kenjigames.ividsmusic.ui.components.TrackItemState
 import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
+import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
+import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
@@ -67,11 +76,25 @@ fun ProfileScreen(
     onOpenArtist: (String, String) -> Unit,
     onOpenAlbum: (String, String) -> Unit,
     onPickAvatarImage: ((String?) -> Unit) -> Unit = { it(null) },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    playlists: List<Playlist> = emptyList(),
+    libraryRepository: LibraryRepository? = null,
+    toastController: ToastController? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val playlistModal = if (libraryRepository != null && toastController != null) {
+        rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
+    } else {
+        null
+    }
+    val trackActions = rememberTrackActionsFactory(
+        playerViewModel = playerViewModel,
+        playlistModal = playlistModal,
+        onOpenSongDetail = onOpenSongDetail,
+        onOpenArtist = onOpenArtist
+    )
     val displayName = state.profile.displayName.ifBlank { strings["listener"] }
     val avatarInitial = displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "I"
     val avatarUri = state.profile.avatarUri
@@ -329,8 +352,7 @@ fun ProfileScreen(
                             title = strings["recently_played"],
                             keyPrefix = "pr",
                             tracks = tracks,
-                            playerViewModel = playerViewModel,
-                            onOpenSongDetail = onOpenSongDetail
+                            trackActions = trackActions
                         )
                     }
                 }
@@ -341,8 +363,7 @@ fun ProfileScreen(
                             title = strings["top_tracks_header"],
                             keyPrefix = "pt",
                             tracks = state.mostPlayedTracks,
-                            playerViewModel = playerViewModel,
-                            onOpenSongDetail = onOpenSongDetail
+                            trackActions = trackActions
                         )
                     }
                 }
@@ -441,15 +462,14 @@ private fun ProfileAvatarBox(
 }
 
 /**
- * Renders a titled horizontal carousel of playable [MusicCard] tracks inside [ProfileScreen].
+ * Renders a titled horizontal carousel of playable [TrackItem] cards inside [ProfileScreen].
  */
 @Composable
 private fun ProfileTrackCarousel(
     title: String,
     keyPrefix: String,
     tracks: List<Track>,
-    playerViewModel: PlayerViewModel,
-    onOpenSongDetail: (String) -> Unit
+    trackActions: TrackActionsFactory
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -459,12 +479,10 @@ private fun ProfileTrackCarousel(
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(tracks, key = { "${keyPrefix}_${it.id}" }) { track ->
-                MusicCard(
-                    title = track.title,
-                    subtitle = track.artist,
-                    artworkUrl = track.coverUrl,
-                    onClick = { onOpenSongDetail(track.id) },
-                    onPlayClick = { playerViewModel.playTrack(track, tracks) }
+                TrackItem(
+                    state = TrackItemState(track = track),
+                    style = TrackDisplayStyle.CARD,
+                    actions = trackActions.forTrack(track, tracks)
                 )
             }
         }

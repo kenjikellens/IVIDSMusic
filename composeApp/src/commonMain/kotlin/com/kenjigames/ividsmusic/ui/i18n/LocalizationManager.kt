@@ -130,7 +130,9 @@ data class AppStrings(
             "copy_all" to "Copy All",
             "copied_to_clipboard" to "Copied to clipboard",
             "clear_log" to "Clear Log",
-            "copy" to "Copy"
+            "copy" to "Copy",
+            "more" to "more",
+            "view_queue" to "View queue"
         )
     }
 }
