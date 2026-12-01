@@ -75,7 +75,7 @@ class PlayerViewModelP0Test {
         Dispatchers.resetMain()
     }
 
-    /** Verifies persisted volume, paused session restore on startup, retry invalidation, and shortcut focus guard. */
+    /** Verifies persisted volume, clean cold-start (no old track shown), retry invalidation, and shortcut focus guard. */
     @Test
     fun restoresVolumeAndSessionPausedSupportsRetryAndShortcutGuard() = runTest {
         Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
@@ -118,13 +118,13 @@ class PlayerViewModelP0Test {
         runCurrent()
         assertEquals(0.35f, vm.uiState.value.volume, 0.01f)
         assertEquals(0, engine.playCalls)
-        assertEquals("t1", vm.uiState.value.currentTrack?.id)
-        assertEquals(42_000L, vm.uiState.value.positionMs)
+        assertEquals(null, vm.uiState.value.currentTrack)
+        assertEquals(0L, vm.uiState.value.positionMs)
 
-        vm.togglePlayPause()
+        vm.playTrack(trackOne, listOf(trackOne, trackTwo))
         runCurrent()
         assertEquals(1, engine.playCalls)
-        assertEquals(42_000L, engine.lastSeekMs)
+        assertEquals("t1", vm.uiState.value.currentTrack?.id)
 
         vm.retryCurrent()
         runCurrent()

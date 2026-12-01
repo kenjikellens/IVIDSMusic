@@ -102,120 +102,39 @@ private fun resolveMobileHeaderTitle(route: AppRoute, strings: AppStrings): Stri
 }
 
 /**
- * Renders the aligned top navigation header on Mobile screens with contextual screen titles,
- * back navigation, active download count badge, and quick Downloader/Settings shortcuts.
+ * Renders a minimal Mobile subpage top header with Back navigation and the contextual screen title.
  */
 @Composable
 internal fun MobileTopHeader(
     currentRoute: AppRoute,
-    canNavigateBack: Boolean,
-    activeDownloadCount: Int,
-    onBack: () -> Unit,
-    onOpenDownloader: () -> Unit,
-    onOpenSettings: () -> Unit
+    onBack: () -> Unit
 ) {
     val strings = LocalStrings.current
-    val headerTitle = resolveMobileHeaderTitle(currentRoute, strings)
+    val headerTitle = resolveMobileHeaderTitle(currentRoute, strings).orEmpty()
 
     Column(modifier = Modifier.fillMaxWidth().background(IvidsColorTokens.ObsidianStage)) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = if (canNavigateBack) 8.dp else 16.dp,
-                    end = 10.dp,
-                    top = 8.dp,
-                    bottom = 8.dp
-                ),
+                .padding(start = 8.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (canNavigateBack) {
-                    IvidsIconButton(onClick = onBack, size = 40.dp) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = strings["back"],
-                            tint = IvidsColorTokens.ChalkInk
-                        )
-                    }
-                } else if (headerTitle == null) {
-                    Image(
-                        painter = painterResource(Res.drawable.ic_ivids_brand),
-                        contentDescription = "IVIDS Music",
-                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(8.dp))
-                    )
-                }
-                if (headerTitle != null) {
-                    Text(
-                        text = headerTitle,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = IvidsColorTokens.ChalkInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                } else {
-                    Text(
-                        text = "IVIDS",
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                        color = IvidsColorTokens.PrimaryCyan
-                    )
-                    Text(
-                        text = "MUSIC",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = IvidsColorTokens.ChalkInk
-                    )
-                }
+            IvidsIconButton(onClick = onBack, size = 40.dp) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = strings["back"],
+                    tint = IvidsColorTokens.ChalkInk
+                )
             }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                val downloaderActive = currentRoute is AppRoute.Downloader
-                val settingsActive = currentRoute is AppRoute.Settings || currentRoute is AppRoute.SettingsDetail
-                Box(contentAlignment = Alignment.TopEnd) {
-                    IvidsIconButton(
-                        onClick = onOpenDownloader,
-                        size = 40.dp,
-                        hoverStyle = if (downloaderActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Download,
-                            contentDescription = strings["nav_downloader"],
-                            tint = if (downloaderActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
-                        )
-                    }
-                    if (activeDownloadCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 4.dp, end = 4.dp)
-                                .size(16.dp)
-                                .clip(CircleShape)
-                                .background(IvidsColorTokens.ChalkInk),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = activeDownloadCount.coerceAtMost(9).toString(),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = IvidsColorTokens.ObsidianStage
-                            )
-                        }
-                    }
-                }
-                IvidsIconButton(
-                    onClick = onOpenSettings,
-                    size = 40.dp,
-                    hoverStyle = if (settingsActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = strings["settings"],
-                        tint = if (settingsActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
-                    )
-                }
+            if (headerTitle.isNotBlank()) {
+                Text(
+                    text = headerTitle,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = IvidsColorTokens.ChalkInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
         HorizontalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)

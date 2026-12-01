@@ -445,14 +445,22 @@ private fun SidebarNavButton(
 internal fun DesktopTopBar(
     canNavigateBack: Boolean,
     searchFocusTrigger: Int,
+    syncedQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
     onBack: () -> Unit,
     onSearchSubmit: (String) -> Unit,
     onOpenProfile: () -> Unit
 ) {
     val strings = LocalStrings.current
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(syncedQuery) }
     var searchFocused by remember { mutableStateOf(false) }
     val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(syncedQuery) {
+        if (syncedQuery != query) {
+            query = syncedQuery
+        }
+    }
 
     LaunchedEffect(searchFocusTrigger) {
         if (searchFocusTrigger > 0) {
@@ -531,7 +539,10 @@ internal fun DesktopTopBar(
                         }
                         BasicTextField(
                             value = query,
-                            onValueChange = { query = it },
+                            onValueChange = {
+                                query = it
+                                onSearchQueryChange(it)
+                            },
                             singleLine = true,
                             textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvidsColorTokens.ChalkInk),
                             cursorBrush = SolidColor(IvidsColorTokens.ChalkInk),
@@ -547,7 +558,10 @@ internal fun DesktopTopBar(
                     }
                     if (query.isNotEmpty()) {
                         IconButton(
-                            onClick = { query = "" },
+                            onClick = {
+                                query = ""
+                                onSearchQueryChange("")
+                            },
                             modifier = Modifier.size(24.dp)
                         ) {
                             Icon(

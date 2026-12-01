@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -48,6 +49,7 @@ import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
+import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -79,7 +81,8 @@ fun ProfileScreen(
     modifier: Modifier = Modifier,
     playlists: List<Playlist> = emptyList(),
     libraryRepository: LibraryRepository? = null,
-    toastController: ToastController? = null
+    toastController: ToastController? = null,
+    onOpenSettings: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
@@ -230,6 +233,21 @@ fun ProfileScreen(
                                 fallbackColor = IvidsColorTokens.GlassSurface,
                                 modifier = Modifier.matchParentSize()
                             )
+                        }
+                        if (metrics.isCompactMobile && onOpenSettings != null) {
+                            IvidsIconButton(
+                                onClick = onOpenSettings,
+                                size = 40.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Settings,
+                                    contentDescription = strings["settings"],
+                                    tint = IvidsColorTokens.ChalkInk
+                                )
+                            }
                         }
                         Row(
                             modifier = Modifier

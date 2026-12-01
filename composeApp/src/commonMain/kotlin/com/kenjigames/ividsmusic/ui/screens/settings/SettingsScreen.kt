@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -44,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -358,6 +358,8 @@ fun SettingsScreen(
             isDestructive = true,
             onClick = { viewModel.setResetDefaultsConfirmOpen(true) }
         ),
+        SettingsItemSpec.Divider(key = "div_developer"),
+        SettingsItemSpec.Header(key = "sec_developer", title = strings["developer_settings"]),
         SettingsItemSpec.Navigation(
             key = "row_error_log",
             icon = Icons.Rounded.BugReport,
@@ -374,6 +376,7 @@ fun SettingsScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp),
             contentPadding = PaddingValues(
                 top = if (metrics.isCompactMobile) 14.dp else 24.dp,
                 bottom = metrics.contentBottomClearance
@@ -458,6 +461,7 @@ fun SettingsDetailScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp),
             contentPadding = PaddingValues(
                 top = if (metrics.isCompactMobile) 14.dp else 24.dp,
                 bottom = metrics.contentBottomClearance
@@ -661,7 +665,11 @@ private fun <T> SettingsRadioList(
     horizontalPadding: Dp,
     onSelect: (T) -> Unit
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
+    val isDesktopPointer = LocalLayoutMetrics.current.useDesktopPointerStyle
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(if (isDesktopPointer) 4.dp else 0.dp)
+    ) {
         options.forEach { option ->
             key(option.value) {
                 SettingsRadioRow(
@@ -709,81 +717,97 @@ private fun SettingsListRow(
     extraContent: (@Composable () -> Unit)? = null,
     onClick: () -> Unit
 ) {
-    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val metrics = LocalLayoutMetrics.current
+    val isCompactMobile = metrics.isCompactMobile
+    val isDesktopPointer = metrics.useDesktopPointerStyle
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val contentTint = if (isDestructive) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk
-    val iconTint = if (isDestructive) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted
+    val iconTint = when {
+        isDestructive -> IvidsColorTokens.DangerCoral
+        isHovered -> IvidsColorTokens.ChalkInk
+        else -> IvidsColorTokens.SlateMuted
+    }
 
     val hoverStyle = if (isDestructive) IvidsHoverStyle.DESTRUCTIVE else IvidsHoverStyle.NEUTRAL
-    val rowShape: Shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(10.dp)
+    val rowShape: Shape = if (isDesktopPointer) RoundedCornerShape(10.dp) else RectangleShape
+    val outerInset = if (isDesktopPointer) 10.dp else 0.dp
+    val innerHorizontalPad = (horizontalPadding - outerInset).coerceAtLeast(12.dp)
     val delayedClick = rememberDelayedOnClick(delayMs = if (isCompactMobile) 50L else 80L, onClick = onClick)
 
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 58.dp)
+            .padding(horizontal = outerInset)
             .clip(rowShape)
-            .ividsHoverZoom(
-                hovered = isHovered,
-                shape = rowShape,
-                style = hoverStyle
-            )
             .pointerHoverIcon(PointerIcon.Hand)
+            .tvFocusable(shape = rowShape)
             .hoverable(interactionSource)
-            .tvFocusable(shape = RoundedCornerShape(8.dp))
             .clickable(
                 interactionSource = interactionSource,
                 indication = ividsPressRipple(hoverStyle),
                 onClick = delayedClick
-            )
-            .padding(horizontal = horizontalPadding, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ),
+        shape = rowShape,
+        color = Color.Transparent
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
-            modifier = Modifier.size(22.dp)
-        )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = contentTint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isDesktopPointer) 46.dp else 54.dp)
+                .ividsHoverZoom(
+                    hovered = isHovered,
+                    shape = rowShape,
+                    style = hoverStyle
+                )
+                .padding(horizontal = innerHorizontalPad, vertical = if (isDesktopPointer) 10.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(22.dp)
             )
-            if (!subtitle.isNullOrBlank()) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
-                    maxLines = 2,
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = contentTint,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (extraContent != null) {
+                    extraContent()
+                }
             }
-            if (extraContent != null) {
-                extraContent()
+            if (trailing != null) {
+                trailing()
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = if (isDestructive) IvidsColorTokens.DangerCoral.copy(alpha = 0.7f) else IvidsColorTokens.SlateSubtle,
+                    modifier = Modifier.size(20.dp)
+                )
             }
-        }
-        if (trailing != null) {
-            trailing()
-        } else {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (isDestructive) IvidsColorTokens.DangerCoral.copy(alpha = 0.7f) else IvidsColorTokens.SlateSubtle,
-                modifier = Modifier.size(20.dp)
-            )
         }
     }
 }
 
 /**
- * Renders a full-width, borderless option row inside [SettingsDetailScreen] with crisp white
- * check indicator and zero rounded card wrappers on mobile.
+ * Renders a settings option row inside [SettingsDetailScreen] with a right-aligned checkmark on
+ * the selected item, matching the Desktop sidebar hover/ripple on PC and edge-to-edge rows on Mobile.
  */
 @Composable
 private fun SettingsRadioRow(
@@ -792,47 +816,73 @@ private fun SettingsRadioRow(
     horizontalPadding: Dp,
     onClick: () -> Unit
 ) {
-    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val isDesktopPointer = LocalLayoutMetrics.current.useDesktopPointerStyle
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val rowShape: Shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(10.dp)
-    val bg by animateColorAsState(
-        targetValue = if (selected) IvidsColorTokens.GlassSurface else Color.Transparent,
-        animationSpec = tween(120, easing = FastOutSlowInEasing),
+    val rowShape: Shape = if (isDesktopPointer) RoundedCornerShape(10.dp) else RectangleShape
+    val outerInset = if (isDesktopPointer) 10.dp else 0.dp
+    val innerHorizontalPad = (horizontalPadding - outerInset).coerceAtLeast(12.dp)
+    val hoverStyle = if (selected) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+    val delayedClick = rememberDelayedOnClick(delayMs = if (isDesktopPointer) 80L else 50L, onClick = onClick)
+
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
         label = "SettingsRadioBg"
     )
+    val textColor by animateColorAsState(
+        targetValue = when {
+            selected || isHovered -> IvidsColorTokens.ChalkInk
+            else -> IvidsColorTokens.SlateMuted
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
+        label = "SettingsRadioText"
+    )
 
-    Row(
+    Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .padding(horizontal = outerInset)
             .clip(rowShape)
-            .background(bg)
-            .ividsHoverZoom(hovered = isHovered, shape = rowShape)
             .pointerHoverIcon(PointerIcon.Hand)
+            .tvFocusable(shape = rowShape)
             .hoverable(interactionSource)
-            .tvFocusable(shape = RoundedCornerShape(8.dp))
             .clickable(
                 interactionSource = interactionSource,
-                indication = ividsPressRipple(IvidsHoverStyle.NEUTRAL),
-                onClick = onClick
-            )
-            .padding(horizontal = horizontalPadding, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                indication = ividsPressRipple(hoverStyle),
+                onClick = delayedClick
+            ),
+        shape = rowShape,
+        color = bgColor
     ) {
-        Icon(
-            imageVector = if (selected) Icons.Rounded.Check else Icons.Rounded.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (selected) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateSubtle,
-            modifier = Modifier.size(22.dp)
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (selected) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
-            modifier = Modifier.weight(1f)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = if (isDesktopPointer) 42.dp else 48.dp)
+                .ividsHoverZoom(
+                    hovered = isHovered,
+                    shape = rowShape,
+                    style = hoverStyle
+                )
+                .padding(horizontal = innerHorizontalPad, vertical = if (isDesktopPointer) 9.dp else 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = label,
+                style = if (isDesktopPointer) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.titleMedium,
+                color = textColor,
+                modifier = Modifier.weight(1f)
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    tint = IvidsColorTokens.PrimaryCyan,
+                    modifier = Modifier.size(if (isDesktopPointer) 18.dp else 20.dp)
+                )
+            }
+        }
     }
 }
 

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kenjigames.ividsmusic.domain.model.Album
+import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.Track
@@ -287,6 +291,7 @@ fun HomeScreen(
                 }
             }
 
+            val itemSpacing = if (metrics.isCompactMobile) 12.dp else 16.dp
             if (state.isLoading && state.genreSections.isEmpty()) {
                 item(key = "home_loading") {
                     IvidsVinylLoadingBox(
@@ -295,101 +300,134 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(state.genreSections, key = { "genre_${it.id}" }) { section ->
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = sidePad),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = section.title,
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = IvidsColorTokens.ChalkInk
-                            )
-                            TextButton(onClick = { onPlayTrack(section.tracks.first(), section.tracks) }) {
-                                Text(strings["play_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.SlateMuted)
-                            }
-                        }
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = sidePad),
-                            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
-                        ) {
-                            items(section.tracks, key = { "${section.id}_${it.id}" }) { track ->
-                                TrackItem(
-                                    state = TrackItemState(
-                                        track = track,
-                                        isLiked = track.id in likedIds || track.isLiked
-                                    ),
-                                    style = TrackDisplayStyle.CARD,
-                                    actions = trackActionsFactory?.forTrack(track, section.tracks)
-                                        ?: TrackItemActions(
-                                            onPlay = { onPlayTrack(track, section.tracks) },
-                                            onOpenDetails = { onOpenTrack(track) },
-                                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
-                                        )
+                state.genreSections.forEachIndexed { index, section ->
+                    item(key = "genre_${section.id}") {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = sidePad),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = section.title,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    color = IvidsColorTokens.ChalkInk
                                 )
+                                TextButton(onClick = { onPlayTrack(section.tracks.first(), section.tracks) }) {
+                                    Text(strings["play_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.SlateMuted)
+                                }
+                            }
+                            LazyRow(
+                                contentPadding = PaddingValues(horizontal = sidePad),
+                                horizontalArrangement = Arrangement.spacedBy(itemSpacing)
+                            ) {
+                                items(section.tracks, key = { "${section.id}_${it.id}" }) { track ->
+                                    TrackItem(
+                                        state = TrackItemState(
+                                            track = track,
+                                            isLiked = track.id in likedIds || track.isLiked
+                                        ),
+                                        style = TrackDisplayStyle.CARD,
+                                        actions = trackActionsFactory?.forTrack(track, section.tracks)
+                                            ?: TrackItemActions(
+                                                onPlay = { onPlayTrack(track, section.tracks) },
+                                                onOpenDetails = { onOpenTrack(track) },
+                                                onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
+                                            )
+                                    )
+                                }
                             }
                         }
+                    }
+                    if (index == 0 && state.topArtists.isNotEmpty()) {
+                        topArtistsShelf(state.topArtists, sidePad, itemSpacing, onOpenArtist)
+                    }
+                    if (index == 1 && state.topAlbums.isNotEmpty()) {
+                        topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
                     }
                 }
             }
 
-            if (state.topArtists.isNotEmpty()) {
-                item(key = "top_artists") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(
-                            text = strings["top_artists_header"],
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = IvidsColorTokens.ChalkInk,
-                            modifier = Modifier.padding(horizontal = sidePad)
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = sidePad),
-                            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
-                        ) {
-                            items(state.topArtists, key = { "artist_${it.id}" }) { artist ->
-                                MusicCard(
-                                    title = artist.name,
-                                    subtitle = artist.genre.ifBlank { strings["artists"] },
-                                    artworkUrl = artist.coverUrl,
-                                    isCircular = true,
-                                    onClick = { onOpenArtist(artist.id, artist.name) }
-                                )
-                            }
-                        }
-                    }
-                }
+            if (state.genreSections.isEmpty() && state.topArtists.isNotEmpty()) {
+                topArtistsShelf(state.topArtists, sidePad, itemSpacing, onOpenArtist)
             }
-
-            if (state.topAlbums.isNotEmpty()) {
-                item(key = "top_albums") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Text(
-                            text = strings["top_albums_header"],
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = IvidsColorTokens.ChalkInk,
-                            modifier = Modifier.padding(horizontal = sidePad)
-                        )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = sidePad),
-                            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
-                        ) {
-                            items(state.topAlbums, key = { "album_${it.id}" }) { album ->
-                                MusicCard(
-                                    title = album.title,
-                                    subtitle = album.artist,
-                                    artworkUrl = album.coverUrl,
-                                    badgeText = album.releaseYear?.toString(),
-                                    onClick = { onOpenAlbum(album.id) }
-                                )
-                            }
-                        }
-                    }
-                }
+            if (state.genreSections.size < 2 && state.topAlbums.isNotEmpty()) {
+                topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
             }
 
             item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+}
+
+/**
+ * Emits a horizontal carousel of featured chart artists onto a [LazyListScope].
+ */
+private fun LazyListScope.topArtistsShelf(
+    artists: List<Artist>,
+    sidePad: Dp,
+    itemSpacing: Dp,
+    onOpenArtist: (String, String) -> Unit
+) {
+    item(key = "top_artists") {
+        val strings = LocalStrings.current
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = strings["top_artists_header"],
+                style = MaterialTheme.typography.headlineSmall,
+                color = IvidsColorTokens.ChalkInk,
+                modifier = Modifier.padding(horizontal = sidePad)
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = sidePad),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing)
+            ) {
+                items(artists, key = { "artist_${it.id}" }) { artist ->
+                    MusicCard(
+                        title = artist.name,
+                        subtitle = artist.genre.ifBlank { strings["artists"] },
+                        artworkUrl = artist.coverUrl,
+                        isCircular = true,
+                        onClick = { onOpenArtist(artist.id, artist.name) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Emits a horizontal carousel of featured chart albums onto a [LazyListScope].
+ */
+private fun LazyListScope.topAlbumsShelf(
+    albums: List<Album>,
+    sidePad: Dp,
+    itemSpacing: Dp,
+    onOpenAlbum: (String) -> Unit
+) {
+    item(key = "top_albums") {
+        val strings = LocalStrings.current
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(
+                text = strings["top_albums_header"],
+                style = MaterialTheme.typography.headlineSmall,
+                color = IvidsColorTokens.ChalkInk,
+                modifier = Modifier.padding(horizontal = sidePad)
+            )
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = sidePad),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing)
+            ) {
+                items(albums, key = { "album_${it.id}" }) { album ->
+                    MusicCard(
+                        title = album.title,
+                        subtitle = album.artist,
+                        artworkUrl = album.coverUrl,
+                        badgeText = album.releaseYear?.toString(),
+                        onClick = { onOpenAlbum(album.id) }
+                    )
+                }
+            }
         }
     }
 }

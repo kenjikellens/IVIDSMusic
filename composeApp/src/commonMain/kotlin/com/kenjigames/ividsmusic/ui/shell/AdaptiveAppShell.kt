@@ -158,6 +158,8 @@ fun AdaptiveAppShell(
     onHeaderSearchSubmit: (String) -> Unit,
     onCreatePlaylist: () -> Unit,
     modifier: Modifier = Modifier,
+    headerSearchQuery: String = "",
+    onHeaderSearchQueryChange: (String) -> Unit = {},
     activeDownloadCount: Int = 0,
     likedCount: Int = 0,
     nowPlayingExpanded: Boolean? = null,
@@ -191,24 +193,12 @@ fun AdaptiveAppShell(
                             .displayCutoutPadding()
                             .then(if (imeVisible) Modifier.imePadding() else Modifier)
                     ) {
-                        MobileTopHeader(
-                            currentRoute = currentRoute,
-                            canNavigateBack = canNavigateBack,
-                            activeDownloadCount = activeDownloadCount,
-                            onBack = { navigator.navigateBack() },
-                            onOpenDownloader = {
-                                if (currentRoute !is AppRoute.Downloader) {
-                                    navigator.navigateTo(AppRoute.Downloader)
-                                }
-                            },
-                            onOpenSettings = {
-                                when (currentRoute) {
-                                    is AppRoute.Settings -> Unit
-                                    is AppRoute.SettingsDetail -> navigator.navigateBack()
-                                    else -> navigator.navigateTo(AppRoute.Settings)
-                                }
-                            }
-                        )
+                        if (canNavigateBack) {
+                            MobileTopHeader(
+                                currentRoute = currentRoute,
+                                onBack = { navigator.navigateBack() }
+                            )
+                        }
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             AnimatedContent(
                                 targetState = currentRoute,
@@ -313,6 +303,8 @@ fun AdaptiveAppShell(
                                                 canNavigateBack
                                             },
                                             searchFocusTrigger = searchFocusTrigger,
+                                            syncedQuery = headerSearchQuery,
+                                            onSearchQueryChange = onHeaderSearchQueryChange,
                                             onBack = { navigator.navigateBack() },
                                             onSearchSubmit = onHeaderSearchSubmit,
                                             onOpenProfile = { navigator.switchRootTab(AppRoute.Profile) }
@@ -467,14 +459,16 @@ private fun DesktopPlayerHost(
     onOpenSongDetail: (trackId: String) -> Unit
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
-    DesktopPlayerDeck(
-        playerState = liveState,
-        queueOpen = queueOpen,
-        onToggleQueue = onToggleQueue,
-        onOpenArtist = onOpenArtist,
-        onOpenSongDetail = onOpenSongDetail,
-        playerViewModel = playerViewModel
-    )
+    if (liveState.currentTrack != null) {
+        DesktopPlayerDeck(
+            playerState = liveState,
+            queueOpen = queueOpen,
+            onToggleQueue = onToggleQueue,
+            onOpenArtist = onOpenArtist,
+            onOpenSongDetail = onOpenSongDetail,
+            playerViewModel = playerViewModel
+        )
+    }
 }
 
 /**

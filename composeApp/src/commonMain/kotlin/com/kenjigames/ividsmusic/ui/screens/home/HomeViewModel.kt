@@ -58,23 +58,30 @@ class HomeViewModel(
     }
 
     /**
-     * Fetches curated genre charts alongside featured artists and albums concurrently.
+     * Fetches curated genre charts and global chart tracks concurrently, deriving real featured
+     * artists and albums directly from chart metadata.
      */
     fun refresh() {
         scope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val chartsJob = async { discoveryRepository.getGenreCharts() }
-            val artistsJob = async { discoveryRepository.searchArtists("Top", limit = 12) }
-            val albumsJob = async { discoveryRepository.searchAlbums("Hits", limit = 12) }
+            val chartTracksJob = async { discoveryRepository.getChartTracks(limit = 30) }
 
             val chartsResult = chartsJob.await()
-            val artists = artistsJob.await().getOrNull().orEmpty()
-            val albums = albumsJob.await().getOrNull().orEmpty()
+            val chartTracks = chartTracksJob.await().getOrNull().orEmpty()
 
             when (chartsResult) {
                 is AppResult.Success -> {
                     val rows = chartsResult.data.filter { it.tracks.isNotEmpty() }
-                    val featured = rows.firstOrNull()?.tracks?.firstOrNull()
+                    val sourceTracks = chartTracks + rows.flatMap { it.tracks }
+                    val artists = extractTopArtists(sourceTracks)
+                    val derivedAlbums = extractTopAlbums(sourceTracks)
+                    val albums = if (derivedAlbums.size >= 4) {
+                        derivedAlbums
+                    } else {
+                        discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
+                    }
+                    val featured = chartTracks.firstOrNull() ?: rows.firstOrNull()?.tracks?.firstOrNull()
                     _uiState.update {
                         it.copy(
                             heroTrack = featured,
@@ -87,8 +94,11 @@ class HomeViewModel(
                     }
                 }
                 is AppResult.Failure -> {
+                    val artists = extractTopArtists(chartTracks)
+                    val albums = extractTopAlbums(chartTracks)
                     _uiState.update {
                         it.copy(
+                            heroTrack = chartTracks.firstOrNull(),
                             topArtists = artists,
                             topAlbums = albums,
                             isLoading = false,
@@ -99,6 +109,45 @@ class HomeViewModel(
             }
         }
     }
+
+    /**
+     * Extracts deduplicated featured artists with real artwork from chart and genre [tracks].
+     */
+    private fun extractTopArtists(tracks: List<Track>, limit: Int = 12): List<Artist> =
+        tracks
+            .asSequence()
+            .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
+            .distinctBy { it.artistId }
+            .take(limit)
+            .map { track ->
+                Artist(
+                    id = track.artistId,
+                    name = track.artist,
+                    coverUrl = track.coverUrl.orEmpty()
+                )
+            }
+            .toList()
+
+    /**
+     * Extracts deduplicated featured albums with real artwork from chart and genre [tracks].
+     */
+    private fun extractTopAlbums(tracks: List<Track>, limit: Int = 12): List<Album> =
+        tracks
+            .asSequence()
+            .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
+            .distinctBy { it.albumId }
+            .take(limit)
+            .map { track ->
+                Album(
+                    id = track.albumId,
+                    title = track.album,
+                    artist = track.artist,
+                    artistId = track.artistId,
+                    coverUrl = track.coverUrl.orEmpty(),
+                    releaseYear = track.releaseYear
+                )
+            }
+            .toList()
 
     /**
      * Dismisses the featured hero banner for the active session without affecting genre rows.

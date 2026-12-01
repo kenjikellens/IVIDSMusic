@@ -2,10 +2,10 @@ package com.kenjigames.ividsmusic.ui.screens.search
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
-import androidx.compose.ui.input.pointer.PointerIcon
-import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -28,10 +27,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,24 +49,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kenjigames.ividsmusic.domain.model.Album
+import com.kenjigames.ividsmusic.domain.model.Artist
+import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.SearchFilterType
+import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.CardContextMenuAction
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
+import com.kenjigames.ividsmusic.ui.components.MediaArtworkBox
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
+import com.kenjigames.ividsmusic.ui.components.TrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import com.kenjigames.ividsmusic.ui.components.TrackItem
 import com.kenjigames.ividsmusic.ui.components.TrackItemState
+import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
+import com.kenjigames.ividsmusic.ui.components.ividsPressRipple
 import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
 import com.kenjigames.ividsmusic.ui.components.ividsTouchFeedback
 import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
@@ -82,12 +96,16 @@ import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
 import com.kenjigames.ividsmusic.ui.theme.ividsListScreenPadding
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
-/** Visual tile descriptor for a browse genre card shown when the Search query is empty. */
-private data class BrowseCategoryTile(val label: String, val query: String, val tint: Color)
+/** Best-match entity resolved for the desktop Top Result hero card. */
+private sealed interface TopSearchMatch {
+    data class ArtistMatch(val artist: Artist) : TopSearchMatch
+    data class SongMatch(val track: Track) : TopSearchMatch
+    data class AlbumMatch(val album: Album) : TopSearchMatch
+}
 
 /**
- * Renders the Search & Discovery screen featuring an adaptive 2-column mobile / wrapped desktop
- * browse genre grid, clear hover borders, segmented filters, release-year range, and results.
+ * Renders the Search & Discovery screen with unified header search on Desktop, inline search input
+ * on Mobile, consistent text filter pills, balanced genre tiles, and a Top Result hero split.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -125,17 +143,18 @@ fun SearchScreen(
         }
     }
 
-    val browseCategories = remember {
-        listOf(
-            BrowseCategoryTile("Pop", "Pop", Color(0xFF0288D1)),
-            BrowseCategoryTile("Hip-Hop", "Hip Hop", Color(0xFF7C3AED)),
-            BrowseCategoryTile("Rock", "Rock", Color(0xFFDC2626)),
-            BrowseCategoryTile("Dance", "Dance", Color(0xFF0891B2)),
-            BrowseCategoryTile("Jazz", "Jazz", Color(0xFFD97706)),
-            BrowseCategoryTile("Classical", "Classical", Color(0xFF059669)),
-            BrowseCategoryTile("Chill", "Chill", Color(0xFF2563EB)),
-            BrowseCategoryTile("Workout", "Workout", Color(0xFFDB2777))
-        )
+    LaunchedEffect(Unit) {
+        viewModel.loadDiscoveryIfNeeded()
+    }
+
+    val discoveryArtists = remember(state.trendingTracks, state.discoveryGenres) {
+        (state.trendingTracks + state.discoveryGenres.flatMap { it.tracks })
+            .asSequence()
+            .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
+            .distinctBy { it.artistId }
+            .take(12)
+            .map { Artist(id = it.artistId, name = it.artist, coverUrl = it.coverUrl.orEmpty()) }
+            .toList()
     }
 
     FramedScreenContainer(
@@ -144,244 +163,80 @@ fun SearchScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsListScreenPadding(top = 22.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
+            contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 18.dp else 12.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
-            item(key = "search_bar") {
-                Column(
-                    modifier = Modifier.padding(horizontal = gutter),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    OutlinedTextField(
-                        value = state.query,
-                        onValueChange = viewModel::onQueryChanged,
-                        placeholder = { Text(strings["search_placeholder"], color = IvidsColorTokens.SlateMuted) },
-                        leadingIcon = { Icon(Icons.Rounded.Search, null, tint = IvidsColorTokens.SlateMuted) },
-                        trailingIcon = {
-                            Row {
-                                IconButton(
-                                    onClick = { showYearPanel = !showYearPanel },
-                                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarMonth,
-                                        contentDescription = strings["year_filter"],
-                                        tint = if (state.yearFilterEnabled || showYearPanel) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted
-                                    )
-                                }
-                                if (state.query.isNotEmpty()) {
-                                    IconButton(
-                                        onClick = { viewModel.onQueryChanged("") },
-                                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
-                                    ) {
-                                        Icon(Icons.Rounded.Close, strings["close"], tint = IvidsColorTokens.SlateMuted)
-                                    }
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { viewModel.submitQuery(state.query) }),
-                        colors = ividsSearchFieldColors(),
-                        modifier = Modifier.fillMaxWidth().tvFocusable(shape = RoundedCornerShape(16.dp))
-                    )
-
-                    IvidsSegmentedBar(
-                        items = SearchFilterType.entries,
-                        selected = state.filterType,
-                        labelProvider = { type ->
-                            when (type) {
-                                SearchFilterType.ALL -> strings["filter_all"]
-                                SearchFilterType.SONG -> strings["songs"]
-                                SearchFilterType.ARTIST -> strings["artists"]
-                                SearchFilterType.ALBUM -> strings["albums"]
-                            }
-                        },
-                        onSelect = viewModel::setFilterType
-                    )
-
-                    AnimatedVisibility(visible = showYearPanel) {
-                        Surface(
-                            shape = RoundedCornerShape(18.dp),
-                            color = IvidsColorTokens.GlassSurface
-                        ) {
-                            Column(modifier = Modifier.padding(18.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${strings["year_filter"]}: ${
-                                            if (state.yearFilterEnabled) {
-                                                "${state.yearRange.start.toInt()} – ${state.yearRange.endInclusive.toInt()}"
-                                            } else {
-                                                strings["any_year"]
-                                            }
-                                        }",
-                                        style = IvidsTextStyles.tabularBadge(),
-                                        color = IvidsColorTokens.ChalkInk
-                                    )
-                                    IvidsSwitch(
-                                        checked = state.yearFilterEnabled,
-                                        onCheckedChange = viewModel::setYearFilterEnabled
-                                    )
-                                }
-                                RangeSlider(
-                                    value = state.yearRange,
-                                    onValueChange = viewModel::setYearRange,
-                                    valueRange = 1950f..2026f,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = IvidsColorTokens.ChalkInk,
-                                        activeTrackColor = IvidsColorTokens.ChalkInk,
-                                        inactiveTrackColor = IvidsColorTokens.RecessedTrough
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
+            item(key = "search_controls") {
+                SearchControlsHeader(
+                    state = state,
+                    isCompactMobile = metrics.isCompactMobile,
+                    showYearPanel = showYearPanel,
+                    gutter = gutter,
+                    onQueryChange = viewModel::onQueryChanged,
+                    onSubmitQuery = viewModel::submitQuery,
+                    onSelectFilter = viewModel::setFilterType,
+                    onToggleYearPanel = { showYearPanel = !showYearPanel },
+                    onYearFilterEnabledChange = viewModel::setYearFilterEnabled,
+                    onYearRangeChange = viewModel::setYearRange
+                )
             }
 
             if (state.query.isBlank()) {
                 if (state.recentSearches.isNotEmpty()) {
                     item(key = "recent_searches") {
-                        Column(
-                            modifier = Modifier.padding(horizontal = gutter),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = strings["recent_searches"],
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = IvidsColorTokens.ChalkInk
-                                )
-                                TextButton(onClick = viewModel::clearRecentSearches) {
-                                    Text(strings["clear_recent"], color = IvidsColorTokens.SlateMuted)
-                                }
-                            }
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                state.recentSearches.forEach { recent ->
-                                    IvidsTonalPill(
-                                        onClick = { viewModel.submitQuery(recent) },
-                                        baseColor = IvidsColorTokens.GlassSurface,
-                                        hoverColor = IvidsColorTokens.GlassHover,
-                                        contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.History,
-                                            contentDescription = null,
-                                            tint = IvidsColorTokens.SlateMuted,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(
-                                            text = recent,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = IvidsColorTokens.ChalkInk,
-                                            maxLines = 1
-                                        )
-                                        IconButton(
-                                            onClick = { viewModel.removeRecentSearch(recent) },
-                                            modifier = Modifier.size(20.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = strings["remove"],
-                                                tint = IvidsColorTokens.SlateMuted,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        RecentSearchesSection(
+                            recentSearches = state.recentSearches,
+                            gutter = gutter,
+                            onSelectRecent = viewModel::submitQuery,
+                            onRemoveRecent = viewModel::removeRecentSearch,
+                            onClearRecent = viewModel::clearRecentSearches
+                        )
                     }
                 }
-                item(key = "browse_categories") {
-                    @Composable
-                    fun GenreCategoryCard(cat: BrowseCategoryTile, cardModifier: Modifier) {
-                        val tileHoverSource = remember { MutableInteractionSource() }
-                        val tileHovered by tileHoverSource.collectIsHoveredAsState()
-                        Surface(
-                            onClick = { viewModel.submitQuery(cat.query) },
-                            interactionSource = tileHoverSource,
-                            shape = RoundedCornerShape(18.dp),
-                            color = IvidsColorTokens.GlassSurface,
-                            modifier = cardModifier
-                                .ividsTouchFeedback(interactionSource = tileHoverSource, pressedScale = 0.965f)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                                .tvFocusable(shape = RoundedCornerShape(18.dp))
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .background(
-                                        Brush.linearGradient(
-                                            listOf(
-                                                cat.tint.copy(alpha = if (tileHovered) 0.96f else 0.76f),
-                                                IvidsColorTokens.GlassSurface
-                                            )
-                                        )
-                                    )
-                                    .padding(if (metrics.isCompactMobile) 14.dp else 18.dp),
-                                contentAlignment = Alignment.BottomStart
-                            ) {
-                                Text(
-                                    text = cat.label,
-                                    style = if (metrics.isCompactMobile) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                                    color = IvidsColorTokens.ChalkInk
-                                )
-                            }
-                        }
+                if (state.discoveryGenres.isNotEmpty()) {
+                    item(key = "browse_categories") {
+                        SearchGenrePillsSection(
+                            genres = state.discoveryGenres,
+                            gutter = gutter,
+                            onSelectGenre = viewModel::submitQuery
+                        )
                     }
-
-                    if (metrics.isCompactMobile) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = gutter),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            browseCategories.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    pair.forEach { cat ->
-                                        GenreCategoryCard(
-                                            cat = cat,
-                                            cardModifier = Modifier.weight(1f).height(88.dp)
-                                        )
-                                    }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            browseCategories.forEach { cat ->
-                                GenreCategoryCard(
-                                    cat = cat,
-                                    cardModifier = Modifier.width(184.dp).height(98.dp)
-                                )
-                            }
-                        }
+                }
+                if (state.trendingTracks.isNotEmpty()) {
+                    item(key = "trending_now") {
+                        SearchTrendingSection(
+                            tracks = state.trendingTracks,
+                            playerState = playerState,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            gutter = gutter
+                        )
+                    }
+                } else if (state.isDiscoveryLoading) {
+                    item(key = "discovery_loading") {
+                        IvidsVinylLoadingBox(
+                            label = strings["loading"],
+                            modifier = Modifier.padding(horizontal = gutter)
+                        )
+                    }
+                }
+                if (discoveryArtists.isNotEmpty()) {
+                    item(key = "discovery_artists") {
+                        SearchTopArtistsSection(
+                            artists = discoveryArtists,
+                            gutter = gutter,
+                            onOpenArtist = onOpenArtist
+                        )
                     }
                 }
             } else if (state.isLoading) {
-                item(key = "search_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
+                item(key = "search_loading") {
+                    IvidsVinylLoadingBox(
+                        label = strings["loading"],
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
+                }
             } else {
                 if (state.errorMessage != null) {
                     item(key = "search_error") {
@@ -392,28 +247,57 @@ fun SearchScreen(
                             modifier = Modifier.padding(horizontal = gutter)
                         )
                     }
+                } else if (state.artists.isEmpty() && state.songs.isEmpty() && state.albums.isEmpty()) {
+                    item(key = "search_empty") {
+                        SearchEmptyResultsCard(
+                            hasActiveFilters = state.yearFilterEnabled || state.filterType != SearchFilterType.ALL,
+                            gutter = gutter,
+                            onClearFilters = {
+                                viewModel.setFilterType(SearchFilterType.ALL)
+                                viewModel.setYearFilterEnabled(false)
+                            }
+                        )
+                    }
+                }
+
+                val showDesktopSplit = !metrics.isCompactMobile &&
+                    state.filterType == SearchFilterType.ALL &&
+                    (state.artists.isNotEmpty() || state.songs.isNotEmpty() || state.albums.isNotEmpty())
+
+                if (showDesktopSplit) {
+                    item(key = "desktop_top_split") {
+                        SearchTopSplitSection(
+                            state = state,
+                            playerState = playerState,
+                            playerViewModel = playerViewModel,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            gutter = gutter,
+                            onOpenArtist = onOpenArtist,
+                            onOpenAlbum = onOpenAlbum,
+                            onSeeAllSongs = { viewModel.setFilterType(SearchFilterType.SONG) }
+                        )
+                    }
                 }
 
                 if (state.artists.isNotEmpty()) {
-                    item(key = "artists_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.filterType == SearchFilterType.ARTIST) {
+                        val columns = if (metrics.isCompactMobile) 2 else 5
+                        item(key = "artists_grid_header") {
+                            SearchSectionHeader(
+                                title = strings["artists"],
+                                showSeeAll = false,
+                                gutter = gutter,
+                                onSeeAll = {}
+                            )
+                        }
+                        items(state.artists.chunked(columns), key = { row -> "ag_${row.first().id}" }) { rowArtists ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text(strings["artists"], style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
-                                if (state.filterType == SearchFilterType.ALL) {
-                                    TextButton(onClick = { viewModel.setFilterType(SearchFilterType.ARTIST) }) {
-                                        Text(strings["see_all"], color = IvidsColorTokens.SlateMuted)
-                                    }
-                                }
-                            }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(state.artists, key = { "sa_${it.id}" }) { artist ->
+                                rowArtists.forEach { artist ->
                                     MusicCard(
                                         title = artist.name,
                                         subtitle = strings["artists"],
@@ -422,8 +306,40 @@ fun SearchScreen(
                                         onClick = { onOpenArtist(artist.id, artist.name) },
                                         contextMenuItems = listOf(
                                             CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
-                                        )
+                                        ),
+                                        modifier = Modifier.weight(1f)
                                     )
+                                }
+                                repeat(columns - rowArtists.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        item(key = "artists_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SearchSectionHeader(
+                                    title = strings["artists"],
+                                    showSeeAll = state.filterType == SearchFilterType.ALL,
+                                    gutter = gutter,
+                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ARTIST) }
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = gutter),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(state.artists, key = { "sa_${it.id}" }) { artist ->
+                                        MusicCard(
+                                            title = artist.name,
+                                            subtitle = strings["artists"],
+                                            artworkUrl = artist.coverUrl,
+                                            isCircular = true,
+                                            onClick = { onOpenArtist(artist.id, artist.name) },
+                                            contextMenuItems = listOf(
+                                                CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -431,25 +347,22 @@ fun SearchScreen(
                 }
 
                 if (state.albums.isNotEmpty()) {
-                    item(key = "albums_section") {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (state.filterType == SearchFilterType.ALBUM) {
+                        val columns = if (metrics.isCompactMobile) 2 else 5
+                        item(key = "albums_grid_header") {
+                            SearchSectionHeader(
+                                title = strings["albums"],
+                                showSeeAll = false,
+                                gutter = gutter,
+                                onSeeAll = {}
+                            )
+                        }
+                        items(state.albums.chunked(columns), key = { row -> "alg_${row.first().id}" }) { rowAlbums ->
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                Text(strings["albums"], style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
-                                if (state.filterType == SearchFilterType.ALL) {
-                                    TextButton(onClick = { viewModel.setFilterType(SearchFilterType.ALBUM) }) {
-                                        Text(strings["see_all"], color = IvidsColorTokens.SlateMuted)
-                                    }
-                                }
-                            }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
-                            ) {
-                                items(state.albums, key = { "sal_${it.id}" }) { album ->
+                                rowAlbums.forEach { album ->
                                     MusicCard(
                                         title = album.title,
                                         subtitle = album.artist,
@@ -458,30 +371,57 @@ fun SearchScreen(
                                         onClick = { onOpenAlbum(album.id) },
                                         contextMenuItems = listOf(
                                             CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
-                                        )
+                                        ),
+                                        modifier = Modifier.weight(1f)
                                     )
+                                }
+                                repeat(columns - rowAlbums.size) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    } else {
+                        item(key = "albums_section") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                SearchSectionHeader(
+                                    title = strings["albums"],
+                                    showSeeAll = state.filterType == SearchFilterType.ALL,
+                                    gutter = gutter,
+                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ALBUM) }
+                                )
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = gutter),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    items(state.albums, key = { "sal_${it.id}" }) { album ->
+                                        MusicCard(
+                                            title = album.title,
+                                            subtitle = album.artist,
+                                            artworkUrl = album.coverUrl,
+                                            badgeText = album.releaseYear?.toString(),
+                                            onClick = { onOpenAlbum(album.id) },
+                                            contextMenuItems = listOf(
+                                                CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
+                                            )
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                if (state.songs.isNotEmpty()) {
+                val remainingSongs = if (showDesktopSplit) state.songs.drop(4) else state.songs
+                if (remainingSongs.isNotEmpty()) {
                     item(key = "songs_header") {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(strings["songs"], style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
-                            if (state.filterType == SearchFilterType.ALL) {
-                                TextButton(onClick = { viewModel.setFilterType(SearchFilterType.SONG) }) {
-                                    Text(strings["see_all"], color = IvidsColorTokens.SlateMuted)
-                                }
-                            }
-                        }
+                        SearchSectionHeader(
+                            title = strings["songs"],
+                            showSeeAll = state.filterType == SearchFilterType.ALL && !showDesktopSplit,
+                            gutter = gutter,
+                            onSeeAll = { viewModel.setFilterType(SearchFilterType.SONG) }
+                        )
                     }
-                    items(state.songs, key = { "ss_${it.id}" }) { track ->
+                    items(remainingSongs, key = { "ss_${it.id}" }) { track ->
                         TrackItem(
                             state = TrackItemState(
                                 track = track,
@@ -512,6 +452,646 @@ fun SearchScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders the search input (on Mobile only, since Desktop uses [DesktopTopBar]), unified text
+ * filter pills including the Release Year pill, and the collapsible year range panel.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchControlsHeader(
+    state: SearchUiState,
+    isCompactMobile: Boolean,
+    showYearPanel: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    onQueryChange: (String) -> Unit,
+    onSubmitQuery: (String) -> Unit,
+    onSelectFilter: (SearchFilterType) -> Unit,
+    onToggleYearPanel: () -> Unit,
+    onYearFilterEnabledChange: (Boolean) -> Unit,
+    onYearRangeChange: (ClosedFloatingPointRange<Float>) -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = Modifier.padding(horizontal = gutter),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        if (isCompactMobile) {
+            OutlinedTextField(
+                value = state.query,
+                onValueChange = onQueryChange,
+                placeholder = { Text(strings["search_placeholder"], color = IvidsColorTokens.SlateMuted) },
+                leadingIcon = { Icon(Icons.Rounded.Search, null, tint = IvidsColorTokens.SlateMuted) },
+                trailingIcon = {
+                    if (state.query.isNotEmpty()) {
+                        IconButton(
+                            onClick = { onQueryChange("") },
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                        ) {
+                            Icon(Icons.Rounded.Close, strings["close"], tint = IvidsColorTokens.SlateMuted)
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { onSubmitQuery(state.query) }),
+                colors = ividsSearchFieldColors(),
+                modifier = Modifier.fillMaxWidth().tvFocusable(shape = RoundedCornerShape(16.dp))
+            )
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            IvidsSegmentedBar(
+                items = SearchFilterType.entries,
+                selected = state.filterType,
+                labelProvider = { type ->
+                    when (type) {
+                        SearchFilterType.ALL -> strings["filter_all"]
+                        SearchFilterType.SONG -> strings["songs"]
+                        SearchFilterType.ARTIST -> strings["artists"]
+                        SearchFilterType.ALBUM -> strings["albums"]
+                    }
+                },
+                onSelect = onSelectFilter
+            )
+
+            val yearPillLabel = if (state.yearFilterEnabled) {
+                "${state.yearRange.start.toInt()}–${state.yearRange.endInclusive.toInt()}"
+            } else {
+                strings["year_filter_short"]
+            }
+            IvidsTonalPill(
+                onClick = onToggleYearPanel,
+                baseColor = when {
+                    state.yearFilterEnabled -> IvidsColorTokens.ChalkInk
+                    showYearPanel -> IvidsColorTokens.GlassHover
+                    else -> IvidsColorTokens.GlassSurface
+                },
+                hoverColor = if (state.yearFilterEnabled) IvidsColorTokens.ChalkInk else IvidsColorTokens.GlassHover,
+                hoverStyle = if (state.yearFilterEnabled) IvidsHoverStyle.ON_LIGHT else IvidsHoverStyle.NEUTRAL,
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+            ) {
+                Text(
+                    text = yearPillLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (state.yearFilterEnabled) IvidsColorTokens.ObsidianStage else IvidsColorTokens.ChalkInk
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = showYearPanel) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = IvidsColorTokens.GlassSurface
+            ) {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${strings["year_filter"]}: ${
+                                if (state.yearFilterEnabled) {
+                                    "${state.yearRange.start.toInt()} – ${state.yearRange.endInclusive.toInt()}"
+                                } else {
+                                    strings["any_year"]
+                                }
+                            }",
+                            style = IvidsTextStyles.tabularBadge(),
+                            color = IvidsColorTokens.ChalkInk
+                        )
+                        IvidsSwitch(
+                            checked = state.yearFilterEnabled,
+                            onCheckedChange = onYearFilterEnabledChange
+                        )
+                    }
+                    RangeSlider(
+                        value = state.yearRange,
+                        onValueChange = onYearRangeChange,
+                        valueRange = 1950f..2026f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = IvidsColorTokens.ChalkInk,
+                            activeTrackColor = IvidsColorTokens.ChalkInk,
+                            inactiveTrackColor = IvidsColorTokens.RecessedTrough
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders persisted recent search queries as removable tonal pills with a Clear action.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RecentSearchesSection(
+    recentSearches: List<String>,
+    gutter: androidx.compose.ui.unit.Dp,
+    onSelectRecent: (String) -> Unit,
+    onRemoveRecent: (String) -> Unit,
+    onClearRecent: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = Modifier.padding(horizontal = gutter),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = strings["recent_searches"],
+                style = MaterialTheme.typography.titleMedium,
+                color = IvidsColorTokens.ChalkInk
+            )
+            TextButton(onClick = onClearRecent) {
+                Text(strings["clear_recent"], color = IvidsColorTokens.SlateMuted)
+            }
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            recentSearches.forEach { recent ->
+                IvidsTonalPill(
+                    onClick = { onSelectRecent(recent) },
+                    baseColor = IvidsColorTokens.GlassSurface,
+                    hoverColor = IvidsColorTokens.GlassHover,
+                    contentPadding = PaddingValues(start = 12.dp, end = 8.dp, top = 7.dp, bottom = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = null,
+                        tint = IvidsColorTokens.SlateMuted,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = recent,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1
+                    )
+                    IconButton(
+                        onClick = { onRemoveRecent(recent) },
+                        modifier = Modifier.size(20.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = strings["remove"],
+                            tint = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders real chart trending tracks in a horizontal carousel when the Search query is blank.
+ */
+@Composable
+private fun SearchTrendingSection(
+    tracks: List<Track>,
+    playerState: PlayerUiState,
+    likedIds: Set<String>,
+    downloadedIds: Set<String>,
+    trackActions: TrackActionsFactory,
+    gutter: androidx.compose.ui.unit.Dp
+) {
+    val strings = LocalStrings.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = strings["trending_now"],
+            style = MaterialTheme.typography.titleMedium,
+            color = IvidsColorTokens.ChalkInk,
+            modifier = Modifier.padding(horizontal = gutter)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            items(tracks, key = { "st_${it.id}" }) { track ->
+                TrackItem(
+                    state = TrackItemState(
+                        track = track,
+                        isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                        isLiked = track.id in likedIds || track.isLiked,
+                        isDownloaded = track.id in downloadedIds || track.isDownloaded
+                    ),
+                    style = TrackDisplayStyle.CARD,
+                    actions = trackActions.forTrack(track, tracks)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Renders quick-access genre pills for instant discovery when the Search query is blank.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SearchGenrePillsSection(
+    genres: List<CategoryRow>,
+    gutter: androidx.compose.ui.unit.Dp,
+    onSelectGenre: (String) -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = strings["browse_genres"],
+            style = MaterialTheme.typography.titleMedium,
+            color = IvidsColorTokens.ChalkInk
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            genres.forEach { genre ->
+                IvidsTonalPill(
+                    onClick = { onSelectGenre(genre.title) },
+                    baseColor = IvidsColorTokens.GlassSurface,
+                    hoverColor = IvidsColorTokens.GlassHover,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = genre.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders featured chart artists in a horizontal circular-card carousel on the empty Search page.
+ */
+@Composable
+private fun SearchTopArtistsSection(
+    artists: List<Artist>,
+    gutter: androidx.compose.ui.unit.Dp,
+    onOpenArtist: (String, String) -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = strings["top_artists_header"],
+            style = MaterialTheme.typography.titleMedium,
+            color = IvidsColorTokens.ChalkInk,
+            modifier = Modifier.padding(horizontal = gutter)
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(artists, key = { "da_${it.id}" }) { artist ->
+                MusicCard(
+                    title = artist.name,
+                    subtitle = strings["artists"],
+                    artworkUrl = artist.coverUrl,
+                    isCircular = true,
+                    onClick = { onOpenArtist(artist.id, artist.name) },
+                    contextMenuItems = listOf(
+                        CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Renders the Desktop 2-column Top Result hero card alongside the top 4 matching songs.
+ */
+@Composable
+private fun SearchTopSplitSection(
+    state: SearchUiState,
+    playerState: PlayerUiState,
+    playerViewModel: PlayerViewModel,
+    likedIds: Set<String>,
+    downloadedIds: Set<String>,
+    trackActions: TrackActionsFactory,
+    gutter: androidx.compose.ui.unit.Dp,
+    onOpenArtist: (String, String) -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onSeeAllSongs: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val topMatch = remember(state.query, state.artists, state.songs, state.albums) {
+        resolveTopSearchMatch(state.query, state.artists, state.songs, state.albums)
+    } ?: return
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Column(
+            modifier = Modifier.weight(0.38f),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = strings["top_result"],
+                style = MaterialTheme.typography.headlineSmall,
+                color = IvidsColorTokens.ChalkInk
+            )
+            TopResultHeroCard(
+                match = topMatch,
+                playerState = playerState,
+                onPlayTrack = { track -> playerViewModel.playTrack(track, state.songs) },
+                onTogglePlayPause = { playerViewModel.togglePlayPause() },
+                onOpenArtist = onOpenArtist,
+                onOpenAlbum = onOpenAlbum
+            )
+        }
+
+        if (state.songs.isNotEmpty()) {
+            Column(
+                modifier = Modifier.weight(0.62f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = strings["songs"],
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = IvidsColorTokens.ChalkInk
+                    )
+                    if (state.songs.size > 4) {
+                        TextButton(onClick = onSeeAllSongs) {
+                            Text(strings["see_all"], color = IvidsColorTokens.SlateMuted)
+                        }
+                    }
+                }
+                state.songs.take(4).forEach { track ->
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = track.id in downloadedIds || track.isDownloaded
+                        ),
+                        style = TrackDisplayStyle.LIST,
+                        actions = trackActions.forTrack(track, state.songs)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Picks the strongest top result entity from [artists], [songs], and [albums] for [query].
+ */
+private fun resolveTopSearchMatch(
+    query: String,
+    artists: List<Artist>,
+    songs: List<Track>,
+    albums: List<Album>
+): TopSearchMatch? {
+    val normalized = query.trim().lowercase()
+    val firstArtist = artists.firstOrNull()
+    if (firstArtist != null && firstArtist.name.lowercase().startsWith(normalized)) {
+        return TopSearchMatch.ArtistMatch(firstArtist)
+    }
+    return songs.firstOrNull()?.let { TopSearchMatch.SongMatch(it) }
+        ?: firstArtist?.let { TopSearchMatch.ArtistMatch(it) }
+        ?: albums.firstOrNull()?.let { TopSearchMatch.AlbumMatch(it) }
+}
+
+/**
+ * Renders the Desktop Top Result hero card with artwork, entity badge, hover zoom, and play button.
+ */
+@Composable
+private fun TopResultHeroCard(
+    match: TopSearchMatch,
+    playerState: PlayerUiState,
+    onPlayTrack: (Track) -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onOpenArtist: (String, String) -> Unit,
+    onOpenAlbum: (String) -> Unit
+) {
+    val strings = LocalStrings.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val cardShape = RoundedCornerShape(20.dp)
+
+    val title = when (match) {
+        is TopSearchMatch.ArtistMatch -> match.artist.name
+        is TopSearchMatch.SongMatch -> match.track.title
+        is TopSearchMatch.AlbumMatch -> match.album.title
+    }
+    val subtitle = when (match) {
+        is TopSearchMatch.ArtistMatch -> strings["artists"]
+        is TopSearchMatch.SongMatch -> match.track.artist
+        is TopSearchMatch.AlbumMatch -> match.album.artist
+    }
+    val typeLabel = when (match) {
+        is TopSearchMatch.ArtistMatch -> strings["artists"]
+        is TopSearchMatch.SongMatch -> strings["songs"]
+        is TopSearchMatch.AlbumMatch -> strings["albums"]
+    }
+    val artworkUrl = when (match) {
+        is TopSearchMatch.ArtistMatch -> match.artist.coverUrl
+        is TopSearchMatch.SongMatch -> match.track.coverUrl
+        is TopSearchMatch.AlbumMatch -> match.album.coverUrl
+    }
+    val onCardClick: () -> Unit = when (match) {
+        is TopSearchMatch.ArtistMatch -> ({ onOpenArtist(match.artist.id, match.artist.name) })
+        is TopSearchMatch.SongMatch -> ({ onPlayTrack(match.track) })
+        is TopSearchMatch.AlbumMatch -> ({ onOpenAlbum(match.album.id) })
+    }
+
+    Surface(
+        shape = cardShape,
+        color = IvidsColorTokens.GlassSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(cardShape)
+            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.98f)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interactionSource)
+            .tvFocusable(shape = cardShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(IvidsHoverStyle.NEUTRAL),
+                onClick = onCardClick
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .ividsHoverZoom(
+                    hovered = isHovered,
+                    shape = cardShape,
+                    hoverColor = IvidsColorTokens.GlassHover
+                )
+                .padding(20.dp)
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                MediaArtworkBox(
+                    artworkUrl = artworkUrl,
+                    contentDescription = title,
+                    isCircular = match is TopSearchMatch.ArtistMatch,
+                    placeholderIconSize = 40.dp,
+                    modifier = Modifier.size(88.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (match !is TopSearchMatch.ArtistMatch) {
+                            Text(
+                                text = subtitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IvidsColorTokens.SlateMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = CircleShape,
+                            color = IvidsColorTokens.RecessedTrough
+                        ) {
+                            Text(
+                                text = typeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = IvidsColorTokens.ChalkInk,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (match is TopSearchMatch.SongMatch) {
+                val isCurrentTrack = playerState.currentTrack?.id == match.track.id
+                IvidsPlayCircleButton(
+                    isPlaying = isCurrentTrack && playerState.isPlaying,
+                    isBuffering = isCurrentTrack && playerState.isBuffering,
+                    contentDescription = strings["play"],
+                    onClick = {
+                        if (isCurrentTrack) onTogglePlayPause() else onPlayTrack(match.track)
+                    },
+                    size = 44.dp,
+                    iconSize = 24.dp,
+                    modifier = Modifier.align(Alignment.BottomEnd)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Renders a section title with an optional aligned "See all" action button.
+ */
+@Composable
+private fun SearchSectionHeader(
+    title: String,
+    showSeeAll: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    onSeeAll: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
+        if (showSeeAll) {
+            TextButton(onClick = onSeeAll) {
+                Text(strings["see_all"], color = IvidsColorTokens.SlateMuted)
+            }
+        }
+    }
+}
+
+/**
+ * Renders a centered empty-results notice with an optional button to reset active filters.
+ */
+@Composable
+private fun SearchEmptyResultsCard(
+    hasActiveFilters: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    onClearFilters: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = IvidsColorTokens.GlassSurface,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = gutter)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.SearchOff,
+                contentDescription = null,
+                tint = IvidsColorTokens.SlateMuted,
+                modifier = Modifier.size(36.dp)
+            )
+            Text(
+                text = strings["no_results"],
+                style = MaterialTheme.typography.titleMedium,
+                color = IvidsColorTokens.ChalkInk
+            )
+            Text(
+                text = strings["no_results_hint"],
+                style = MaterialTheme.typography.bodyMedium,
+                color = IvidsColorTokens.SlateMuted
+            )
+            if (hasActiveFilters) {
+                Spacer(modifier = Modifier.height(4.dp))
+                IvidsTonalPill(
+                    onClick = onClearFilters,
+                    baseColor = IvidsColorTokens.RecessedTrough,
+                    hoverColor = IvidsColorTokens.GlassHover,
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp)
+                ) {
+                    Text(
+                        text = strings["clear_filters"],
+                        style = MaterialTheme.typography.labelLarge,
+                        color = IvidsColorTokens.ChalkInk
+                    )
                 }
             }
         }

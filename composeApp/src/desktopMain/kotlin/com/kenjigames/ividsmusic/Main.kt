@@ -1,9 +1,5 @@
 package com.kenjigames.ividsmusic
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -11,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -27,6 +22,7 @@ import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.kenjigames.ividsmusic.ui.shell.applyWindowsDarkTitleBar
 import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.stream.DesktopNativeToolsManager
 import com.kenjigames.ividsmusic.data.stream.NewPipeStreamResolver
@@ -40,11 +36,6 @@ import com.kenjigames.ividsmusic.ui.input.TextInputShortcutGuard
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
-import com.kenjigames.ividsmusic.ui.shell.DesktopWindowControlsActions
-import com.kenjigames.ividsmusic.ui.shell.DesktopWindowControlsState
-import com.kenjigames.ividsmusic.ui.shell.DesktopWindowResizeFrame
-import com.kenjigames.ividsmusic.ui.shell.DesktopWindowTitleBar
-import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -164,9 +155,11 @@ fun main() {
             }
         )
 
-        /** Persists window bounds and playback session before tearing down Koin and exiting. */
+        /** Persists floating window bounds and playback session before tearing down Koin and exiting. */
         fun requestAppShutdown() {
-            saveWindowBounds(boundsFile, windowState.size.width, windowState.size.height, windowState.position)
+            if (windowState.placement == WindowPlacement.Floating) {
+                saveWindowBounds(boundsFile, windowState.size.width, windowState.size.height, windowState.position)
+            }
             runCatching { runBlocking { playerViewModel.saveSessionNow() } }
             runCatching { backgroundScope.cancel() }
             runCatching { audioEngine.release() }
@@ -179,7 +172,6 @@ fun main() {
             onCloseRequest = ::requestAppShutdown,
             title = "IVIDS Music",
             state = windowState,
-            undecorated = true,
             icon = painterResource(Res.drawable.ic_ivids_brand),
             onPreviewKeyEvent = { event ->
                 if (event.type == KeyEventType.KeyDown) {
@@ -279,41 +271,14 @@ fun main() {
                 val obsidianAwt = java.awt.Color(9, 9, 9)
                 window.background = obsidianAwt
                 window.contentPane.background = obsidianAwt
+                applyWindowsDarkTitleBar(window)
             }
-            val isMaximized = windowState.placement == WindowPlacement.Maximized
-            DesktopWindowResizeFrame(
-                isMaximized = isMaximized,
-                windowState = windowState
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(IvidsColorTokens.ObsidianStage)
-                ) {
-                    DesktopWindowTitleBar(
-                        state = DesktopWindowControlsState(isMaximized = isMaximized),
-                        actions = DesktopWindowControlsActions(
-                            onMinimize = { windowState.isMinimized = true },
-                            onToggleMaximize = {
-                                windowState.placement = if (isMaximized) {
-                                    WindowPlacement.Floating
-                                } else {
-                                    WindowPlacement.Maximized
-                                }
-                            },
-                            onClose = ::requestAppShutdown
-                        )
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        KoinContext(context = koin) {
-                            IvidsApp(
-                                searchFocusTrigger = searchFocusTrigger,
-                                nowPlayingExpanded = nowPlayingExpanded,
-                                onNowPlayingExpandedChange = { nowPlayingExpanded = it }
-                            )
-                        }
-                    }
-                }
+            KoinContext(context = koin) {
+                IvidsApp(
+                    searchFocusTrigger = searchFocusTrigger,
+                    nowPlayingExpanded = nowPlayingExpanded,
+                    onNowPlayingExpandedChange = { nowPlayingExpanded = it }
+                )
             }
         }
     }

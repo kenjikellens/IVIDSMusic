@@ -119,7 +119,8 @@ internal fun DesktopFloatingSubpageCard(
             screenHorizontalPadding = 22.dp,
             contentBottomClearance = 44.dp,
             cardWidth = 148.dp,
-            showTouchPlayFab = false
+            showTouchPlayFab = false,
+            useDesktopPointerStyle = true
         )
     }
 

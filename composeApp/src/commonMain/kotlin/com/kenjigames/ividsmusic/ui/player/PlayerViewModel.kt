@@ -120,7 +120,6 @@ class PlayerViewModel(
         observeEngineAndQueue()
         observeExternalCommands()
         observeLibraryAndPreferences()
-        restoreLastSession()
     }
 
     /**
@@ -727,9 +726,7 @@ class PlayerViewModel(
                 libraryRepository.observeLikedTracks(),
                 libraryRepository.observeDownloadedTracks()
             ) { prefs, liked, downloaded ->
-                withContext(Dispatchers.Default) {
-                    Triple(prefs, liked.map { it.id }.toSet(), downloaded.map { it.id }.toSet())
-                }
+                Triple(prefs, liked.mapTo(HashSet(liked.size)) { it.id }, downloaded.mapTo(HashSet(downloaded.size)) { it.id })
             }.collectLatest { (prefs, likedIds, downloadedIds) ->
                 if (!initialVolumeRestored) {
                     initialVolumeRestored = true
@@ -748,33 +745,6 @@ class PlayerViewModel(
                     )
                 }
             }
-        }
-    }
-
-    /**
-     * Restores the last persisted queue and track cursor on startup in a paused state without auto-playing.
-     */
-    private fun restoreLastSession() {
-        val repo = sessionRepository ?: return
-        scope.launch {
-            val snapshot = repo.load() ?: return@launch
-            if (snapshot.queue.isEmpty() || _uiState.value.currentTrack != null) return@launch
-            queueController.restoreState(snapshot)
-            val restoredTrack = queueController.state.value.currentTrack ?: return@launch
-            val safePos = snapshot.positionMs.coerceAtLeast(0L)
-            pendingRestorePositionMs = safePos
-            _uiState.update {
-                it.copy(
-                    currentTrack = restoredTrack,
-                    queue = queueController.state.value.queue,
-                    currentIndex = queueController.state.value.currentIndex,
-                    isShuffleEnabled = queueController.state.value.isShuffleEnabled,
-                    repeatMode = queueController.state.value.repeatMode,
-                    positionMs = safePos,
-                    durationMs = restoredTrack.durationSeconds * 1000L
-                )
-            }
-            extractAccentForTrack(restoredTrack)
         }
     }
 

@@ -237,6 +237,7 @@ fun IvidsApp(
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     val currentRoute = backStack.lastOrNull() ?: AppRoute.Home
+                    val searchUiState by searchViewModel.uiState.collectAsState()
 
                     AdaptiveAppShell(
                         shellMode = shellMode,
@@ -247,13 +248,20 @@ fun IvidsApp(
                         playerViewModel = playerViewModel,
                         playlists = playlists,
                         searchFocusTrigger = searchFocusTrigger,
+                        headerSearchQuery = searchUiState.query,
+                        onHeaderSearchQueryChange = { q ->
+                            searchViewModel.onQueryChanged(q)
+                            if (currentRoute !is AppRoute.Search && q.isNotBlank()) {
+                                navigator.switchRootTab(AppRoute.Search())
+                            }
+                        },
                         activeDownloadCount = activeDownloadCount,
                         likedCount = likedTracks.size,
                         nowPlayingExpanded = nowPlayingExpanded,
                         onNowPlayingExpandedChange = onNowPlayingExpandedChange,
                         onHeaderSearchSubmit = { q ->
                             searchViewModel.submitQuery(q)
-                            navigator.navigateTo(AppRoute.Search(q))
+                            navigator.switchRootTab(AppRoute.Search(q))
                         },
                         onCreatePlaylist = { showCreatePlaylistModal = true },
                         subpagePreviewContent = { route, sheetWidth, onBack, onExpand, onClose ->
@@ -441,7 +449,8 @@ fun IvidsApp(
                                 onPickAvatarImage = { onPicked -> platformBridge.pickImageFile(onPicked) },
                                 playlists = playlists,
                                 libraryRepository = libraryRepository,
-                                toastController = toastController
+                                toastController = toastController,
+                                onOpenSettings = { navigator.navigateTo(AppRoute.Settings) }
                             )
 
                             is AppRoute.Recommended -> RecommendedScreen(

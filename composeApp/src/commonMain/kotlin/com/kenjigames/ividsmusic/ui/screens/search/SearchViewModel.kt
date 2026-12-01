@@ -5,14 +5,17 @@ import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
+import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.SearchFilterType
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,6 +36,9 @@ data class SearchUiState(
     val yearFilterEnabled: Boolean = false,
     val yearRange: ClosedFloatingPointRange<Float> = 1970f..2026f,
     val recentSearches: List<String> = emptyList(),
+    val trendingTracks: List<Track> = emptyList(),
+    val discoveryGenres: List<CategoryRow> = emptyList(),
+    val isDiscoveryLoading: Boolean = false,
     val artists: List<Artist> = emptyList(),
     val songs: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
@@ -62,6 +68,31 @@ class SearchViewModel(
 
     init {
         observeRecentSearches()
+        loadDiscoveryIfNeeded()
+    }
+
+    /**
+     * Loads real chart trending tracks and genre artwork rows once for the empty Search state.
+     */
+    fun loadDiscoveryIfNeeded() {
+        val current = _uiState.value
+        if (current.isDiscoveryLoading || (current.trendingTracks.isNotEmpty() && current.discoveryGenres.isNotEmpty())) {
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isDiscoveryLoading = true) }
+            val chartsJob = async { discoveryRepository.getChartTracks(limit = 16) }
+            val genresJob = async { discoveryRepository.getGenreCharts() }
+            val trending = chartsJob.await().getOrNull().orEmpty()
+            val genres = genresJob.await().getOrNull().orEmpty().filter { it.tracks.isNotEmpty() }
+            _uiState.update {
+                it.copy(
+                    trendingTracks = trending,
+                    discoveryGenres = genres,
+                    isDiscoveryLoading = false
+                )
+            }
+        }
     }
 
     /**

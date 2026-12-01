@@ -67,6 +67,7 @@ kotlin {
             implementation(compose.desktop.currentOs)
             implementation(libs.kotlinx.coroutines.swing)
             implementation(libs.ktor.client.okhttp)
+            implementation("net.java.dev.jna:jna:5.15.0")
         }
 
         commonTest.dependencies {

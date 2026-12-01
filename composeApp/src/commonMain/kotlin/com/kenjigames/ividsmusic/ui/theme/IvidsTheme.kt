@@ -34,7 +34,8 @@ data class IvidsLayoutMetrics(
     val screenHorizontalPadding: Dp = 24.dp,
     val contentBottomClearance: Dp = 104.dp,
     val cardWidth: Dp = 176.dp,
-    val showTouchPlayFab: Boolean = false
+    val showTouchPlayFab: Boolean = false,
+    val useDesktopPointerStyle: Boolean = !isCompactMobile
 )
 
 val LocalLayoutMetrics = staticCompositionLocalOf { IvidsLayoutMetrics() }

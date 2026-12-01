@@ -312,10 +312,10 @@ fun Modifier.ividsHoverZoom(
     hoverColor: Color? = null,
     enabled: Boolean = true
 ): Modifier = composed {
-    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val useDesktopPointerStyle = LocalLayoutMetrics.current.useDesktopPointerStyle
     val resolvedColor = hoverColor ?: resolveHoverColor(style)
     val progress by animateFloatAsState(
-        targetValue = if (enabled && hovered && !isCompactMobile) 1f else 0f,
+        targetValue = if (enabled && hovered && useDesktopPointerStyle) 1f else 0f,
         animationSpec = tween(durationMillis = 185, easing = FastOutSlowInEasing),
         label = "IvidsHoverZoom"
     )
