@@ -1,5 +1,6 @@
 package com.kenjigames.ividsmusic.platform
 
+import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +29,8 @@ actual class PlatformBridge {
     actual val isTvDevice: Boolean = false
     actual val appVersion: String =
         System.getProperty("jpackage.app-version")?.takeIf { it.isNotBlank() } ?: "0.3.1"
+    actual val buildEpochMs: Long =
+        System.getProperty("ivids.build.epoch")?.toLongOrNull() ?: Long.MAX_VALUE
 
     /**
      * Opens a Swing folder chooser dialog on the Event Dispatch Thread and invokes [onPicked] with
@@ -104,68 +107,95 @@ actual class AppUpdateChecker(
     actual val state: StateFlow<AppUpdateState> = _state.asStateFlow()
 
     /**
-     * Queries GitHub Releases API to detect newer desktop builds and surfaces release notes.
+     * Queries GitHub Releases API (and `main` `IVIDSMusic.exe` commits when [updateMode] is [UpdateMode.DEVELOPER])
+     * to detect newer desktop builds cleanly.
      */
-    actual suspend fun checkForUpdates() {
+    actual suspend fun checkForUpdates(updateMode: UpdateMode) {
         _state.value = AppUpdateState.Checking("update_status_checking")
         withContext(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
             try {
-                connection = (URI.create(GITHUB_RELEASE_URL).toURL().openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty("Accept", "application/vnd.github.v3+json")
-                    setRequestProperty("User-Agent", "IVIDS-Music-Desktop")
+                val releaseResult = fetchGithubText(GITHUB_RELEASE_URL)
+                val latestRelease = when {
+                    releaseResult == null -> null
+                    releaseResult.statusCode == HttpURLConnection.HTTP_NOT_FOUND -> null
+                    releaseResult.statusCode !in 200..299 -> {
+                        if (updateMode != UpdateMode.DEVELOPER) {
+                            _state.value = AppUpdateState.Error("HTTP ${releaseResult.statusCode}")
+                            return@withContext
+                        }
+                        null
+                    }
+                    else -> {
+                        val root = json.parseToJsonElement(releaseResult.body).jsonObject
+                        parseLatestReleaseJson(root, FALLBACK_RELEASES_PAGE) { assets, htmlUrl ->
+                            assets.firstNotNullOfOrNull { element ->
+                                val obj = element.jsonObject
+                                val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+                                if (name.endsWith(".exe") || name.endsWith(".zip")) {
+                                    obj["browser_download_url"]?.jsonPrimitive?.content
+                                } else {
+                                    null
+                                }
+                            } ?: htmlUrl
+                        }
+                    }
                 }
-                if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                    _state.value = AppUpdateState.UpToDate
-                    return@withContext
-                }
-                if (connection.responseCode !in 200..299) {
-                    _state.value = AppUpdateState.Error("HTTP ${connection.responseCode}")
-                    return@withContext
-                }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val root = json.parseToJsonElement(body).jsonObject
-                val tag = root["tag_name"]?.jsonPrimitive?.content.orEmpty()
-                val changelog = root["body"]?.jsonPrimitive?.content.orEmpty()
-                val htmlUrl = root["html_url"]?.jsonPrimitive?.content
-                    ?: "https://github.com/kenjikellens/IVIDSMusic/releases/latest"
 
-                if (!isNewerVersion(platformBridge.appVersion, tag)) {
-                    _state.value = AppUpdateState.UpToDate
-                    return@withContext
-                }
-
-                val assets = root["assets"]?.jsonArray.orEmpty()
-                val winAssetUrl = assets.firstNotNullOfOrNull { element ->
-                    val obj = element.jsonObject
-                    val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                    if (name.endsWith(".exe") || name.endsWith(".zip")) {
-                        obj["browser_download_url"]?.jsonPrimitive?.content
+                val mainCommit = if (updateMode == UpdateMode.DEVELOPER) {
+                    val commitResp = fetchGithubText(GITHUB_MAIN_EXE_COMMITS_URL)
+                    if (commitResp != null && commitResp.statusCode in 200..299) {
+                        parseMainBinaryCommitJson(json.parseToJsonElement(commitResp.body).jsonArray)
                     } else {
                         null
                     }
-                } ?: htmlUrl
+                } else {
+                    null
+                }
 
-                _state.value = AppUpdateState.Available(tag, changelog, winAssetUrl)
+                _state.value = resolveUpdateDecision(
+                    updateMode = updateMode,
+                    appVersion = platformBridge.appVersion,
+                    buildEpochMs = platformBridge.buildEpochMs,
+                    latestRelease = latestRelease,
+                    mainBinaryCommit = mainCommit,
+                    mainRawDownloadUrl = GITHUB_MAIN_RAW_EXE_URL
+                )
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
                 _state.value = AppUpdateState.Error(e.message ?: "Update check failed")
-            } finally {
-                connection?.disconnect()
             }
         }
     }
 
+    /** Executes an HTTP GET against [url] on GitHub API and returns response status plus UTF-8 body. */
+    private fun fetchGithubText(url: String): GithubHttpResponse? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URI.create(url).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("Accept", "application/vnd.github.v3+json")
+                setRequestProperty("User-Agent", "IVIDS-Music-Desktop")
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            GithubHttpResponse(statusCode = code, body = body)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private data class GithubHttpResponse(val statusCode: Int, val body: String)
+
     /**
-     * Opens the Windows installer download URL or release page in the default system browser.
+     * Opens the Windows executable download URL or release page in the default system browser.
      */
     actual suspend fun downloadAndInstallUpdate() {
         val current = _state.value as? AppUpdateState.Available ?: return
         platformBridge.openExternalUrl(current.downloadUrl)
-        _state.value = AppUpdateState.ReadyToInstall("Opened download in browser")
+        _state.value = AppUpdateState.ReadyToInstall("update_opened_browser")
     }
 
     /**
@@ -178,6 +208,12 @@ actual class AppUpdateChecker(
     private companion object {
         const val GITHUB_RELEASE_URL =
             "https://api.github.com/repos/kenjikellens/IVIDSMusic/releases/latest"
+        const val GITHUB_MAIN_EXE_COMMITS_URL =
+            "https://api.github.com/repos/kenjikellens/IVIDSMusic/commits?path=IVIDSMusic.exe&sha=main&per_page=1"
+        const val GITHUB_MAIN_RAW_EXE_URL =
+            "https://raw.githubusercontent.com/kenjikellens/IVIDSMusic/main/IVIDSMusic.exe"
+        const val FALLBACK_RELEASES_PAGE =
+            "https://github.com/kenjikellens/IVIDSMusic/releases/latest"
     }
 }
 

@@ -137,20 +137,24 @@ class SettingsViewModel(
     }
 
     /**
-     * Updates the application [UpdateMode] strategy (`OFF`, `AUTO`, `MANUAL`, `DEVELOPER`).
+     * Updates the application [UpdateMode] strategy (`OFF`, `AUTO`, `MANUAL`, `DEVELOPER`) and checks
+     * immediately when enabling Developer Mode so newer `main` builds surface without restarting.
      */
     fun setUpdateMode(mode: UpdateMode) {
         scope.launch {
             preferencesRepository.setUpdateMode(mode)
+            if (mode == UpdateMode.DEVELOPER) {
+                appUpdateChecker.checkForUpdates(mode)
+            }
         }
     }
 
     /**
-     * Triggers an immediate GitHub Releases check via [AppUpdateChecker].
+     * Triggers an immediate GitHub release or Developer `main` binary check via [AppUpdateChecker].
      */
     fun checkForUpdates() {
         scope.launch {
-            appUpdateChecker.checkForUpdates()
+            appUpdateChecker.checkForUpdates(_uiState.value.updateMode)
         }
     }
 

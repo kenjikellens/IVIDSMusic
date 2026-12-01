@@ -256,9 +256,12 @@ fun SettingsScreen(
                     is AppUpdateState.Idle -> "${strings["version"]} ${state.appVersion}" to IvidsColorTokens.SlateMuted
                     is AppUpdateState.Checking -> strings[upd.statusKey] to IvidsColorTokens.ChalkInk
                     is AppUpdateState.UpToDate -> strings["up_to_date"] to IvidsColorTokens.SuccessMint
-                    is AppUpdateState.Available -> "${strings["update_title"]} (${upd.version})" to IvidsColorTokens.ChalkInk
+                    is AppUpdateState.Available -> {
+                        val header = if (upd.isDeveloperBuild) strings["update_main_available"] else strings["update_title"]
+                        "$header (${upd.version})" to IvidsColorTokens.ChalkInk
+                    }
                     is AppUpdateState.Downloading -> "${(upd.progress * 100).roundToInt()}%" to IvidsColorTokens.ChalkInk
-                    is AppUpdateState.ReadyToInstall -> upd.message to IvidsColorTokens.SuccessMint
+                    is AppUpdateState.ReadyToInstall -> strings[upd.message] to IvidsColorTokens.SuccessMint
                     is AppUpdateState.Error -> upd.message to IvidsColorTokens.DangerCoral
                 }
                 SettingsListRow(

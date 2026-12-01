@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import com.kenjigames.ividsmusic.BuildConfig
+import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,9 @@ actual class PlatformBridge(private val context: Context) {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
                 ?: BuildConfig.VERSION_NAME
         }.getOrDefault(BuildConfig.VERSION_NAME)
+
+    actual val buildEpochMs: Long
+        get() = BuildConfig.BUILD_EPOCH_MS
 
     /**
      * Android stores offline files in app-scoped internal storage, so directory picking returns null.
@@ -96,66 +100,92 @@ actual class AppUpdateChecker(
     actual val state: StateFlow<AppUpdateState> = _state.asStateFlow()
 
     /**
-     * Fetches the latest GitHub release tag and flavor-matched APK URL, comparing semantic versions
-     * against the installed app version.
+     * Fetches the latest GitHub release tag (and `main` `IVIDSMusic.apk` commits in [UpdateMode.DEVELOPER])
+     * and resolves flavor-matched APK updates against the installed build.
      */
-    actual suspend fun checkForUpdates() {
+    actual suspend fun checkForUpdates(updateMode: UpdateMode) {
         _state.value = AppUpdateState.Checking("update_status_checking")
         withContext(Dispatchers.IO) {
-            var connection: HttpURLConnection? = null
             try {
-                connection = (URI.create(GITHUB_RELEASE_URL).toURL().openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8_000
-                    readTimeout = 8_000
-                    setRequestProperty("Accept", "application/vnd.github.v3+json")
-                    setRequestProperty("User-Agent", "IVIDS-Music-Android")
-                }
-                if (connection.responseCode == HttpURLConnection.HTTP_NOT_FOUND) {
-                    _state.value = AppUpdateState.UpToDate
-                    return@withContext
-                }
-                if (connection.responseCode !in 200..299) {
-                    _state.value = AppUpdateState.Error("HTTP ${connection.responseCode}")
-                    return@withContext
-                }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val root = json.parseToJsonElement(body).jsonObject
-                val tag = root["tag_name"]?.jsonPrimitive?.content.orEmpty()
-                val changelog = root["body"]?.jsonPrimitive?.content.orEmpty()
-                if (!isNewerVersion(platformBridge.appVersion, tag)) {
-                    _state.value = AppUpdateState.UpToDate
-                    return@withContext
-                }
-
-                val assets = root["assets"]?.jsonArray.orEmpty()
+                val releaseResult = fetchGithubText(GITHUB_RELEASE_URL)
                 val preferTv = platformBridge.isTvDevice
-                var chosenUrl: String? = null
-                for (asset in assets) {
-                    val obj = asset.jsonObject
-                    val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                    val url = obj["browser_download_url"]?.jsonPrimitive?.content ?: continue
-                    if (!name.endsWith(".apk")) continue
-                    chosenUrl = url
-                    val isUniversal = name == "ividsmusic.apk" ||
-                        (!name.contains("tv") && !name.contains("mobile"))
-                    val matchesFlavor = if (preferTv) name.contains("tv") else name.contains("mobile")
-                    if (isUniversal || matchesFlavor) break
+                val latestRelease = when {
+                    releaseResult == null -> null
+                    releaseResult.statusCode == HttpURLConnection.HTTP_NOT_FOUND -> null
+                    releaseResult.statusCode !in 200..299 -> {
+                        if (updateMode != UpdateMode.DEVELOPER) {
+                            _state.value = AppUpdateState.Error("HTTP ${releaseResult.statusCode}")
+                            return@withContext
+                        }
+                        null
+                    }
+                    else -> {
+                        val root = json.parseToJsonElement(releaseResult.body).jsonObject
+                        parseLatestReleaseJson(root, FALLBACK_RELEASES_PAGE) { assets, _ ->
+                            var chosenUrl: String? = null
+                            for (asset in assets) {
+                                val obj = asset.jsonObject
+                                val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+                                val url = obj["browser_download_url"]?.jsonPrimitive?.content ?: continue
+                                if (!name.endsWith(".apk")) continue
+                                chosenUrl = url
+                                val isUniversal = name == "ividsmusic.apk" ||
+                                    (!name.contains("tv") && !name.contains("mobile"))
+                                val matchesFlavor = if (preferTv) name.contains("tv") else name.contains("mobile")
+                                if (isUniversal || matchesFlavor) break
+                            }
+                            chosenUrl
+                        }
+                    }
                 }
 
-                _state.value = if (chosenUrl != null) {
-                    AppUpdateState.Available(tag, changelog, chosenUrl)
+                val mainCommit = if (updateMode == UpdateMode.DEVELOPER) {
+                    val commitResp = fetchGithubText(GITHUB_MAIN_APK_COMMITS_URL)
+                    if (commitResp != null && commitResp.statusCode in 200..299) {
+                        parseMainBinaryCommitJson(json.parseToJsonElement(commitResp.body).jsonArray)
+                    } else {
+                        null
+                    }
                 } else {
-                    AppUpdateState.UpToDate
+                    null
                 }
+
+                _state.value = resolveUpdateDecision(
+                    updateMode = updateMode,
+                    appVersion = platformBridge.appVersion,
+                    buildEpochMs = platformBridge.buildEpochMs,
+                    latestRelease = latestRelease,
+                    mainBinaryCommit = mainCommit,
+                    mainRawDownloadUrl = GITHUB_MAIN_RAW_APK_URL
+                )
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (e: Exception) {
                 _state.value = AppUpdateState.Error(e.message ?: "Update check failed")
-            } finally {
-                connection?.disconnect()
             }
         }
     }
+
+    /** Executes an HTTP GET against [url] on GitHub API and returns response status plus UTF-8 body. */
+    private fun fetchGithubText(url: String): GithubHttpResponse? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URI.create(url).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("Accept", "application/vnd.github.v3+json")
+                setRequestProperty("User-Agent", "IVIDS-Music-Android")
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            GithubHttpResponse(statusCode = code, body = body)
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private data class GithubHttpResponse(val statusCode: Int, val body: String)
 
     /**
      * Streams the selected APK asset into `cacheDir/updates` and launches Android's package
@@ -252,6 +282,12 @@ actual class AppUpdateChecker(
     private companion object {
         const val GITHUB_RELEASE_URL =
             "https://api.github.com/repos/kenjikellens/IVIDSMusic/releases/latest"
+        const val GITHUB_MAIN_APK_COMMITS_URL =
+            "https://api.github.com/repos/kenjikellens/IVIDSMusic/commits?path=IVIDSMusic.apk&sha=main&per_page=1"
+        const val GITHUB_MAIN_RAW_APK_URL =
+            "https://raw.githubusercontent.com/kenjikellens/IVIDSMusic/main/IVIDSMusic.apk"
+        const val FALLBACK_RELEASES_PAGE =
+            "https://github.com/kenjikellens/IVIDSMusic/releases/latest"
     }
 }
 

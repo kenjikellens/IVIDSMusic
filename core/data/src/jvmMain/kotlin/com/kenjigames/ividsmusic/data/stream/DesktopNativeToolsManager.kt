@@ -74,11 +74,12 @@ class DesktopNativeToolsManager(
         if (ffmpegCurrentPath.isNullOrBlank() && findManagedFfmpeg() == null) {
             runCatching { provisionPortableFfmpeg(toolsDir) }
         }
+        val ytDlpMissing = ytDlpCurrentPath.isNullOrBlank() && findManagedYtDlp() == null
         val prefs = preferencesRepository.preferences.first()
-        if (prefs.updateMode == UpdateMode.OFF) return@withContext
+        if (!ytDlpMissing && prefs.updateMode == UpdateMode.OFF) return@withContext
         val now = clockMs()
         val lastCheck = preferencesRepository.getLastYtDlpCheckMs()
-        if (now - lastCheck < YTDLP_CHECK_INTERVAL_MS) {
+        if (!ytDlpMissing && now - lastCheck < YTDLP_CHECK_INTERVAL_MS) {
             return@withContext
         }
         val updated = runCatching { checkAndUpdateYtDlp(toolsDir, ytDlpCurrentPath) }.isSuccess

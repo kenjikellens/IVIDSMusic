@@ -117,7 +117,13 @@ data class AppStrings(
             "defaults_restored" to "Default preferences restored.",
             "tab_player" to "Player",
             "tab_queue" to "Queue",
-            "save_album" to "Save Album"
+            "save_album" to "Save Album",
+            "update_available" to "Update Available",
+            "update_install" to "Update Now",
+            "check_updates_desc" to "A new version of IVIDS Music is ready to download.",
+            "update_main_available" to "New Main Build Available",
+            "update_main_desc" to "Main branch build ({sha}) is newer than release {release}.",
+            "update_opened_browser" to "Update download opened in your browser"
         )
     }
 }

@@ -22,6 +22,4 @@ ividsmusic_release_temp/
 **/build/
 .kotlin/
 composeApp/resources/windows/
-IVIDSMusic*.apk
-IVIDSMusic*.exe
 

@@ -91,6 +91,7 @@ android {
         targetSdk = 36
         versionCode = 35
         versionName = "0.3.1"
+        buildConfigField("long", "BUILD_EPOCH_MS", "${System.currentTimeMillis()}L")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -129,17 +130,9 @@ dependencies {
     debugImplementation(compose.uiTooling)
 }
 
-val syncDesktopNativeTools by tasks.registering(Copy::class) {
-    description = "Copies bundled Windows native CLI tools such as yt-dlp.exe into desktop app resources."
-    val ytDlp = rootProject.file("yt-dlp.exe")
-    if (ytDlp.exists()) {
-        from(ytDlp)
-    }
-    val ffmpeg = rootProject.file("ffmpeg.exe")
-    if (ffmpeg.exists()) {
-        from(ffmpeg)
-    }
-    into(layout.projectDirectory.dir("resources/windows"))
+val syncDesktopNativeTools by tasks.registering(Delete::class) {
+    description = "Removes legacy bundled native CLI copies so DesktopNativeToolsManager provisions fresh binaries under user data."
+    delete(layout.projectDirectory.dir("resources/windows"))
 }
 
 tasks.configureEach {

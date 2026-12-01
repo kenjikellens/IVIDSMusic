@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-Packages the compiled Compose Desktop distributable into a single standalone runnable IVIDSMusic.exe at workspace root.
+Packages the compiled Compose Desktop distributable into a single standalone runnable IVIDSMusic.exe (<100 MB) at workspace root.
 #>
 param(
     [string]$DistributableDir = "composeApp\build\compose\binaries\main\app\IVIDS Music",
@@ -13,6 +13,90 @@ $ErrorActionPreference = "Stop"
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $rootDir = Resolve-Path (Join-Path $scriptDir "..\..")
 
+<#
+.SYNOPSIS
+Extracts all Material icon internal class prefixes referenced by compiled application JARs outside the extended icon pack.
+#>
+function Get-ReferencedIconClasses {
+    param([string]$AppJarDir)
+
+    Add-Type -AssemblyName System.IO.Compression
+    $used = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $pattern = [regex]'androidx/compose/material/icons/(?:[a-z]+/)*[A-Za-z0-9_]+Kt'
+
+    foreach ($jar in (Get-ChildItem $AppJarDir -Filter "*.jar")) {
+        if ($jar.Name -like "material-icons-extended*") { continue }
+        $fs = [System.IO.File]::OpenRead($jar.FullName)
+        try {
+            $zip = New-Object System.IO.Compression.ZipArchive($fs, [System.IO.Compression.ZipArchiveMode]::Read)
+            try {
+                foreach ($entry in $zip.Entries) {
+                    if (-not $entry.FullName.EndsWith(".class", [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+                    $stream = $entry.Open()
+                    $ms = New-Object System.IO.MemoryStream
+                    try {
+                        $stream.CopyTo($ms)
+                        $text = [System.Text.Encoding]::ASCII.GetString($ms.ToArray())
+                        foreach ($m in $pattern.Matches($text)) {
+                            [void]$used.Add($m.Value)
+                        }
+                    } finally {
+                        $ms.Dispose()
+                        $stream.Dispose()
+                    }
+                }
+            } finally {
+                $zip.Dispose()
+            }
+        } finally {
+            $fs.Dispose()
+        }
+    }
+    return $used
+}
+
+<#
+.SYNOPSIS
+Rewrites a JAR file keeping only entries matching the supplied KeepPredicate scriptblock.
+#>
+function Optimize-JarEntries {
+    param(
+        [string]$JarPath,
+        [scriptblock]$KeepPredicate
+    )
+
+    Add-Type -AssemblyName System.IO.Compression
+    $tempJar = "$JarPath.tmp"
+    $inFs = [System.IO.File]::OpenRead($JarPath)
+    $outFs = [System.IO.File]::Create($tempJar)
+    try {
+        $inZip = New-Object System.IO.Compression.ZipArchive($inFs, [System.IO.Compression.ZipArchiveMode]::Read)
+        $outZip = New-Object System.IO.Compression.ZipArchive($outFs, [System.IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $inZip.Entries) {
+                if (-not (& $KeepPredicate $entry.FullName)) { continue }
+                if ([string]::IsNullOrEmpty($entry.Name)) { continue }
+                $newEntry = $outZip.CreateEntry($entry.FullName, [System.IO.Compression.CompressionLevel]::Optimal)
+                $src = $entry.Open()
+                $dst = $newEntry.Open()
+                try {
+                    $src.CopyTo($dst)
+                } finally {
+                    $dst.Dispose()
+                    $src.Dispose()
+                }
+            }
+        } finally {
+            $outZip.Dispose()
+            $inZip.Dispose()
+        }
+    } finally {
+        $outFs.Dispose()
+        $inFs.Dispose()
+    }
+    Move-Item -Force $tempJar $JarPath
+}
+
 Push-Location $rootDir
 try {
     if (-not (Test-Path $DistributableDir)) {
@@ -22,14 +106,10 @@ try {
     if ([string]::IsNullOrWhiteSpace($AppVersion)) {
         $gradleFile = Get-Content "composeApp\build.gradle.kts" -Raw
         $match = [regex]::Match($gradleFile, 'packageVersion\s*=\s*"([^"]+)"')
-        if ($match.Success) {
-            $AppVersion = $match.Groups[1].Value
-        } else {
-            $AppVersion = "0.3.0"
-        }
+        $AppVersion = if ($match.Success) { $match.Groups[1].Value } else { "0.3.1" }
     }
     $numericVersion = ($AppVersion -replace '[^0-9.]', '').Trim('.')
-    if ([string]::IsNullOrWhiteSpace($numericVersion)) { $numericVersion = "0.3.0" }
+    if ([string]::IsNullOrWhiteSpace($numericVersion)) { $numericVersion = "0.3.1" }
     while (($numericVersion.Split('.')).Count -lt 4) { $numericVersion = "$numericVersion.0" }
 
     $cscPath = "C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -38,15 +118,58 @@ try {
     }
 
     $stageDir = Join-Path $env:TEMP ("ivids_exe_stage_" + [guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+    $bundleStageDir = Join-Path $stageDir "bundle"
+    New-Item -ItemType Directory -Force -Path $bundleStageDir | Out-Null
 
     try {
+        Copy-Item -Path (Join-Path (Resolve-Path $DistributableDir).Path "*") -Destination $bundleStageDir -Recurse -Force
+
+        $appDir = Join-Path $bundleStageDir "app"
+        $cfgPath = Join-Path $appDir "IVIDS Music.cfg"
+        $buildEpochMs = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        if (Test-Path $cfgPath) {
+            $cfgLines = Get-Content $cfgPath -Encoding UTF8 | Where-Object { $_ -notmatch '^java-options=-Divids\.build\.epoch=' }
+            $updatedCfg = New-Object 'System.Collections.Generic.List[string]'
+            $inserted = $false
+            foreach ($line in $cfgLines) {
+                $updatedCfg.Add($line)
+                if (-not $inserted -and $line.Trim() -eq "[JavaOptions]") {
+                    $updatedCfg.Add("java-options=-Divids.build.epoch=$buildEpochMs")
+                    $inserted = $true
+                }
+            }
+            if (-not $inserted) {
+                $updatedCfg.Add("[JavaOptions]")
+                $updatedCfg.Add("java-options=-Divids.build.epoch=$buildEpochMs")
+            }
+            Set-Content -Path $cfgPath -Value $updatedCfg -Encoding UTF8
+        }
+
+        $usedIcons = Get-ReferencedIconClasses -AppJarDir $appDir
+        foreach ($iconsJar in (Get-ChildItem $appDir -Filter "material-icons-extended*.jar")) {
+            Optimize-JarEntries -JarPath $iconsJar.FullName -KeepPredicate {
+                param($fullName)
+                if (-not $fullName.EndsWith(".class", [System.StringComparison]::OrdinalIgnoreCase)) { return $true }
+                if (-not $fullName.StartsWith("androidx/compose/material/icons/", [System.StringComparison]::Ordinal)) { return $true }
+                $classBase = ($fullName -replace '\$.*\.class$', '' -replace '\.class$', '')
+                return $usedIcons.Contains($classBase)
+            }
+        }
+
+        foreach ($sqliteJar in (Get-ChildItem $appDir -Filter "sqlite-jdbc-*.jar")) {
+            Optimize-JarEntries -JarPath $sqliteJar.FullName -KeepPredicate {
+                param($fullName)
+                if (-not $fullName.StartsWith("org/sqlite/native/", [System.StringComparison]::Ordinal)) { return $true }
+                return $fullName.StartsWith("org/sqlite/native/Windows/x86_64/", [System.StringComparison]::OrdinalIgnoreCase)
+            }
+        }
+
         $zipPath = Join-Path $stageDir "app.zip"
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory(
-            (Resolve-Path $DistributableDir).Path,
+            $bundleStageDir,
             $zipPath,
-            [System.IO.Compression.CompressionLevel]::Fastest,
+            [System.IO.Compression.CompressionLevel]::Optimal,
             $false
         )
 
@@ -92,7 +215,8 @@ using System.Reflection;
         }
 
         Copy-Item -Force $tempOutExe $OutputExe
-        Write-Host "Packaged standalone executable: $OutputExe (build $buildId)"
+        $sizeMb = [math]::Round((Get-Item $OutputExe).Length / 1MB, 2)
+        Write-Host "Packaged standalone executable: $OutputExe ($sizeMb MB, build $buildId)"
     } finally {
         Remove-Item -Recurse -Force $stageDir -ErrorAction SilentlyContinue
     }

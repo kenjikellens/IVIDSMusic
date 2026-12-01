@@ -143,7 +143,7 @@ fun IvidsApp(
                 preferences.updateMode == com.kenjigames.ividsmusic.domain.model.UpdateMode.DEVELOPER)
         ) {
             startupUpdateChecked = true
-            updateChecker.checkForUpdates()
+            updateChecker.checkForUpdates(preferences.updateMode)
         }
     }
 
@@ -182,9 +182,29 @@ fun IvidsApp(
                 ) {
                     val availableUpdate = updateState as? com.kenjigames.ividsmusic.platform.AppUpdateState.Available
                     if (availableUpdate != null && dismissedUpdateVersion != availableUpdate.version) {
+                        val dialogTitle = if (availableUpdate.isDeveloperBuild) {
+                            "${strings["update_main_available"]}: ${availableUpdate.version}"
+                        } else {
+                            "${strings["update_available"]}: v${availableUpdate.version.removePrefix("v")}"
+                        }
+                        val dialogMessage = if (availableUpdate.isDeveloperBuild) {
+                            val shortSha = availableUpdate.version.removePrefix("main (").removeSuffix(")")
+                            val summary = strings.format(
+                                "update_main_desc",
+                                "sha" to shortSha,
+                                "release" to availableUpdate.releaseReference.ifBlank { "-" }
+                            )
+                            if (availableUpdate.changelog.isBlank()) {
+                                summary
+                            } else {
+                                "$summary\n\n${availableUpdate.changelog}"
+                            }
+                        } else {
+                            availableUpdate.changelog.ifBlank { strings["check_updates_desc"] }
+                        }
                         ConfirmationDialog(
-                            title = "${strings["update_available"]}: v${availableUpdate.version}",
-                            message = availableUpdate.changelog.ifBlank { strings["check_updates_desc"] },
+                            title = dialogTitle,
+                            message = dialogMessage,
                             confirmLabel = strings["update_install"],
                             onConfirm = {
                                 dismissedUpdateVersion = availableUpdate.version
