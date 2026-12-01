@@ -298,5 +298,8 @@
     "trending_now": "Na czasie",
     "nav_you": "Ty",
     "album_no_tracks": "Nie znaleziono utworów dla tego albumu.",
-    "artist_no_tracks": "Nie znaleziono utworów dla tego artysty."
+    "artist_no_tracks": "Nie znaleziono utworów dla tego artysty.",
+    "view_list": "Lista",
+    "view_grid": "Siatka",
+    "discover_more": "Odkryj więcej"
 }

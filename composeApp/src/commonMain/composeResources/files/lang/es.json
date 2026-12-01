@@ -298,5 +298,8 @@
     "trending_now": "Tendencias ahora",
     "nav_you": "Tú",
     "album_no_tracks": "No se encontraron canciones para este álbum.",
-    "artist_no_tracks": "No se encontraron canciones para este artista."
+    "artist_no_tracks": "No se encontraron canciones para este artista.",
+    "view_list": "Lista",
+    "view_grid": "Cuadrícula",
+    "discover_more": "Descubrir más"
 }

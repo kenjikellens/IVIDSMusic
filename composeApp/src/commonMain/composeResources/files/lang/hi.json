@@ -298,5 +298,8 @@
     "trending_now": "अभी ट्रेंडिंग",
     "nav_you": "आप",
     "album_no_tracks": "इस एल्बम के लिए कोई ट्रैक नहीं मिला।",
-    "artist_no_tracks": "इस कलाकार के लिए कोई ट्रैक नहीं मिला।"
+    "artist_no_tracks": "इस कलाकार के लिए कोई ट्रैक नहीं मिला।",
+    "view_list": "सूची",
+    "view_grid": "ग्रिड",
+    "discover_more": "और खोजें"
 }

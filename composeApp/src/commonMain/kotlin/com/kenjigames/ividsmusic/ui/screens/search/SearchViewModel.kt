@@ -5,7 +5,6 @@ import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
-import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.SearchFilterType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
@@ -37,7 +36,9 @@ data class SearchUiState(
     val yearRange: ClosedFloatingPointRange<Float> = 1970f..2026f,
     val recentSearches: List<String> = emptyList(),
     val trendingTracks: List<Track> = emptyList(),
-    val discoveryGenres: List<CategoryRow> = emptyList(),
+    val discoveryAlbums: List<Album> = emptyList(),
+    val discoveryArtists: List<Artist> = emptyList(),
+    val songsViewAsGrid: Boolean = false,
     val isDiscoveryLoading: Boolean = false,
     val artists: List<Artist> = emptyList(),
     val songs: List<Track> = emptyList(),
@@ -72,27 +73,65 @@ class SearchViewModel(
     }
 
     /**
-     * Loads real chart trending tracks and genre artwork rows once for the empty Search state.
+     * Loads real chart trending tracks, albums, and artists once for the empty Search state.
      */
     fun loadDiscoveryIfNeeded() {
         val current = _uiState.value
-        if (current.isDiscoveryLoading || (current.trendingTracks.isNotEmpty() && current.discoveryGenres.isNotEmpty())) {
+        if (current.isDiscoveryLoading || (current.trendingTracks.isNotEmpty() && current.discoveryAlbums.isNotEmpty() && current.discoveryArtists.isNotEmpty())) {
             return
         }
         scope.launch {
             _uiState.update { it.copy(isDiscoveryLoading = true) }
-            val chartsJob = async { discoveryRepository.getChartTracks(limit = 16) }
+            val chartsJob = async { discoveryRepository.getChartTracks(limit = 40) }
             val genresJob = async { discoveryRepository.getGenreCharts() }
-            val trending = chartsJob.await().getOrNull().orEmpty()
-            val genres = genresJob.await().getOrNull().orEmpty().filter { it.tracks.isNotEmpty() }
+            val chartTracks = chartsJob.await().getOrNull().orEmpty()
+            val genreTracks = genresJob.await().getOrNull().orEmpty().flatMap { it.tracks }
+            val combined = (chartTracks + genreTracks).distinctBy { it.id }
+            val albums = combined
+                .asSequence()
+                .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
+                .distinctBy { it.albumId }
+                .take(30)
+                .map { t ->
+                    Album(
+                        id = t.albumId,
+                        title = t.album,
+                        artist = t.artist,
+                        artistId = t.artistId,
+                        coverUrl = t.coverUrl.orEmpty(),
+                        releaseYear = t.releaseYear
+                    )
+                }
+                .toList()
+            val artists = combined
+                .asSequence()
+                .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
+                .distinctBy { it.artistId }
+                .take(30)
+                .map { t ->
+                    Artist(
+                        id = t.artistId,
+                        name = t.artist,
+                        coverUrl = t.coverUrl.orEmpty()
+                    )
+                }
+                .toList()
             _uiState.update {
                 it.copy(
-                    trendingTracks = trending,
-                    discoveryGenres = genres,
+                    trendingTracks = combined.take(40),
+                    discoveryAlbums = albums,
+                    discoveryArtists = artists,
                     isDiscoveryLoading = false
                 )
             }
         }
+    }
+
+    /**
+     * Switches the Popular Songs and Song Search results layout between List and Grid cards.
+     */
+    fun setSongsViewAsGrid(asGrid: Boolean) {
+        _uiState.update { it.copy(songsViewAsGrid = asGrid) }
     }
 
     /**

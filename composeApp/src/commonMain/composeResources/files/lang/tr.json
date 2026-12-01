@@ -298,5 +298,8 @@
     "trending_now": "Şu an popüler",
     "nav_you": "Sen",
     "album_no_tracks": "Bu albüm için parça bulunamadı.",
-    "artist_no_tracks": "Bu sanatçı için parça bulunamadı."
+    "artist_no_tracks": "Bu sanatçı için parça bulunamadı.",
+    "view_list": "Liste",
+    "view_grid": "Izgara",
+    "discover_more": "Daha fazlasını keşfet"
 }

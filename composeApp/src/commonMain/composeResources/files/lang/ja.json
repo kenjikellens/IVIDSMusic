@@ -298,5 +298,8 @@
     "trending_now": "急上昇",
     "nav_you": "あなた",
     "album_no_tracks": "このアルバムの曲が見つかりません。",
-    "artist_no_tracks": "このアーティストの曲が見つかりません。"
+    "artist_no_tracks": "このアーティストの曲が見つかりません。",
+    "view_list": "リスト",
+    "view_grid": "グリッド",
+    "discover_more": "もっと見る"
 }

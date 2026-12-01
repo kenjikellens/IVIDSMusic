@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.Artist
-import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.SearchFilterType
 import com.kenjigames.ividsmusic.domain.model.Track
@@ -148,16 +148,6 @@ fun SearchScreen(
         viewModel.loadDiscoveryIfNeeded()
     }
 
-    val discoveryArtists = remember(state.trendingTracks, state.discoveryGenres) {
-        (state.trendingTracks + state.discoveryGenres.flatMap { it.tracks })
-            .asSequence()
-            .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
-            .distinctBy { it.artistId }
-            .take(12)
-            .map { Artist(id = it.artistId, name = it.artist, coverUrl = it.coverUrl.orEmpty()) }
-            .toList()
-    }
-
     FramedScreenContainer(
         maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
@@ -194,41 +184,102 @@ fun SearchScreen(
                         )
                     }
                 }
-                if (state.discoveryGenres.isNotEmpty()) {
-                    item(key = "browse_categories") {
-                        SearchGenrePillsSection(
-                            genres = state.discoveryGenres,
-                            gutter = gutter,
-                            onSelectGenre = viewModel::submitQuery
-                        )
-                    }
-                }
-                if (state.trendingTracks.isNotEmpty()) {
-                    item(key = "trending_now") {
-                        SearchTrendingSection(
-                            tracks = state.trendingTracks,
-                            playerState = playerState,
-                            likedIds = likedIds,
-                            downloadedIds = downloadedIds,
-                            trackActions = trackActions,
-                            gutter = gutter
-                        )
-                    }
-                } else if (state.isDiscoveryLoading) {
+                val discoveryEmpty = state.trendingTracks.isEmpty() &&
+                    state.discoveryAlbums.isEmpty() &&
+                    state.discoveryArtists.isEmpty()
+
+                if (state.isDiscoveryLoading && discoveryEmpty) {
                     item(key = "discovery_loading") {
                         IvidsVinylLoadingBox(
                             label = strings["loading"],
                             modifier = Modifier.padding(horizontal = gutter)
                         )
                     }
-                }
-                if (discoveryArtists.isNotEmpty()) {
-                    item(key = "discovery_artists") {
-                        SearchTopArtistsSection(
-                            artists = discoveryArtists,
-                            gutter = gutter,
-                            onOpenArtist = onOpenArtist
-                        )
+                } else {
+                    when (state.filterType) {
+                        SearchFilterType.ALL -> {
+                            if (state.discoveryAlbums.isNotEmpty()) {
+                                searchAlbumsShelf(
+                                    key = "discovery_albums_shelf",
+                                    title = strings["top_albums_header"],
+                                    albums = state.discoveryAlbums,
+                                    showSeeAll = true,
+                                    gutter = gutter,
+                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ALBUM) },
+                                    onOpenAlbum = onOpenAlbum,
+                                    onOpenArtist = onOpenArtist
+                                )
+                            }
+                            if (state.trendingTracks.isNotEmpty()) {
+                                val popularTen = state.trendingTracks.take(10)
+                                searchSongsListOrGrid(
+                                    keyPrefix = "disc_song",
+                                    title = strings["trending_now"],
+                                    tracks = popularTen,
+                                    queueTracks = state.trendingTracks,
+                                    asGrid = state.songsViewAsGrid,
+                                    isCompactMobile = metrics.isCompactMobile,
+                                    playerState = playerState,
+                                    likedIds = likedIds,
+                                    downloadedIds = downloadedIds,
+                                    trackActions = trackActions,
+                                    gutter = gutter,
+                                    onToggleViewMode = viewModel::setSongsViewAsGrid,
+                                    showDiscoverMore = state.trendingTracks.size > 10,
+                                    onDiscoverMore = { viewModel.setFilterType(SearchFilterType.SONG) }
+                                )
+                            }
+                            if (state.discoveryArtists.isNotEmpty()) {
+                                searchArtistsShelf(
+                                    key = "discovery_artists_shelf",
+                                    title = strings["top_artists_header"],
+                                    artists = state.discoveryArtists,
+                                    showSeeAll = true,
+                                    gutter = gutter,
+                                    onSeeAll = { viewModel.setFilterType(SearchFilterType.ARTIST) },
+                                    onOpenArtist = onOpenArtist
+                                )
+                            }
+                        }
+                        SearchFilterType.ALBUM -> if (state.discoveryAlbums.isNotEmpty()) {
+                            searchAlbumsGrid(
+                                keyPrefix = "disc_alg",
+                                title = strings["top_albums_header"],
+                                albums = state.discoveryAlbums,
+                                isCompactMobile = metrics.isCompactMobile,
+                                gutter = gutter,
+                                onOpenAlbum = onOpenAlbum,
+                                onOpenArtist = onOpenArtist
+                            )
+                        }
+                        SearchFilterType.SONG -> if (state.trendingTracks.isNotEmpty()) {
+                            searchSongsListOrGrid(
+                                keyPrefix = "disc_all_song",
+                                title = strings["trending_now"],
+                                tracks = state.trendingTracks,
+                                queueTracks = state.trendingTracks,
+                                asGrid = state.songsViewAsGrid,
+                                isCompactMobile = metrics.isCompactMobile,
+                                playerState = playerState,
+                                likedIds = likedIds,
+                                downloadedIds = downloadedIds,
+                                trackActions = trackActions,
+                                gutter = gutter,
+                                onToggleViewMode = viewModel::setSongsViewAsGrid,
+                                showDiscoverMore = false,
+                                onDiscoverMore = {}
+                            )
+                        }
+                        SearchFilterType.ARTIST -> if (state.discoveryArtists.isNotEmpty()) {
+                            searchArtistsGrid(
+                                keyPrefix = "disc_ag",
+                                title = strings["top_artists_header"],
+                                artists = state.discoveryArtists,
+                                isCompactMobile = metrics.isCompactMobile,
+                                gutter = gutter,
+                                onOpenArtist = onOpenArtist
+                            )
+                        }
                     }
                 }
             } else if (state.isLoading) {
@@ -648,81 +699,36 @@ private fun RecentSearchesSection(
 }
 
 /**
- * Renders real chart trending tracks in a horizontal carousel when the Search query is blank.
+ * Emits a horizontal carousel of albums onto a [LazyListScope] with an optional See all action.
  */
-@Composable
-private fun SearchTrendingSection(
-    tracks: List<Track>,
-    playerState: PlayerUiState,
-    likedIds: Set<String>,
-    downloadedIds: Set<String>,
-    trackActions: TrackActionsFactory,
-    gutter: androidx.compose.ui.unit.Dp
-) {
-    val strings = LocalStrings.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = strings["trending_now"],
-            style = MaterialTheme.typography.titleMedium,
-            color = IvidsColorTokens.ChalkInk,
-            modifier = Modifier.padding(horizontal = gutter)
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = gutter),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            items(tracks, key = { "st_${it.id}" }) { track ->
-                TrackItem(
-                    state = TrackItemState(
-                        track = track,
-                        isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                        isLiked = track.id in likedIds || track.isLiked,
-                        isDownloaded = track.id in downloadedIds || track.isDownloaded
-                    ),
-                    style = TrackDisplayStyle.CARD,
-                    actions = trackActions.forTrack(track, tracks)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Renders quick-access genre pills for instant discovery when the Search query is blank.
- */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SearchGenrePillsSection(
-    genres: List<CategoryRow>,
+private fun LazyListScope.searchAlbumsShelf(
+    key: String,
+    title: String,
+    albums: List<Album>,
+    showSeeAll: Boolean,
     gutter: androidx.compose.ui.unit.Dp,
-    onSelectGenre: (String) -> Unit
+    onSeeAll: () -> Unit,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String, String) -> Unit
 ) {
-    val strings = LocalStrings.current
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Text(
-            text = strings["browse_genres"],
-            style = MaterialTheme.typography.titleMedium,
-            color = IvidsColorTokens.ChalkInk
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            genres.forEach { genre ->
-                IvidsTonalPill(
-                    onClick = { onSelectGenre(genre.title) },
-                    baseColor = IvidsColorTokens.GlassSurface,
-                    hoverColor = IvidsColorTokens.GlassHover,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
-                ) {
-                    Text(
-                        text = genre.title,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = IvidsColorTokens.ChalkInk,
-                        maxLines = 1
+    item(key = key) {
+        val strings = LocalStrings.current
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SearchSectionHeader(title = title, showSeeAll = showSeeAll, gutter = gutter, onSeeAll = onSeeAll)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                items(albums, key = { "${key}_${it.id}" }) { album ->
+                    MusicCard(
+                        title = album.title,
+                        subtitle = album.artist,
+                        artworkUrl = album.coverUrl,
+                        badgeText = album.releaseYear?.toString(),
+                        onClick = { onOpenAlbum(album.id) },
+                        contextMenuItems = listOf(
+                            CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
+                        )
                     )
                 }
             }
@@ -731,27 +737,106 @@ private fun SearchGenrePillsSection(
 }
 
 /**
- * Renders featured chart artists in a horizontal circular-card carousel on the empty Search page.
+ * Emits a responsive multi-column grid of albums onto a [LazyListScope].
  */
-@Composable
-private fun SearchTopArtistsSection(
+private fun LazyListScope.searchAlbumsGrid(
+    keyPrefix: String,
+    title: String,
+    albums: List<Album>,
+    isCompactMobile: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    onOpenAlbum: (String) -> Unit,
+    onOpenArtist: (String, String) -> Unit
+) {
+    val columns = if (isCompactMobile) 2 else 5
+    item(key = "${keyPrefix}_header") {
+        SearchSectionHeader(title = title, showSeeAll = false, gutter = gutter, onSeeAll = {})
+    }
+    items(albums.chunked(columns), key = { row -> "${keyPrefix}_${row.first().id}" }) { rowAlbums ->
+        val strings = LocalStrings.current
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            rowAlbums.forEach { album ->
+                MusicCard(
+                    title = album.title,
+                    subtitle = album.artist,
+                    artworkUrl = album.coverUrl,
+                    badgeText = album.releaseYear?.toString(),
+                    onClick = { onOpenAlbum(album.id) },
+                    contextMenuItems = listOf(
+                        CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            repeat(columns - rowAlbums.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * Emits a horizontal carousel of circular artist cards onto a [LazyListScope].
+ */
+private fun LazyListScope.searchArtistsShelf(
+    key: String,
+    title: String,
     artists: List<Artist>,
+    showSeeAll: Boolean,
+    gutter: androidx.compose.ui.unit.Dp,
+    onSeeAll: () -> Unit,
+    onOpenArtist: (String, String) -> Unit
+) {
+    item(key = key) {
+        val strings = LocalStrings.current
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SearchSectionHeader(title = title, showSeeAll = showSeeAll, gutter = gutter, onSeeAll = onSeeAll)
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                items(artists, key = { "${key}_${it.id}" }) { artist ->
+                    MusicCard(
+                        title = artist.name,
+                        subtitle = strings["artists"],
+                        artworkUrl = artist.coverUrl,
+                        isCircular = true,
+                        onClick = { onOpenArtist(artist.id, artist.name) },
+                        contextMenuItems = listOf(
+                            CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
+                        )
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Emits a responsive multi-column grid of circular artist cards onto a [LazyListScope].
+ */
+private fun LazyListScope.searchArtistsGrid(
+    keyPrefix: String,
+    title: String,
+    artists: List<Artist>,
+    isCompactMobile: Boolean,
     gutter: androidx.compose.ui.unit.Dp,
     onOpenArtist: (String, String) -> Unit
 ) {
-    val strings = LocalStrings.current
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(
-            text = strings["top_artists_header"],
-            style = MaterialTheme.typography.titleMedium,
-            color = IvidsColorTokens.ChalkInk,
-            modifier = Modifier.padding(horizontal = gutter)
-        )
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = gutter),
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+    val columns = if (isCompactMobile) 2 else 5
+    item(key = "${keyPrefix}_header") {
+        SearchSectionHeader(title = title, showSeeAll = false, gutter = gutter, onSeeAll = {})
+    }
+    items(artists.chunked(columns), key = { row -> "${keyPrefix}_${row.first().id}" }) { rowArtists ->
+        val strings = LocalStrings.current
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            items(artists, key = { "da_${it.id}" }) { artist ->
+            rowArtists.forEach { artist ->
                 MusicCard(
                     title = artist.name,
                     subtitle = strings["artists"],
@@ -760,8 +845,115 @@ private fun SearchTopArtistsSection(
                     onClick = { onOpenArtist(artist.id, artist.name) },
                     contextMenuItems = listOf(
                         CardContextMenuAction(strings["view_artist"]) { onOpenArtist(artist.id, artist.name) }
-                    )
+                    ),
+                    modifier = Modifier.weight(1f)
                 )
+            }
+            repeat(columns - rowArtists.size) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/**
+ * Emits a track section with List/Grid view mode toggle and optional Discover More footer pill.
+ */
+private fun LazyListScope.searchSongsListOrGrid(
+    keyPrefix: String,
+    title: String,
+    tracks: List<Track>,
+    queueTracks: List<Track>,
+    asGrid: Boolean,
+    isCompactMobile: Boolean,
+    playerState: PlayerUiState,
+    likedIds: Set<String>,
+    downloadedIds: Set<String>,
+    trackActions: TrackActionsFactory,
+    gutter: androidx.compose.ui.unit.Dp,
+    onToggleViewMode: (Boolean) -> Unit,
+    showDiscoverMore: Boolean,
+    onDiscoverMore: () -> Unit
+) {
+    item(key = "${keyPrefix}_header") {
+        val strings = LocalStrings.current
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IvidsSegmentChip(
+                    label = strings["view_list"],
+                    selected = !asGrid,
+                    onClick = { onToggleViewMode(false) }
+                )
+                IvidsSegmentChip(
+                    label = strings["view_grid"],
+                    selected = asGrid,
+                    onClick = { onToggleViewMode(true) }
+                )
+            }
+        }
+    }
+
+    if (asGrid) {
+        val columns = if (isCompactMobile) 2 else 5
+        items(tracks.chunked(columns), key = { row -> "${keyPrefix}_grid_${row.first().id}" }) { rowTracks ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                rowTracks.forEach { track ->
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = track.id in downloadedIds || track.isDownloaded
+                        ),
+                        style = TrackDisplayStyle.CARD,
+                        actions = trackActions.forTrack(track, queueTracks),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                repeat(columns - rowTracks.size) {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    } else {
+        items(tracks, key = { "${keyPrefix}_list_${it.id}" }) { track ->
+            TrackItem(
+                state = TrackItemState(
+                    track = track,
+                    isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                    isLiked = track.id in likedIds || track.isLiked,
+                    isDownloaded = track.id in downloadedIds || track.isDownloaded
+                ),
+                style = TrackDisplayStyle.LIST,
+                actions = trackActions.forTrack(track, queueTracks)
+            )
+        }
+    }
+
+    if (showDiscoverMore) {
+        item(key = "${keyPrefix}_discover_more") {
+            val strings = LocalStrings.current
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                IvidsTonalPill(
+                    onClick = onDiscoverMore,
+                    baseColor = IvidsColorTokens.GlassSurface,
+                    hoverColor = IvidsColorTokens.GlassHover,
+                    contentPadding = PaddingValues(horizontal = 22.dp, vertical = 10.dp)
+                ) {
+                    Text(
+                        text = strings["discover_more"],
+                        style = MaterialTheme.typography.labelLarge,
+                        color = IvidsColorTokens.ChalkInk
+                    )
+                }
             }
         }
     }

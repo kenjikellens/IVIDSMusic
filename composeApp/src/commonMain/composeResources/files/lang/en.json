@@ -298,5 +298,8 @@
     "trending_now": "Trending now",
     "nav_you": "You",
     "album_no_tracks": "No tracks found for this album.",
-    "artist_no_tracks": "No tracks found for this artist."
+    "artist_no_tracks": "No tracks found for this artist.",
+    "view_list": "List",
+    "view_grid": "Grid",
+    "discover_more": "Discover more"
 }

@@ -298,5 +298,8 @@
     "trending_now": "지금 인기",
     "nav_you": "나",
     "album_no_tracks": "이 앨범의 트랙을 찾을 수 없습니다.",
-    "artist_no_tracks": "이 아티스트의 트랙을 찾을 수 없습니다."
+    "artist_no_tracks": "이 아티스트의 트랙을 찾을 수 없습니다.",
+    "view_list": "목록",
+    "view_grid": "그리드",
+    "discover_more": "더 찾아보기"
 }

@@ -298,5 +298,8 @@
     "trending_now": "Tendances actuelles",
     "nav_you": "Vous",
     "album_no_tracks": "Aucun titre trouvé pour cet album.",
-    "artist_no_tracks": "Aucun titre trouvé pour cet artiste."
+    "artist_no_tracks": "Aucun titre trouvé pour cet artiste.",
+    "view_list": "Liste",
+    "view_grid": "Grille",
+    "discover_more": "Découvrir plus"
 }

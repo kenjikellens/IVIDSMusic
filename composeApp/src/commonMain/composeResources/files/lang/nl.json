@@ -298,5 +298,8 @@
     "trending_now": "Populair nu",
     "nav_you": "Jij",
     "album_no_tracks": "Geen nummers gevonden voor dit album.",
-    "artist_no_tracks": "Geen nummers gevonden voor deze artiest."
+    "artist_no_tracks": "Geen nummers gevonden voor deze artiest.",
+    "view_list": "Lijst",
+    "view_grid": "Raster",
+    "discover_more": "Ontdek meer"
 }

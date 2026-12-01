@@ -298,5 +298,8 @@
     "trending_now": "当前热门",
     "nav_you": "你",
     "album_no_tracks": "未找到此专辑的曲目。",
-    "artist_no_tracks": "未找到此艺术家的曲目。"
+    "artist_no_tracks": "未找到此艺术家的曲目。",
+    "view_list": "列表",
+    "view_grid": "网格",
+    "discover_more": "发现更多"
 }

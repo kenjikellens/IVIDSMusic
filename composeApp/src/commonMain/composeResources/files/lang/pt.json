@@ -298,5 +298,8 @@
     "trending_now": "Em alta agora",
     "nav_you": "Você",
     "album_no_tracks": "Nenhuma faixa encontrada para este álbum.",
-    "artist_no_tracks": "Nenhuma faixa encontrada para este artista."
+    "artist_no_tracks": "Nenhuma faixa encontrada para este artista.",
+    "view_list": "Lista",
+    "view_grid": "Grade",
+    "discover_more": "Descobrir mais"
 }

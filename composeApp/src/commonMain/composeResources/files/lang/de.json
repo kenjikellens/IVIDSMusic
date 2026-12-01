@@ -298,5 +298,8 @@
     "trending_now": "Gerade beliebt",
     "nav_you": "Du",
     "album_no_tracks": "Keine Titel für dieses Album gefunden.",
-    "artist_no_tracks": "Keine Titel für diesen Künstler gefunden."
+    "artist_no_tracks": "Keine Titel für diesen Künstler gefunden.",
+    "view_list": "Liste",
+    "view_grid": "Raster",
+    "discover_more": "Mehr entdecken"
 }
