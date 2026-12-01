@@ -287,8 +287,59 @@ fun IvidsSwitch(
 }
 
 /**
- * Direct borderless YouTube/Spotify filter-chip strip without an outer wrapper box, keeping the UI
- * flat on black with high-contrast white active chips and neutral dark-gray inactive chips.
+ * Renders a single borderless segment filter chip with white active contrast and hover zoom.
+ */
+@Composable
+fun IvidsSegmentChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tabular: Boolean = false
+) {
+    val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val baseBg = if (selected) IvidsColorTokens.ChalkInk else Color(0x1AFFFFFF)
+    val fg by animateColorAsState(
+        targetValue = if (selected) IvidsColorTokens.ObsidianStage else IvidsColorTokens.ChalkInk,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "SegmentFg"
+    )
+    val delayedSelect = rememberDelayedOnClick(delayMs = 70L, onClick = onClick)
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(baseBg)
+            .ividsHoverZoom(
+                hovered = !selected && isHovered,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.95f)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interactionSource)
+            .tvFocusable(shape = RoundedCornerShape(8.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(if (selected) IvidsHoverStyle.ON_LIGHT else IvidsHoverStyle.NEUTRAL),
+                onClick = delayedSelect
+            )
+            .padding(horizontal = if (isCompactMobile) 14.dp else 15.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            style = if (tabular) IvidsTextStyles.tabularBadge() else MaterialTheme.typography.labelLarge,
+            color = fg,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/**
+ * Renders a horizontal segmented filter bar using [IvidsSegmentChip]s with optional trailing chip.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -298,63 +349,10 @@ fun <T> IvidsSegmentedBar(
     labelProvider: (T) -> String,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
-    tabular: Boolean = false
+    tabular: Boolean = false,
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
-
-    /** Renders an individual borderless filter chip for [item] with white active contrast. */
-    @Composable
-    fun SegmentPill(item: T) {
-        val isSelected = item == selected
-        val interactionSource = remember { MutableInteractionSource() }
-        val isHovered by interactionSource.collectIsHoveredAsState()
-
-        val baseBg = when {
-            isSelected -> IvidsColorTokens.ChalkInk
-            else -> Color(0x1AFFFFFF)
-        }
-        val fg by animateColorAsState(
-            targetValue = when {
-                isSelected -> IvidsColorTokens.ObsidianStage
-                else -> IvidsColorTokens.ChalkInk
-            },
-            animationSpec = tween(140, easing = FastOutSlowInEasing),
-            label = "SegmentFg"
-        )
-        val delayedSelect = rememberDelayedOnClick(delayMs = 70L) { onSelect(item) }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(baseBg)
-                .ividsHoverZoom(
-                    hovered = !isSelected && isHovered,
-                    shape = RoundedCornerShape(8.dp)
-                )
-                .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.95f)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .hoverable(interactionSource)
-                .tvFocusable(shape = RoundedCornerShape(8.dp))
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = ividsPressRipple(if (isSelected) IvidsHoverStyle.ON_LIGHT else IvidsHoverStyle.NEUTRAL),
-                    onClick = delayedSelect
-                )
-                .padding(horizontal = if (isCompactMobile) 14.dp else 15.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = labelProvider(item),
-                style = if (tabular) {
-                    IvidsTextStyles.tabularBadge()
-                } else {
-                    MaterialTheme.typography.labelLarge
-                },
-                color = fg,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
 
     if (isCompactMobile) {
         Row(
@@ -364,7 +362,15 @@ fun <T> IvidsSegmentedBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            items.forEach { item -> SegmentPill(item) }
+            items.forEach { item ->
+                IvidsSegmentChip(
+                    label = labelProvider(item),
+                    selected = item == selected,
+                    onClick = { onSelect(item) },
+                    tabular = tabular
+                )
+            }
+            trailingContent?.invoke()
         }
     } else {
         FlowRow(
@@ -372,7 +378,15 @@ fun <T> IvidsSegmentedBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items.forEach { item -> SegmentPill(item) }
+            items.forEach { item ->
+                IvidsSegmentChip(
+                    label = labelProvider(item),
+                    selected = item == selected,
+                    onClick = { onSelect(item) },
+                    tabular = tabular
+                )
+            }
+            trailingContent?.invoke()
         }
     }
 }

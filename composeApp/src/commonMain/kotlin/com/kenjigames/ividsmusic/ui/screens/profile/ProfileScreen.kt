@@ -211,9 +211,35 @@ fun ProfileScreen(
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = ividsScreenPadding(top = if (metrics.isCompactMobile) 14.dp else 24.dp),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 18.dp else 22.dp)
+            contentPadding = ividsScreenPadding(top = if (metrics.isCompactMobile) 10.dp else 24.dp),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 14.dp else 22.dp)
         ) {
+            if (metrics.isCompactMobile && onOpenSettings != null) {
+                item(key = "mobile_profile_top_bar") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = strings["nav_you"],
+                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                            color = IvidsColorTokens.ChalkInk
+                        )
+                        IvidsIconButton(
+                            onClick = onOpenSettings,
+                            size = 40.dp
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Settings,
+                                contentDescription = strings["settings"],
+                                tint = IvidsColorTokens.ChalkInk
+                            )
+                        }
+                    }
+                }
+            }
+
             item(key = "profile_header") {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -233,21 +259,6 @@ fun ProfileScreen(
                                 fallbackColor = IvidsColorTokens.GlassSurface,
                                 modifier = Modifier.matchParentSize()
                             )
-                        }
-                        if (metrics.isCompactMobile && onOpenSettings != null) {
-                            IvidsIconButton(
-                                onClick = onOpenSettings,
-                                size = 40.dp,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(10.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Settings,
-                                    contentDescription = strings["settings"],
-                                    tint = IvidsColorTokens.ChalkInk
-                                )
-                            }
                         }
                         Row(
                             modifier = Modifier

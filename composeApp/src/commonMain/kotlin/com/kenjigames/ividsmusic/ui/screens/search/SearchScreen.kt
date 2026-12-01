@@ -69,6 +69,7 @@ import com.kenjigames.ividsmusic.ui.components.CardContextMenuAction
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
+import com.kenjigames.ividsmusic.ui.components.IvidsSegmentChip
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
@@ -506,47 +507,31 @@ private fun SearchControlsHeader(
             )
         }
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            IvidsSegmentedBar(
-                items = SearchFilterType.entries,
-                selected = state.filterType,
-                labelProvider = { type ->
-                    when (type) {
-                        SearchFilterType.ALL -> strings["filter_all"]
-                        SearchFilterType.SONG -> strings["songs"]
-                        SearchFilterType.ARTIST -> strings["artists"]
-                        SearchFilterType.ALBUM -> strings["albums"]
-                    }
-                },
-                onSelect = onSelectFilter
-            )
-
-            val yearPillLabel = if (state.yearFilterEnabled) {
-                "${state.yearRange.start.toInt()}–${state.yearRange.endInclusive.toInt()}"
-            } else {
-                strings["year_filter_short"]
-            }
-            IvidsTonalPill(
-                onClick = onToggleYearPanel,
-                baseColor = when {
-                    state.yearFilterEnabled -> IvidsColorTokens.ChalkInk
-                    showYearPanel -> IvidsColorTokens.GlassHover
-                    else -> IvidsColorTokens.GlassSurface
-                },
-                hoverColor = if (state.yearFilterEnabled) IvidsColorTokens.ChalkInk else IvidsColorTokens.GlassHover,
-                hoverStyle = if (state.yearFilterEnabled) IvidsHoverStyle.ON_LIGHT else IvidsHoverStyle.NEUTRAL,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
-            ) {
-                Text(
-                    text = yearPillLabel,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (state.yearFilterEnabled) IvidsColorTokens.ObsidianStage else IvidsColorTokens.ChalkInk
+        IvidsSegmentedBar(
+            items = SearchFilterType.entries,
+            selected = state.filterType,
+            labelProvider = { type ->
+                when (type) {
+                    SearchFilterType.ALL -> strings["filter_all"]
+                    SearchFilterType.SONG -> strings["songs"]
+                    SearchFilterType.ARTIST -> strings["artists"]
+                    SearchFilterType.ALBUM -> strings["albums"]
+                }
+            },
+            onSelect = onSelectFilter,
+            trailingContent = {
+                val yearPillLabel = if (state.yearFilterEnabled) {
+                    "${state.yearRange.start.toInt()}–${state.yearRange.endInclusive.toInt()}"
+                } else {
+                    strings["year_filter_short"]
+                }
+                IvidsSegmentChip(
+                    label = yearPillLabel,
+                    selected = state.yearFilterEnabled || showYearPanel,
+                    onClick = onToggleYearPanel
                 )
             }
-        }
+        )
 
         AnimatedVisibility(visible = showYearPanel) {
             Surface(
