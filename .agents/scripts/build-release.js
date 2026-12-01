@@ -152,12 +152,16 @@ function main() {
     }
 
     const rootApk = path.join(ROOT_DIR, 'IVIDSMusic.apk');
-    const rootPc = path.join(ROOT_DIR, 'IVIDSMusic_PC.exe');
+    const rootPc = path.join(ROOT_DIR, 'IVIDSMusic.exe');
     fs.copyFileSync(androidSource, rootApk);
     fs.copyFileSync(pcExeSource, rootPc);
     if (fs.existsSync(pcDistAppDir)) {
         copyDirSync(pcDistAppDir, path.join(ROOT_DIR, 'dist/IVIDSMusic_PC'));
     }
+    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/exe'), { recursive: true, force: true });
+    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/compose/binaries/main/app'), { recursive: true, force: true });
+    fs.rmSync(path.join(ROOT_DIR, 'composeApp/build/outputs/apk'), { recursive: true, force: true });
+    fs.rmSync(path.join(ROOT_DIR, '../ividsmusic_release_temp'), { recursive: true, force: true });
 
     // 4. Create isolated orphan commit & annotated tag (keeps source code out of tag and avoids GitHub's 100 MB Git blob limit)
     const releaseManifest = [
@@ -165,7 +169,7 @@ function main() {
         '',
         'Compiled release binaries are attached as GitHub Release assets:',
         '- IVIDSMusic.apk (Universal Android Mobile & Android TV)',
-        '- IVIDSMusic_PC.exe (Windows Desktop Installer)',
+        '- IVIDSMusic.exe (Windows Desktop Installer)',
         '',
     ].join('\n');
     const blobManifest = capture('git', ['hash-object', '-w', '--stdin'], releaseManifest);

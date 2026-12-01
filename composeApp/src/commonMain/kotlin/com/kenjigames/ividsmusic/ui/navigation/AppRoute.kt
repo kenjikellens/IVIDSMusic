@@ -39,6 +39,17 @@ sealed interface AppRoute {
 }
 
 /**
+ * Returns `true` when this route represents a contextual detail/picker subpage suitable for
+ * Desktop's docked right-side sheet overlay.
+ */
+val AppRoute.isSubpage: Boolean
+    get() = this is AppRoute.SettingsDetail ||
+        this is AppRoute.ArtistDetail ||
+        this is AppRoute.AlbumDetail ||
+        this is AppRoute.SongDetail ||
+        this is AppRoute.PlaylistDetail
+
+/**
  * Enumerates push sub-pages reachable from [AppRoute.Settings] without modal popups.
  */
 enum class SettingsSection {
@@ -123,6 +134,26 @@ class AppNavigator(initialRoute: AppRoute = AppRoute.Home) {
             } else {
                 stack
             }
+        }
+        if (popped) {
+            _transitionType.value = NavTransitionType.POP
+        }
+        return popped
+    }
+
+    /**
+     * Dismisses any contiguous trailing subpages above the underlying root screen and emits
+     * [NavTransitionType.POP]. Returns `true` when at least one subpage was popped.
+     */
+    fun closeSubpages(): Boolean {
+        var popped = false
+        _backStack.update { stack ->
+            var trimmed = stack
+            while (trimmed.size > 1 && trimmed.last().isSubpage) {
+                trimmed = trimmed.dropLast(1)
+                popped = true
+            }
+            trimmed
         }
         if (popped) {
             _transitionType.value = NavTransitionType.POP

@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.ui.shell
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
@@ -47,7 +48,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,11 +64,17 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,7 +92,9 @@ import com.kenjigames.ividsmusic.ui.components.rememberDelayedOnClick
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.IvidsLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 import org.jetbrains.compose.resources.painterResource
 
@@ -259,7 +270,7 @@ private fun SidebarPlaylistRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val hoverStyle = if (selected) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-    val delayedClick = rememberDelayedOnClick(delayMs = 140L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
     Surface(
         modifier = Modifier
@@ -373,7 +384,7 @@ private fun SidebarNavButton(
     )
 
     val navHoverStyle = if (selected) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-    val delayedClick = rememberDelayedOnClick(delayMs = 140L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
     Surface(
         modifier = Modifier
@@ -590,5 +601,174 @@ internal fun DesktopTopBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * Right-hand docked drawer hosting Desktop subpages (`SettingsDetail`, `AlbumDetail`, `ArtistDetail`,
+ * `SongDetail`, `PlaylistDetail`) with immediate inline Back, Expand-to-full-view, and Close buttons.
+ */
+@Composable
+internal fun DesktopSubpageSideSheet(
+    sheetWidth: androidx.compose.ui.unit.Dp,
+    onBack: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit
+) {
+    val strings = LocalStrings.current
+    val sideSheetMetrics = remember {
+        IvidsLayoutMetrics(
+            isCompactMobile = true,
+            screenHorizontalPadding = 16.dp,
+            contentBottomClearance = 24.dp,
+            cardWidth = 148.dp,
+            showTouchPlayFab = false
+        )
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxHeight()
+            .width(sheetWidth)
+            .background(IvidsColorTokens.ObsidianStage)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        VerticalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)
+        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(60.dp)
+                    .padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IvidsIconButton(onClick = onBack, size = 40.dp) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = strings["back"],
+                        tint = IvidsColorTokens.ChalkInk,
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IvidsIconButton(onClick = onExpand, size = 40.dp) {
+                        IvidsExpandChevronsIcon(
+                            expanded = false,
+                            tint = IvidsColorTokens.ChalkInk,
+                            contentDescription = strings["expand"],
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IvidsIconButton(onClick = onClose, size = 40.dp) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = strings["close"],
+                            tint = IvidsColorTokens.ChalkInk,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                CompositionLocalProvider(LocalLayoutMetrics provides sideSheetMetrics) {
+                    content()
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Floating top-right pill bar displayed when a Desktop subpage is expanded to full width,
+ * allowing one-click collapse back into [DesktopSubpageSideSheet] or full dismissal.
+ */
+@Composable
+internal fun DesktopExpandedSubpageBar(
+    onCollapse: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    Surface(
+        shape = CircleShape,
+        color = IvidsColorTokens.VinylSurface.copy(alpha = 0.92f),
+        modifier = modifier
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IvidsIconButton(onClick = onCollapse, size = 40.dp) {
+                IvidsExpandChevronsIcon(
+                    expanded = true,
+                    tint = IvidsColorTokens.ChalkInk,
+                    contentDescription = strings["collapse"],
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IvidsIconButton(onClick = onClose, size = 40.dp) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings["close"],
+                    tint = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Draws two pure 90-degree corner chevrons pointing outward when collapsed ([expanded] = false)
+ * and inward when expanded ([expanded] = true).
+ */
+@Composable
+internal fun IvidsExpandChevronsIcon(
+    expanded: Boolean,
+    tint: Color,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(
+            width = (size.minDimension * 0.11f).coerceAtLeast(1.8.dp.toPx()),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val path = Path().apply {
+            if (expanded) {
+                moveTo(w * 0.56f, h * 0.14f)
+                lineTo(w * 0.56f, h * 0.44f)
+                lineTo(w * 0.86f, h * 0.44f)
+                moveTo(w * 0.14f, h * 0.56f)
+                lineTo(w * 0.44f, h * 0.56f)
+                lineTo(w * 0.44f, h * 0.86f)
+            } else {
+                moveTo(w * 0.48f, h * 0.16f)
+                lineTo(w * 0.84f, h * 0.16f)
+                lineTo(w * 0.84f, h * 0.52f)
+                moveTo(w * 0.16f, h * 0.48f)
+                lineTo(w * 0.16f, h * 0.84f)
+                lineTo(w * 0.52f, h * 0.84f)
+            }
+        }
+        drawPath(path = path, color = tint, style = stroke)
     }
 }

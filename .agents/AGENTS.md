@@ -4,11 +4,11 @@ Every AI agent and developer working on IVIDS Music must follow these rules stri
 
 ## 1. Platform Architecture & Build Parity
 
-Build across the shared Kotlin Multiplatform modules (`:composeApp`, `:core:domain`, `:core:data`, `:core:player`) targeting Windows Desktop (`IVIDSMusic_PC.exe`) and a universal Android Mobile + TV package (`IVIDSMusic.apk`).
+Build across the shared Kotlin Multiplatform modules (`:composeApp`, `:core:domain`, `:core:data`, `:core:player`) targeting Windows Desktop (`IVIDSMusic.exe`) and a universal Android Mobile + TV package (`IVIDSMusic.apk`).
 
 Switch the adaptive UI cleanly via `ShellMode`: render Mobile chrome (`< 600.dp`) with top header, bottom bar, and swipeable `MiniPlayerBar`, and Desktop/TV chrome (`>= 600.dp`) with `SidebarNavigationRail` (collapsible below `880.dp`), `DesktopTopBar`, `DesktopPlayerDeck`, and `QueueSideSheet`. Keep Desktop reading width constrained inside ergonomic containers (`880.dp` to `1360.dp`).
 
-Run `:composeApp:desktopTest`, `:composeApp:createDistributable`, and `:composeApp:assembleDebug` after UI or core changes so Windows Desktop and Android builds stay verified in sync.
+After every Desktop, Android, UI, or core edit turn, ALWAYS run `:composeApp:desktopTest`, `:composeApp:assembleRelease`, `:composeApp:createDistributable`, and `:composeApp:packageExe` in a single command that creates the binaries, moves `IVIDSMusic.apk` and `IVIDSMusic.exe` to the workspace root, syncs `dist/IVIDSMusic_PC`, and deletes ALL temporary build/output folders (`composeApp/build/compose/binaries/main/exe`, `composeApp/build/compose/binaries/main/app`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) immediately afterwards.
 
 ## 2. Clean Kotlin Architecture & OOP Composition
 
@@ -26,7 +26,7 @@ Use signature cyan (`PrimaryCyan` `#4DD0E1`) strictly on active or main controls
 
 Never draw borders (`BorderStroke` or `.border()`) on cards, pills, switches, segmented chips, or dialogs, except TV `tvFocusable` focus rings. Use dark overlays (`IvidsHoverStyle.ON_LIGHT`) for hover and ripple on white primary buttons, and subtle transparent red (`IvidsHoverStyle.DESTRUCTIVE`) on destructive actions.
 
-Render Settings flat on `#090909` without nested cards or a `Layout Mode` row. Push multi-option pickers from the right via `AppRoute.SettingsDetail` instead of modal popups, keep click feedback on full-width rows limited to hover zoom and ripple without shrinking the row, and keep the Desktop search bar centered with Back pinned far left.
+Render Settings flat on `#090909` without nested cards or a `Layout Mode` row. Keep phones (including landscape `< 500.dp` height) in full-screen Mobile mode; on Desktop/TV (`>= 600.dp` wide and `>= 500.dp` tall), open subpages (`SettingsDetail`, `ArtistDetail`, `AlbumDetail`, `SongDetail`, `PlaylistDetail`) in a floating rounded (`24.dp`) Hero-style right sidebar card (`DesktopFloatingSubpageCard`, `16.dp` edge margin, `BlurredArtworkBackdrop` over the whole container, focused summary/description/lyrics preview) with click-outside scrim dismissal, inline Back/Close controls, and an Expand/Collapse toggle to open the full detail page; keep click feedback on full-width rows limited to hover zoom and ripple without shrinking the row, and keep the Desktop search bar centered with Back pinned far left.
 
 ## 4. Localization (16 Languages)
 
@@ -40,7 +40,7 @@ Never use raw Unicode emojis inside UI components or strings. Use Material Round
 
 Never run `git commit` or `git push` autonomously; leave all edits in the working tree unless explicitly instructed to commit, push, or publish a release.
 
-Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only `IVIDSMusic.apk` and `IVIDSMusic_PC.exe` at root with descriptive release titles and changelogs.
+Release workflows (`build.bat`, `.agents/scripts/build-release.js`, `.agents/scripts/publish-release.js`) package only `IVIDSMusic.apk` and `IVIDSMusic.exe` at root with descriptive release titles and changelogs, always moving the compiled EXE/APK to root and deleting temporary staging/build folders (`composeApp/build/compose/binaries/main/exe`, `composeApp/build/compose/binaries/main/app`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) in the same run.
 
 ## 7. Implementation Plans & Documentation
 

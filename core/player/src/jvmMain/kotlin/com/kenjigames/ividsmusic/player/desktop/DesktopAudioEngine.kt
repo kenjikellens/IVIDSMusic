@@ -117,13 +117,17 @@ class DesktopAudioEngine internal constructor(
             isLocalFile = isLocalFile,
         )
 
+        val cacheHint = (source as? StreamSource.RemoteUrl)?.videoId?.takeIf { it.isNotBlank() }
+            ?: track.videoId?.takeIf { it.isNotBlank() }
+            ?: track.id
+
         val createResult = try {
             backend.createAndStart(
                 mediaUri = mediaUri,
                 headers = headers,
                 initialVolume = currentVolume,
                 callbacks = callbacks,
-                cacheKeyHint = track.videoId?.takeIf { it.isNotBlank() } ?: track.id,
+                cacheKeyHint = cacheHint,
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

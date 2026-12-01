@@ -5,7 +5,7 @@ import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.StreamPrefetcher
-import com.kenjigames.ividsmusic.domain.port.StreamResolver
+import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
 import com.kenjigames.ividsmusic.platform.AppUpdateChecker
 import com.kenjigames.ividsmusic.platform.PlatformBridge
 import com.kenjigames.ividsmusic.player.android.AndroidAudioPrefetcher
@@ -20,12 +20,12 @@ actual fun platformUiModule(): Module = module {
     single { PlatformBridge(context = androidContext()) }
     single { AppUpdateChecker(context = androidContext(), platformBridge = get(), json = get()) }
     single<StreamPrefetcher> {
-        val resolver = get<StreamResolver>()
+        val resolveStream = get<ResolveTrackStreamUseCase>()
         val appContext = androidContext()
         object : StreamPrefetcher {
             /** Resolves upcoming track URLs and pre-buffers up to 3 MB into Media3's SimpleCache. */
             override suspend fun prefetch(track: Track, preferredQuality: AudioQuality) {
-                val res = resolver.resolve(track, preferredQuality)
+                val res = resolveStream(track, preferredQuality)
                 val source = (res as? AppResult.Success)?.data
                 if (source is StreamSource.RemoteUrl) {
                     AndroidAudioPrefetcher.prefetchToSimpleCache(
@@ -38,7 +38,7 @@ actual fun platformUiModule(): Module = module {
 
             /** Resolves only the remote stream URL into the 30-minute TTL cache without buffering audio bytes. */
             override suspend fun prewarmUrl(track: Track, preferredQuality: AudioQuality) {
-                resolver.resolve(track, preferredQuality)
+                resolveStream(track, preferredQuality)
             }
         }
     }

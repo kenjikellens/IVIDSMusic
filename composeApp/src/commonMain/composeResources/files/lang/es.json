@@ -259,5 +259,18 @@
   "profile_remove_photo": "Eliminar",
   "clear_history": "Borrar historial de reproducción",
   "clear_history_desc": "¿Eliminar todas las canciones reproducidas recientemente del historial?",
-  "history_cleared": "Historial de reproducción borrado."
+  "history_cleared": "Historial de reproducción borrado.",
+  "discovery_mix": "Mix de Descubrimiento",
+  "genre_fusion_single": "Fusión {genre}",
+  "genre_fusion_pair": "Fusión {genre1} y {genre2}",
+  "more_from_artist": "Más de {artist}",
+  "best_of_artists": "Lo mejor de {artist1} y {artist2}",
+  "expand": "Ampliar",
+  "collapse": "Reducir",
+  "lyrics": "Letra",
+  "lyrics_loading": "Cargando letra...",
+  "lyrics_unavailable": "No hay letra disponible para esta canción.",
+  "lyrics_instrumental": "Pista instrumental",
+  "description": "Descripción",
+  "open_full_page": "Abrir página completa"
 }

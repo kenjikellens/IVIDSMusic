@@ -259,5 +259,18 @@
   "profile_remove_photo": "Supprimer",
   "clear_history": "Effacer l’historique d’écoute",
   "clear_history_desc": "Supprimer tous les titres récemment écoutés de votre historique ?",
-  "history_cleared": "Historique d’écoute effacé."
+  "history_cleared": "Historique d’écoute effacé.",
+  "discovery_mix": "Mix Découverte",
+  "genre_fusion_single": "Fusion {genre}",
+  "genre_fusion_pair": "Fusion {genre1} & {genre2}",
+  "more_from_artist": "Plus de {artist}",
+  "best_of_artists": "Le meilleur de {artist1} & {artist2}",
+  "expand": "Agrandir",
+  "collapse": "Réduire",
+  "lyrics": "Paroles",
+  "lyrics_loading": "Chargement des paroles...",
+  "lyrics_unavailable": "Aucune parole disponible pour ce titre.",
+  "lyrics_instrumental": "Titre instrumental",
+  "description": "Description",
+  "open_full_page": "Ouvrir la page complète"
 }

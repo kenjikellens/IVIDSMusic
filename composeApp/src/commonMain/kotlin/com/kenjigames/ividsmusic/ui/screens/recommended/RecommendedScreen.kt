@@ -142,13 +142,23 @@ fun RecommendedScreen(
             } else {
                 val sections = buildList<Pair<String, List<Track>>> {
                     if (state.feed.discoveryMix.isNotEmpty()) {
-                        add("Discovery Mix" to state.feed.discoveryMix)
+                        add(strings["discovery_mix"] to state.feed.discoveryMix)
                     }
-                    val gfTitle = state.feed.genreFusionTitle
+                    val gfNames = state.feed.genreFusionNames
+                    val gfTitle = when {
+                        gfNames.size >= 2 -> strings.format("genre_fusion_pair", "genre1" to gfNames[0], "genre2" to gfNames[1])
+                        gfNames.size == 1 -> strings.format("genre_fusion_single", "genre" to gfNames[0])
+                        else -> state.feed.genreFusionTitle
+                    }
                     if (!gfTitle.isNullOrBlank() && state.feed.genreFusionTracks.isNotEmpty()) {
                         add(gfTitle to state.feed.genreFusionTracks)
                     }
-                    val tmTitle = state.feed.tasteMatchTitle
+                    val tmArtists = state.feed.tasteMatchArtists
+                    val tmTitle = when {
+                        tmArtists.size >= 2 -> strings.format("best_of_artists", "artist1" to tmArtists[0], "artist2" to tmArtists[1])
+                        tmArtists.size == 1 -> strings.format("more_from_artist", "artist" to tmArtists[0])
+                        else -> state.feed.tasteMatchTitle
+                    }
                     if (!tmTitle.isNullOrBlank() && state.feed.tasteMatchTracks.isNotEmpty()) {
                         add(tmTitle to state.feed.tasteMatchTracks)
                     }

@@ -58,7 +58,8 @@ class MobileLayoutMetricsTest {
         assertFalse(shouldDismissVerticalSwipe(85f))
 
         assertEquals(ShellMode.MOBILE, resolveShellMode(LayoutMode.AUTO, isTvDevice = false, widthDp = 390.dp))
-        assertEquals(ShellMode.DESKTOP, resolveShellMode(LayoutMode.AUTO, isTvDevice = false, widthDp = 600.dp))
+        assertEquals(ShellMode.MOBILE, resolveShellMode(LayoutMode.AUTO, isTvDevice = false, widthDp = 840.dp, heightDp = 390.dp))
+        assertEquals(ShellMode.DESKTOP, resolveShellMode(LayoutMode.AUTO, isTvDevice = false, widthDp = 600.dp, heightDp = 640.dp))
         assertEquals(ShellMode.TV, resolveShellMode(LayoutMode.AUTO, isTvDevice = true, widthDp = 390.dp))
     }
 }

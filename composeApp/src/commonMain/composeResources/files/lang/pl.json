@@ -259,5 +259,18 @@
   "profile_remove_photo": "Usuń",
   "clear_history": "Wyczyść historię słuchania",
   "clear_history_desc": "Usunąć wszystkie ostatnio odtwarzane utwory z historii słuchania?",
-  "history_cleared": "Historia słuchania wyczyszczona."
+  "history_cleared": "Historia słuchania wyczyszczona.",
+  "discovery_mix": "Miks Odkryć",
+  "genre_fusion_single": "Fuzja {genre}",
+  "genre_fusion_pair": "Fuzja {genre1} i {genre2}",
+  "more_from_artist": "Więcej od {artist}",
+  "best_of_artists": "Najlepsze od {artist1} i {artist2}",
+  "expand": "Rozwiń",
+  "collapse": "Zwiń",
+  "lyrics": "Tekst",
+  "lyrics_loading": "Ładowanie tekstu...",
+  "lyrics_unavailable": "Brak dostępnego tekstu dla tego utworu.",
+  "lyrics_instrumental": "Utwór instrumentalny",
+  "description": "Opis",
+  "open_full_page": "Otwórz pełną stronę"
 }

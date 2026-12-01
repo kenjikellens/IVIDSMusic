@@ -104,7 +104,7 @@ fun MusicCard(
         fallbackColor = Color(0x1EFFFFFF),
         alpha = 0.24f
     )
-    val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
     Box(modifier = modifier.width(width)) {
         Surface(
             onClick = delayedClick,
@@ -262,7 +262,7 @@ fun SpotifyQuickPickTile(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
     val playAlpha by animateFloatAsState(
         targetValue = if (isHovered) 1f else 0f,
         animationSpec = tween(140, easing = FastOutSlowInEasing),

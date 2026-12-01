@@ -513,7 +513,7 @@ private fun SettingsListRow(
 
     val hoverStyle = if (isDestructive) IvidsHoverStyle.DESTRUCTIVE else IvidsHoverStyle.NEUTRAL
     val rowShape: Shape = if (isCompactMobile) RectangleShape else RoundedCornerShape(10.dp)
-    val delayedClick = rememberDelayedOnClick(delayMs = if (isCompactMobile) 70L else 130L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = if (isCompactMobile) 50L else 80L, onClick = onClick)
 
     Row(
         modifier = Modifier

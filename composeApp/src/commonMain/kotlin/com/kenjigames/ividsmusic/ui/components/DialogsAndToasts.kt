@@ -8,6 +8,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
@@ -299,7 +301,8 @@ fun ConfirmationDialog(
             IvidsPrimaryButton(
                 onClick = onConfirm,
                 isDestructive = isDestructive,
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp)
             ) {
                 Text(
                     text = confirmLabel,
@@ -309,11 +312,18 @@ fun ConfirmationDialog(
             }
         },
         dismissButton = {
-            TextButton(
+            IvidsTonalPill(
                 onClick = onDismiss,
-                modifier = Modifier.pointerHoverIcon(PointerIcon.Hand)
+                baseColor = Color.Transparent,
+                hoverStyle = IvidsHoverStyle.NEUTRAL,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
+                modifier = Modifier.height(40.dp)
             ) {
-                Text(strings["cancel"], color = IvidsColorTokens.SlateMuted)
+                Text(
+                    text = strings["cancel"],
+                    style = MaterialTheme.typography.labelLarge,
+                    color = IvidsColorTokens.SlateMuted
+                )
             }
         }
     )

@@ -21,8 +21,10 @@ import com.kenjigames.ividsmusic.ui.input.TextInputShortcutGuard
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.UserPreferences
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
+import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
+import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.platform.PlatformBridge
 import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.CreatePlaylistDialog
@@ -61,6 +63,7 @@ import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel
 import com.kenjigames.ividsmusic.ui.shell.AdaptiveAppShell
+import com.kenjigames.ividsmusic.ui.shell.DesktopSubpagePreviewHost
 import com.kenjigames.ividsmusic.ui.shell.ShellMode
 import com.kenjigames.ividsmusic.ui.shell.resolveShellMode
 import com.kenjigames.ividsmusic.ui.theme.IvidsTheme
@@ -82,6 +85,8 @@ fun IvidsApp(
     val koin = getKoin()
     val preferencesRepository = remember { koin.get<PreferencesRepository>() }
     val libraryRepository = remember { koin.get<LibraryRepository>() }
+    val discoveryRepository = remember { koin.get<MusicDiscoveryRepository>() }
+    val richMetadataRepository = remember { koin.get<RichMetadataRepository>() }
     val offlineDownloadManager = remember { koin.get<OfflineDownloadManager>() }
     val localizationManager = remember { koin.get<LocalizationManager>() }
     val navigator = remember { koin.get<AppNavigator>() }
@@ -152,7 +157,8 @@ fun IvidsApp(
         val shellMode = resolveShellMode(
             layoutMode = preferences.layoutMode,
             isTvDevice = platformBridge.isTvDevice,
-            widthDp = maxWidth
+            widthDp = maxWidth,
+            heightDp = maxHeight
         )
         val layoutDirection = if (strings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -228,7 +234,26 @@ fun IvidsApp(
                             searchViewModel.submitQuery(q)
                             navigator.navigateTo(AppRoute.Search(q))
                         },
-                        onCreatePlaylist = { showCreatePlaylistModal = true }
+                        onCreatePlaylist = { showCreatePlaylistModal = true },
+                        subpagePreviewContent = { route, sheetWidth, onBack, onExpand, onClose ->
+                            DesktopSubpagePreviewHost(
+                                route = route,
+                                sheetWidth = sheetWidth,
+                                discoveryRepository = discoveryRepository,
+                                libraryRepository = libraryRepository,
+                                richMetadataRepository = richMetadataRepository,
+                                playerViewModel = playerViewModel,
+                                settingsViewModel = remember { koin.get<SettingsViewModel>() },
+                                playlists = playlists,
+                                likedIds = likedIds,
+                                toastController = toastController,
+                                onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
+                                onOpenAlbum = { id -> navigator.navigateTo(AppRoute.AlbumDetail(id)) },
+                                onBack = onBack,
+                                onExpand = onExpand,
+                                onClose = onClose
+                            )
+                        }
                     ) { activeRoute, activeShellMode ->
                         when (activeRoute) {
                             is AppRoute.Home -> HomeScreen(

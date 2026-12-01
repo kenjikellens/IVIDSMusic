@@ -142,19 +142,19 @@ private class PressRippleNode(
                         launch {
                             wave.alpha.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 50, easing = LinearEasing)
+                                animationSpec = tween(durationMillis = 35, easing = LinearEasing)
                             )
                         }
                         launch {
                             wave.radiusProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 380, easing = RippleExpandEasing)
+                                animationSpec = tween(durationMillis = 240, easing = RippleExpandEasing)
                             )
                         }
                         launch {
                             wave.centerProgress.animateTo(
                                 targetValue = 1f,
-                                animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing)
+                                animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
                             )
                         }
                     }
@@ -168,10 +168,10 @@ private class PressRippleNode(
                         if (wave != null && !wave.released) {
                             wave.released = true
                             launch {
-                                delay(130L)
+                                delay(75L)
                                 wave.alpha.animateTo(
                                     targetValue = 0f,
-                                    animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing)
+                                    animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
                                 )
                                 activeWaves.remove(wave)
                             }
@@ -241,7 +241,7 @@ private class PressRippleNode(
  */
 @Composable
 fun rememberDelayedOnClick(
-    delayMs: Long = 140L,
+    delayMs: Long = 80L,
     onClick: () -> Unit
 ): () -> Unit {
     val scope = rememberCoroutineScope()

@@ -133,7 +133,7 @@ fun TrackRowItem(
         fallbackColor = if (isCurrentlyPlaying) Color(0x28FFFFFF) else IvidsColorTokens.HoverOverlay,
         alpha = if (isCurrentlyPlaying) 0.28f else 0.22f
     )
-    val delayedPlay = rememberDelayedOnClick(delayMs = if (metrics.isCompactMobile) 70L else 120L, onClick = onPlay)
+    val delayedPlay = rememberDelayedOnClick(delayMs = if (metrics.isCompactMobile) 50L else 75L, onClick = onPlay)
 
     Surface(
         onClick = delayedPlay,

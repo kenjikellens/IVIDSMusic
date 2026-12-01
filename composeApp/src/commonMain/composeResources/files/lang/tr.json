@@ -259,5 +259,18 @@
   "profile_remove_photo": "Kaldır",
   "clear_history": "Dinleme geçmişini temizle",
   "clear_history_desc": "Son çalınan tüm parçalar dinleme geçmişinizden kaldırılsın mı?",
-  "history_cleared": "Dinleme geçmişi temizlendi."
+  "history_cleared": "Dinleme geçmişi temizlendi.",
+  "discovery_mix": "Keşif Miksi",
+  "genre_fusion_single": "{genre} Füzyon",
+  "genre_fusion_pair": "{genre1} ve {genre2} Füzyon",
+  "more_from_artist": "{artist} - Daha Fazlası",
+  "best_of_artists": "{artist1} ve {artist2} Seçkisi",
+  "expand": "Genişlet",
+  "collapse": "Daralt",
+  "lyrics": "Şarkı Sözleri",
+  "lyrics_loading": "Şarkı sözleri yükleniyor...",
+  "lyrics_unavailable": "Bu parça için şarkı sözü bulunmuyor.",
+  "lyrics_instrumental": "Enstrümantal parça",
+  "description": "Açıklama",
+  "open_full_page": "Tam sayfayı aç"
 }

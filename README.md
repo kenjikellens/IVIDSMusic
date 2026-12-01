@@ -34,7 +34,7 @@ Ad-free, privacy-first music streaming and offline download application built wi
 .\gradlew.bat :composeApp:assembleDebug
 ```
 
-For full release packaging (`IVIDSMusic.apk`, `IVIDSMusic_PC.exe`, and `dist\IVIDSMusic_PC`), run `build.bat`.
+For full release packaging (`IVIDSMusic.apk`, `IVIDSMusic.exe`, and `dist\IVIDSMusic_PC`), run `build.bat`.
 
 ## Documentation Index
 

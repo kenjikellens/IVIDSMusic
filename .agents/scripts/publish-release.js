@@ -17,7 +17,7 @@ const { execFileSync, spawnSync } = require('child_process');
 const ROOT_DIR = path.join(__dirname, '../..');
 const ASSET_NAMES = [
     'IVIDSMusic.apk',
-    'IVIDSMusic_PC.exe',
+    'IVIDSMusic.exe',
 ];
 
 function run(command, args, options = {}) {
@@ -95,11 +95,11 @@ function releaseNotes(versionName) {
         '- **Sliding-Window Prefetch & Proactive Autoplay**: `SmartPrefetchCoordinator` pre-caches `N+1` audio bytes (Desktop MP3 cache & Android Media3 `SimpleCache`) and pre-warms `N+2` stream URLs while proactively seeding autoplay radio tracks before the current track ends.',
         '- **Persistent Video ID Cache & Singleflight Resolution**: Added SQLite `video_id_cache` (with automatic schema migration) and singleflight deduplication in `CompositeStreamResolver` to eliminate duplicate YouTube lookups.',
         '- **Unified Settings Data Management**: Consolidated Clear Audio Cache, Clear Listening History, Reset Audio Taste, and Reset to Defaults under Settings with destructive styling, confirmation dialogs, and 16-language localization.',
-        '- **Universal Single-APK Packaging**: Unified Android Mobile and Android TV into a single `IVIDSMusic.apk` alongside `IVIDSMusic_PC.exe`.',
+        '- **Universal Single-APK Packaging**: Unified Android Mobile and Android TV into a single `IVIDSMusic.apk` alongside `IVIDSMusic.exe`.',
         '',
         '### Distribution Assets',
         '- `IVIDSMusic.apk` (Universal Android Mobile & Android TV Native Compose APK)',
-        '- `IVIDSMusic_PC.exe` (Windows Desktop Native Installer)',
+        '- `IVIDSMusic.exe` (Windows Desktop Native Installer)',
     ].join('\n');
 }
 

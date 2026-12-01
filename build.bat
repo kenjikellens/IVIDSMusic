@@ -38,9 +38,9 @@ call gradlew.bat :composeApp:packageExe
 if %ERRORLEVEL% EQU 0 (
     if exist "composeApp\build\compose\binaries\main\exe\*.exe" (
         for %%f in ("composeApp\build\compose\binaries\main\exe\*.exe") do (
-            copy /Y "%%f" "IVIDSMusic_PC.exe" >nul
+            copy /Y "%%f" "IVIDSMusic.exe" >nul
         )
-        echo OK Windows installer packaged: IVIDSMusic_PC.exe
+        echo OK Windows installer packaged: IVIDSMusic.exe
     )
 ) else (
     echo [WARN] Windows installer packaging skipped or failed; standalone app remains ready at dist\IVIDSMusic_PC\IVIDS Music.exe
@@ -57,6 +57,6 @@ echo.
 echo ============================================================
 echo   SUCCESS: All native binaries built!
 echo   - Android APK (Universal): IVIDSMusic.apk
-echo   - Desktop PC Installer   : IVIDSMusic_PC.exe
+echo   - Desktop PC Installer   : IVIDSMusic.exe
 echo   - Desktop PC Portable    : dist\IVIDSMusic_PC\IVIDS Music.exe
 echo ============================================================

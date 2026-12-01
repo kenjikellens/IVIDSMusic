@@ -13,6 +13,8 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -32,6 +34,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -49,6 +53,7 @@ import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.navigation.NavTransitionType
+import com.kenjigames.ividsmusic.ui.navigation.isSubpage
 import com.kenjigames.ividsmusic.ui.player.NowPlayingSheet
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
@@ -109,16 +114,21 @@ enum class ShellMode {
 
 /**
  * Resolves the active [ShellMode] from user [layoutMode] preference, device Leanback status, and
- * unscaled viewport [widthDp].
+ * unscaled viewport [widthDp] and [heightDp] (keeping landscape phones in [ShellMode.MOBILE]).
  */
-fun resolveShellMode(layoutMode: LayoutMode, isTvDevice: Boolean, widthDp: Dp): ShellMode =
+fun resolveShellMode(
+    layoutMode: LayoutMode,
+    isTvDevice: Boolean,
+    widthDp: Dp,
+    heightDp: Dp = 900.dp
+): ShellMode =
     when (layoutMode) {
         LayoutMode.MOBILE -> ShellMode.MOBILE
         LayoutMode.DESKTOP -> ShellMode.DESKTOP
         LayoutMode.TV -> ShellMode.TV
         LayoutMode.AUTO -> when {
             isTvDevice -> ShellMode.TV
-            widthDp < 600.dp -> ShellMode.MOBILE
+            widthDp < 600.dp || heightDp < 500.dp -> ShellMode.MOBILE
             else -> ShellMode.DESKTOP
         }
     }
@@ -154,6 +164,7 @@ fun AdaptiveAppShell(
     onNowPlayingExpandedChange: ((Boolean) -> Unit)? = null,
     onOpenLikedSongs: () -> Unit = { navigator.switchRootTab(AppRoute.Library) },
     onOpenPlaylist: (Long) -> Unit = { navigator.navigateTo(AppRoute.PlaylistDetail(it)) },
+    subpagePreviewContent: (@Composable (route: AppRoute, sheetWidth: Dp, onBack: () -> Unit, onExpand: () -> Unit, onClose: () -> Unit) -> Unit)? = null,
     content: @Composable (AppRoute, ShellMode) -> Unit
 ) {
     var internalNowPlayingExpanded by remember { mutableStateOf(false) }
@@ -248,6 +259,19 @@ fun AdaptiveAppShell(
                 }
 
                 ShellMode.DESKTOP, ShellMode.TV -> {
+                    val backStack by navigator.backStack.collectAsState()
+                    val activeSubpage = currentRoute.takeIf { it.isSubpage }
+                    val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
+                    var subpageExpanded by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(activeSubpage != null) {
+                        if (activeSubpage == null) {
+                            subpageExpanded = false
+                        } else {
+                            desktopQueueOpen = false
+                        }
+                    }
+
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
@@ -257,6 +281,9 @@ fun AdaptiveAppShell(
                             .imePadding()
                     ) {
                         val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
+                        val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)
+                        val showDockedSubpage = activeSubpage != null && !subpageExpanded
+
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                                 SidebarNavigationRail(
@@ -278,14 +305,75 @@ fun AdaptiveAppShell(
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
                                     Column(modifier = Modifier.fillMaxSize()) {
                                         DesktopTopBar(
-                                            canNavigateBack = canNavigateBack,
+                                            canNavigateBack = if (showDockedSubpage) {
+                                                backStack.count { !it.isSubpage } > 1
+                                            } else {
+                                                canNavigateBack
+                                            },
                                             searchFocusTrigger = searchFocusTrigger,
                                             onBack = { navigator.navigateBack() },
                                             onSearchSubmit = onHeaderSearchSubmit,
                                             onOpenProfile = { navigator.switchRootTab(AppRoute.Profile) }
                                         )
                                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
-                                            content(currentRoute, shellMode)
+                                            if (activeSubpage != null && subpageExpanded) {
+                                                content(activeSubpage, shellMode)
+                                                DesktopExpandedSubpageBar(
+                                                    onCollapse = { subpageExpanded = false },
+                                                    onClose = { navigator.closeSubpages() },
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .padding(top = 12.dp, end = 20.dp)
+                                                )
+                                            } else {
+                                                content(baseRoute, shellMode)
+                                            }
+                                        }
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showDockedSubpage,
+                                        enter = fadeIn(tween(160)),
+                                        exit = fadeOut(tween(140)),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .background(Color.Black.copy(alpha = 0.48f))
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = { navigator.closeSubpages() }
+                                                )
+                                        )
+                                    }
+
+                                    androidx.compose.animation.AnimatedVisibility(
+                                        visible = showDockedSubpage,
+                                        enter = slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
+                                        exit = slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+                                        modifier = Modifier.align(Alignment.CenterEnd)
+                                    ) {
+                                        activeSubpage?.let { route ->
+                                            if (subpagePreviewContent != null) {
+                                                subpagePreviewContent(
+                                                    route,
+                                                    subpageSheetWidth,
+                                                    { navigator.navigateBack() },
+                                                    { subpageExpanded = true },
+                                                    { navigator.closeSubpages() }
+                                                )
+                                            } else {
+                                                DesktopSubpageSideSheet(
+                                                    sheetWidth = subpageSheetWidth,
+                                                    onBack = { navigator.navigateBack() },
+                                                    onExpand = { subpageExpanded = true },
+                                                    onClose = { navigator.closeSubpages() }
+                                                ) {
+                                                    content(route, shellMode)
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -315,7 +403,13 @@ fun AdaptiveAppShell(
                             DesktopPlayerHost(
                                 playerViewModel = playerViewModel,
                                 queueOpen = desktopQueueOpen,
-                                onToggleQueue = { desktopQueueOpen = !desktopQueueOpen },
+                                onToggleQueue = {
+                                    val opening = !desktopQueueOpen
+                                    if (opening && showDockedSubpage) {
+                                        navigator.closeSubpages()
+                                    }
+                                    desktopQueueOpen = opening
+                                },
                                 onOpenNowPlaying = { setNowPlayingExpanded(true) },
                                 onOpenArtist = { id, name ->
                                     navigator.navigateTo(AppRoute.ArtistDetail(id, name))

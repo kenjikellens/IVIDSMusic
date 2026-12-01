@@ -13,11 +13,13 @@ import com.kenjigames.ividsmusic.domain.model.EngineSnapshot
 import com.kenjigames.ividsmusic.domain.model.HistoryEntry
 import com.kenjigames.ividsmusic.domain.model.InterestScore
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
+import com.kenjigames.ividsmusic.domain.model.MetadataEntityType
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.PlaybackSessionSnapshot
 import com.kenjigames.ividsmusic.domain.model.SearchOverview
 import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.model.TrackLyrics
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.domain.model.UserPreferences
 import com.kenjigames.ividsmusic.domain.model.UserProfile
@@ -351,4 +353,21 @@ interface OfflineDownloadManager {
 
     /** Returns the current saved directory absolute path synchronously. */
     fun getSavedDirectoryPath(): String
+}
+
+/**
+ * Fetches optional song lyrics and verified editorial descriptions for tracks, albums, and artists
+ * from zero-auth public sources with in-memory TTL caching.
+ */
+interface RichMetadataRepository {
+    /** Retrieves plain and synced lyrics for [track], returning `null` if unavailable. */
+    suspend fun getLyrics(track: Track): AppResult<TrackLyrics?>
+
+    /** Retrieves a concise editorial description for [title] scoped by [entityType] and [languageCode]. */
+    suspend fun getDescription(
+        title: String,
+        artistHint: String = "",
+        entityType: MetadataEntityType,
+        languageCode: String = "en"
+    ): AppResult<String?>
 }

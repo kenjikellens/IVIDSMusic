@@ -259,5 +259,18 @@
   "profile_remove_photo": "제거",
   "clear_history": "재생 기록 지우기",
   "clear_history_desc": "최근 재생한 모든 트랙을 재생 기록에서 삭제하시겠습니까?",
-  "history_cleared": "재생 기록을 지웠습니다."
+  "history_cleared": "재생 기록을 지웠습니다.",
+  "discovery_mix": "디스커버리 믹스",
+  "genre_fusion_single": "{genre} 퓨전",
+  "genre_fusion_pair": "{genre1} & {genre2} 퓨전",
+  "more_from_artist": "{artist}의 다른 곡",
+  "best_of_artists": "{artist1} & {artist2} 베스트",
+  "expand": "확대",
+  "collapse": "축소",
+  "lyrics": "가사",
+  "lyrics_loading": "가사 불러오는 중...",
+  "lyrics_unavailable": "이 트랙의 가사를 사용할 수 없습니다.",
+  "lyrics_instrumental": "연주곡",
+  "description": "설명",
+  "open_full_page": "전체 페이지 열기"
 }

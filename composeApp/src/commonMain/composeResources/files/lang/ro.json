@@ -259,5 +259,18 @@
   "profile_remove_photo": "Elimină",
   "clear_history": "Șterge istoricul de ascultare",
   "clear_history_desc": "Elimini toate piesele redate recent din istoricul tău de ascultare?",
-  "history_cleared": "Istoricul de ascultare a fost șters."
+  "history_cleared": "Istoricul de ascultare a fost șters.",
+  "discovery_mix": "Mix Descoperire",
+  "genre_fusion_single": "Fuziune {genre}",
+  "genre_fusion_pair": "Fuziune {genre1} și {genre2}",
+  "more_from_artist": "Mai mult de la {artist}",
+  "best_of_artists": "Cele mai bune de la {artist1} și {artist2}",
+  "expand": "Extinde",
+  "collapse": "Restrânge",
+  "lyrics": "Versuri",
+  "lyrics_loading": "Se încarcă versurile...",
+  "lyrics_unavailable": "Nu există versuri disponibile pentru această piesă.",
+  "lyrics_instrumental": "Piesă instrumentală",
+  "description": "Descriere",
+  "open_full_page": "Deschide pagina completă"
 }

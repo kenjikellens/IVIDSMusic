@@ -5,7 +5,7 @@ import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.StreamPrefetcher
-import com.kenjigames.ividsmusic.domain.port.StreamResolver
+import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
 import com.kenjigames.ividsmusic.platform.AppUpdateChecker
 import com.kenjigames.ividsmusic.platform.PlatformBridge
 import com.kenjigames.ividsmusic.player.desktop.DesktopAudioPrefetcher
@@ -19,14 +19,16 @@ actual fun platformUiModule(): Module = module {
     single { PlatformBridge() }
     single { AppUpdateChecker(platformBridge = get(), json = get()) }
     single<StreamPrefetcher> {
-        val resolver = get<StreamResolver>()
+        val resolveStream = get<ResolveTrackStreamUseCase>()
         object : StreamPrefetcher {
             /** Resolves upcoming track URLs and warms the local JavaFX `.mp3` transcode cache when not already on disk. */
             override suspend fun prefetch(track: Track, preferredQuality: AudioQuality) {
-                val res = resolver.resolve(track, preferredQuality)
+                val res = resolveStream(track, preferredQuality)
                 val source = (res as? AppResult.Success)?.data
                 if (source is StreamSource.RemoteUrl) {
-                    val hint = track.videoId?.takeIf { it.isNotBlank() } ?: track.id
+                    val hint = source.videoId?.takeIf { it.isNotBlank() }
+                        ?: track.videoId?.takeIf { it.isNotBlank() }
+                        ?: track.id
                     if (!DesktopAudioPrefetcher.isCachedOnDisk(source.url, hint)) {
                         DesktopAudioPrefetcher.prefetchToMp3Cache(source.url, source.headers, hint)
                     }
@@ -35,7 +37,7 @@ actual fun platformUiModule(): Module = module {
 
             /** Resolves only the remote stream URL into the 30-minute TTL cache without transcoding audio. */
             override suspend fun prewarmUrl(track: Track, preferredQuality: AudioQuality) {
-                resolver.resolve(track, preferredQuality)
+                resolveStream(track, preferredQuality)
             }
         }
     }

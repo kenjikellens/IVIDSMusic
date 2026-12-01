@@ -218,7 +218,9 @@ class RecommendationEngine(
                     genreFusionTracks = genreFusionTracks,
                     tasteMatchTitle = tasteMatchTitle,
                     tasteMatchTracks = tasteMatchTracks,
-                    hasHistory = true
+                    hasHistory = true,
+                    genreFusionNames = primaryGenres.map { it.displayName },
+                    tasteMatchArtists = primaryArtists.map { it.displayName }
                 )
             )
         }

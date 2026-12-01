@@ -9,6 +9,7 @@ import com.kenjigames.ividsmusic.data.local.SqlScoreRepository
 import com.kenjigames.ividsmusic.data.remote.CompositeMusicDiscoveryRepository
 import com.kenjigames.ividsmusic.data.remote.DeezerApiClient
 import com.kenjigames.ividsmusic.data.remote.ItunesApiClient
+import com.kenjigames.ividsmusic.data.remote.LrclibAndWikipediaMetadataRepository
 import com.kenjigames.ividsmusic.data.stream.CompositeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.InMemoryStreamTtlCache
 import com.kenjigames.ividsmusic.data.stream.InvidiousFallbackResolver
@@ -16,6 +17,7 @@ import com.kenjigames.ividsmusic.data.stream.StreamTierResolver
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
+import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.domain.port.StreamResolver
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
@@ -62,6 +64,13 @@ val dataModule: Module = module {
         CompositeMusicDiscoveryRepository(
             deezerClient = get(),
             itunesClient = get(),
+            clockMs = ::currentEpochMillis
+        )
+    }
+    single<RichMetadataRepository> {
+        LrclibAndWikipediaMetadataRepository(
+            httpClient = get(),
+            json = get(),
             clockMs = ::currentEpochMillis
         )
     }

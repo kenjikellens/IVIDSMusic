@@ -51,7 +51,7 @@ This document defines the strict, standardized protocol for launching new releas
 - **ACTION**: You MUST push the tag and create/publish the formal release on GitHub targeting the tag `vX.Y.Z` to make it fully available for users to download. Use the professional release title and description formulated in Step 1.
 - **Isolate Source Code (GitHub Assets)**: Ensure that only the two compiled universal binaries generated at the tag root are advertised as the main release assets:
   1. `IVIDSMusic.apk` (Universal Android Mobile & Android TV native Compose APK)
-  2. `IVIDSMusic_PC.exe` (Windows Desktop native Compose/jpackage EXE)
+  2. `IVIDSMusic.exe` (Windows Desktop native Compose/jpackage EXE)
   (Note: GitHub automatically archives the orphan repository state for this tag, which due to our orphan release flow, will naturally contain ONLY these two compiled binaries and no source code).
 - **Automation Helper**: Prefer the scoped publish helper after the local orphan tag exists:
   ```powershell

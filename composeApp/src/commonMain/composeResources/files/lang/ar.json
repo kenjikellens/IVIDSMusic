@@ -259,5 +259,18 @@
   "profile_remove_photo": "إزالة",
   "clear_history": "مسح سجل الاستماع",
   "clear_history_desc": "هل تريد إزالة جميع المقاطع المشغلة مؤخراً من سجل الاستماع؟",
-  "history_cleared": "تم مسح سجل الاستماع."
+  "history_cleared": "تم مسح سجل الاستماع.",
+  "discovery_mix": "مزيج الاكتشاف",
+  "genre_fusion_single": "مزيج {genre}",
+  "genre_fusion_pair": "مزيج {genre1} و {genre2}",
+  "more_from_artist": "المزيد من {artist}",
+  "best_of_artists": "أفضل أعمال {artist1} و {artist2}",
+  "expand": "توسيع",
+  "collapse": "طي",
+  "lyrics": "كلمات الأغنية",
+  "lyrics_loading": "جاري تحميل الكلمات...",
+  "lyrics_unavailable": "لا تتوفر كلمات لهذه الأغنية.",
+  "lyrics_instrumental": "مقطع موسيقي بدون كلمات",
+  "description": "الوصف",
+  "open_full_page": "فتح الصفحة الكاملة"
 }

@@ -320,7 +320,7 @@ fun <T> IvidsSegmentedBar(
             animationSpec = tween(140, easing = FastOutSlowInEasing),
             label = "SegmentFg"
         )
-        val delayedSelect = rememberDelayedOnClick(delayMs = 110L) { onSelect(item) }
+        val delayedSelect = rememberDelayedOnClick(delayMs = 70L) { onSelect(item) }
         Box(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
@@ -393,7 +393,7 @@ fun IvidsTonalPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
     val resolvedBase = if (baseColor == IvidsColorTokens.RecessedTrough || baseColor == IvidsColorTokens.GlassSurface) {
         Color(0xFF1D1D1D)
@@ -546,7 +546,7 @@ fun IvidsIconButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val delayedClick = rememberDelayedOnClick(delayMs = 130L, onClick = onClick)
+    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
     Box(
         modifier = modifier

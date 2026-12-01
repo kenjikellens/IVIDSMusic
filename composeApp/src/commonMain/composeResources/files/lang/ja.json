@@ -259,5 +259,18 @@
   "profile_remove_photo": "削除",
   "clear_history": "再生履歴を消去",
   "clear_history_desc": "最近再生したすべての曲を再生履歴から削除しますか？",
-  "history_cleared": "再生履歴を消去しました。"
+  "history_cleared": "再生履歴を消去しました。",
+  "discovery_mix": "ディスカバリーミックス",
+  "genre_fusion_single": "{genre} フュージョン",
+  "genre_fusion_pair": "{genre1} & {genre2} フュージョン",
+  "more_from_artist": "{artist} の他の曲",
+  "best_of_artists": "{artist1} & {artist2} ベスト",
+  "expand": "拡大",
+  "collapse": "縮小",
+  "lyrics": "歌詞",
+  "lyrics_loading": "歌詞を読み込み中...",
+  "lyrics_unavailable": "この曲の歌詞は利用できません。",
+  "lyrics_instrumental": "インストゥルメンタル曲",
+  "description": "説明",
+  "open_full_page": "フルページを開く"
 }

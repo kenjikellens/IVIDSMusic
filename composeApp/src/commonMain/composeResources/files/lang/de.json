@@ -259,5 +259,18 @@
   "profile_remove_photo": "Entfernen",
   "clear_history": "Wiedergabeverlauf löschen",
   "clear_history_desc": "Alle kürzlich abgespielten Titel aus dem Wiedergabeverlauf entfernen?",
-  "history_cleared": "Wiedergabeverlauf gelöscht."
+  "history_cleared": "Wiedergabeverlauf gelöscht.",
+  "discovery_mix": "Entdecker-Mix",
+  "genre_fusion_single": "{genre}-Mix",
+  "genre_fusion_pair": "{genre1} & {genre2}-Mix",
+  "more_from_artist": "Mehr von {artist}",
+  "best_of_artists": "Das Beste von {artist1} & {artist2}",
+  "expand": "Vergrößern",
+  "collapse": "Verkleinern",
+  "lyrics": "Liedtext",
+  "lyrics_loading": "Liedtext wird geladen...",
+  "lyrics_unavailable": "Kein Liedtext für diesen Titel verfügbar.",
+  "lyrics_instrumental": "Instrumentaltitel",
+  "description": "Beschreibung",
+  "open_full_page": "Vollständige Seite öffnen"
 }

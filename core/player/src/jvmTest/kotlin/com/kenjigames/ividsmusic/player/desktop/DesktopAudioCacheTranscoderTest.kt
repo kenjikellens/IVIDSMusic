@@ -1,7 +1,13 @@
 package com.kenjigames.ividsmusic.player.desktop
 
+import kotlinx.coroutines.runBlocking
+import java.io.BufferedOutputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -81,6 +87,73 @@ class DesktopAudioCacheTranscoderTest {
             assertTrue(inFlightPart.exists())
         } finally {
             tempDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Verifies fast-start chunk streaming stops at `maxBytes` instead of downloading the entire multi-megabyte track.
+     */
+    @Test
+    fun streamRemoteChunksIntoStopsAtMaxBytesBudget() = runBlocking {
+        val totalTrackBytes = 5L * 1024L * 1024L
+        val maxBudget = 262_144L
+        val bytesServed = AtomicLong(0L)
+        val server = ServerSocket(0, 8, InetAddress.getLoopbackAddress())
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { client ->
+                        val reader = client.getInputStream().bufferedReader(Charsets.US_ASCII)
+                        var rangeHeader: String? = null
+                        reader.readLine()
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Range:", ignoreCase = true)) {
+                                rangeHeader = line.substringAfter(':').trim()
+                            }
+                        }
+                        val spec = rangeHeader?.removePrefix("bytes=")?.split('-')
+                        val start = spec?.getOrNull(0)?.toLongOrNull() ?: 0L
+                        val end = spec?.getOrNull(1)?.toLongOrNull() ?: (start + 262_143L)
+                        val count = (end - start + 1L).coerceAtMost(totalTrackBytes - start).toInt()
+                        val body = ByteArray(count) { 0x55 }
+                        bytesServed.addAndGet(count.toLong())
+                        val out = client.getOutputStream()
+                        val headers = "HTTP/1.1 206 Partial Content\r\n" +
+                            "Content-Range: bytes $start-${start + count - 1}/$totalTrackBytes\r\n" +
+                            "Content-Length: $count\r\n" +
+                            "Connection: close\r\n\r\n"
+                        out.write(headers.toByteArray(Charsets.US_ASCII))
+                        out.write(body)
+                        out.flush()
+                    }
+                } catch (_: Exception) {
+                    break
+                }
+            }
+        }.apply {
+            isDaemon = true
+            start()
+        }
+
+        try {
+            val captured = ByteArrayOutputStream()
+            BufferedOutputStream(captured).use { sink ->
+                DesktopAudioCacheTranscoder.streamRemoteChunksInto(
+                    mediaUri = "http://127.0.0.1:${server.localPort}/track.m4a",
+                    headers = emptyMap(),
+                    sink = sink,
+                    chunkSizeBytes = 262_144L,
+                    maxBytes = maxBudget,
+                )
+                sink.flush()
+            }
+            assertEquals(maxBudget.toInt(), captured.size())
+            assertEquals(maxBudget, bytesServed.get())
+        } finally {
+            runCatching { server.close() }
+            serverThread.join(1_000L)
         }
     }
 }

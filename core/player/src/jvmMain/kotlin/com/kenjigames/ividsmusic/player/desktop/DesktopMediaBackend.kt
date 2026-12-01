@@ -4,8 +4,16 @@ import javafx.beans.value.ChangeListener
 import javafx.scene.media.Media
 import javafx.scene.media.MediaPlayer
 import javafx.util.Duration
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.Closeable
+import java.io.File
+import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 
@@ -123,25 +131,8 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
             mediaUri = mediaUri,
             cacheKeyHint = cacheKeyHint,
         )
-        var progressiveProxy: ProgressiveMp3StreamProxy? = null
-        if (cachedLocalMp3Uri == null && isRemoteHttp) {
-            val candidate = DesktopAudioCacheTranscoder.openProgressiveStream(
-                mediaUri = mediaUri,
-                headers = headers,
-                cacheKeyHint = cacheKeyHint,
-            )
-            if (candidate != null) {
-                if (candidate.awaitStartupBuffer()) {
-                    progressiveProxy = candidate
-                } else {
-                    runCatching { candidate.close() }
-                }
-            }
-        }
-        val preparedLocalMp3Uri = if (cachedLocalMp3Uri != null) {
-            cachedLocalMp3Uri
-        } else if (progressiveProxy == null && !isRemoteHttp) {
-            DesktopAudioCacheTranscoder.prepareJavaFxCompatibleUri(
+        val fastStartHeadUri = if (cachedLocalMp3Uri == null && isRemoteHttp) {
+            DesktopAudioCacheTranscoder.prepareFastStartHeadMp3(
                 mediaUri = mediaUri,
                 headers = headers,
                 cacheKeyHint = cacheKeyHint,
@@ -149,7 +140,16 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         } else {
             null
         }
-        val headerProxy = if (preparedLocalMp3Uri == null && progressiveProxy == null && (isRemoteHttp || headers.isNotEmpty())) {
+        val preparedLocalMp3Uri = when {
+            cachedLocalMp3Uri != null -> cachedLocalMp3Uri
+            fastStartHeadUri == null && !isRemoteHttp -> DesktopAudioCacheTranscoder.prepareJavaFxCompatibleUri(
+                mediaUri = mediaUri,
+                headers = headers,
+                cacheKeyHint = cacheKeyHint,
+            )
+            else -> null
+        }
+        val headerProxy = if (preparedLocalMp3Uri == null && fastStartHeadUri == null && (isRemoteHttp || headers.isNotEmpty())) {
             try {
                 LocalHeaderProxy(targetUrl = mediaUri, headers = headers)
             } catch (throwable: Throwable) {
@@ -158,12 +158,12 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         } else {
             null
         }
-        val proxy: Closeable? = progressiveProxy ?: headerProxy
-        val effectiveUri = preparedLocalMp3Uri ?: progressiveProxy?.localUrl ?: headerProxy?.localUrl ?: mediaUri
+        val effectiveUri = preparedLocalMp3Uri ?: fastStartHeadUri ?: headerProxy?.localUrl ?: mediaUri
 
         return suspendCancellableCoroutine { continuation ->
             continuation.invokeOnCancellation {
-                runCatching { proxy?.close() }
+                runCatching { headerProxy?.close() }
+                deleteHeadTempFile(fastStartHeadUri)
             }
             JavaFxRuntime.runOnFxThread {
                 var media: Media? = null
@@ -174,10 +174,15 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                     val createdPlayer = MediaPlayer(createdMedia)
                     player = createdPlayer
                     val handle = JavaFxMediaHandle(
-                        media = createdMedia,
-                        player = createdPlayer,
-                        proxy = proxy,
+                        initialMedia = createdMedia,
+                        initialPlayer = createdPlayer,
+                        proxy = headerProxy,
                         callbacks = callbacks,
+                        fastStartHeadUri = fastStartHeadUri,
+                        fullRemoteUri = if (fastStartHeadUri != null) mediaUri else null,
+                        fullRemoteHeaders = headers,
+                        cacheKeyHint = cacheKeyHint,
+                        initialVolume = initialVolume,
                     )
                     if (!continuation.isActive) {
                         handle.dispose()
@@ -189,7 +194,8 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                     continuation.resume(Result.success(handle))
                 } catch (throwable: Throwable) {
                     runCatching { player?.dispose() }
-                    runCatching { proxy?.close() }
+                    runCatching { headerProxy?.close() }
+                    deleteHeadTempFile(fastStartHeadUri)
                     media?.onError = null
                     if (continuation.isActive) {
                         continuation.resume(Result.failure(throwable))
@@ -200,17 +206,40 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
     }
 
     /**
+     * Deletes a temporary `head_*.mp3` file URI if present on disk.
+     */
+    private fun deleteHeadTempFile(headUri: String?) {
+        if (headUri.isNullOrBlank() || !headUri.startsWith("file:", ignoreCase = true)) return
+        runCatching { File(URI(headUri)).delete() }
+    }
+
+    /**
      * Wraps a single JavaFX `Media` / `MediaPlayer` pair and optional [LocalHeaderProxy] for deterministic disposal.
      * Executes JavaFX control calls on the FX Application Thread and guards against post-disposal invocations.
      */
     private class JavaFxMediaHandle(
-        private val media: Media,
-        private val player: MediaPlayer,
+        initialMedia: Media,
+        initialPlayer: MediaPlayer,
         private val proxy: Closeable?,
         private val callbacks: MediaHandleCallbacks,
+        private val fastStartHeadUri: String? = null,
+        private val fullRemoteUri: String? = null,
+        private val fullRemoteHeaders: Map<String, String> = emptyMap(),
+        private val cacheKeyHint: String? = null,
+        initialVolume: Float = 1.0f,
     ) : DesktopMediaHandle {
 
         private val disposed = AtomicBoolean(false)
+        private val handleScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        @Volatile private var media: Media = initialMedia
+        @Volatile private var player: MediaPlayer = initialPlayer
+        @Volatile private var fallbackProxy: LocalHeaderProxy? = null
+        @Volatile private var isPlayingHead: Boolean = fastStartHeadUri != null
+        @Volatile private var fullMp3Uri: String? = null
+        @Volatile private var fullPrepareJob: Job? = null
+        @Volatile private var swapStarted: Boolean = false
+        @Volatile private var shouldBePlaying: Boolean = true
+        @Volatile private var currentVolume: Float = initialVolume
         @Volatile private var cachedPositionMs: Long = 0L
         @Volatile private var cachedDurationMs: Long = 0L
 
@@ -219,7 +248,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         }
 
         private val durationListener = ChangeListener<Duration> { _, _, newDuration ->
-            if (!disposed.get()) cachedDurationMs = toValidMillis(newDuration)
+            if (!disposed.get() && !isPlayingHead) cachedDurationMs = toValidMillis(newDuration)
         }
 
         private val statusListener = ChangeListener<MediaPlayer.Status> { _, _, newStatus ->
@@ -231,34 +260,158 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         }
 
         init {
-            media.onError = Runnable {
+            attachListeners(initialMedia, initialPlayer, isHead = isPlayingHead)
+            if (isPlayingHead && fullRemoteUri != null) {
+                fullPrepareJob = handleScope.launch {
+                    val prepared = DesktopAudioCacheTranscoder.prepareJavaFxCompatibleUri(
+                        mediaUri = fullRemoteUri,
+                        headers = fullRemoteHeaders,
+                        cacheKeyHint = cacheKeyHint,
+                    )
+                    if (!disposed.get()) {
+                        fullMp3Uri = prepared
+                    }
+                }
+            }
+        }
+
+        /**
+         * Attaches lifecycle, position, and completion listeners to [targetMedia] and [targetPlayer].
+         */
+        private fun attachListeners(
+            targetMedia: Media,
+            targetPlayer: MediaPlayer,
+            isHead: Boolean,
+            initialSeekOnReadyMs: Long = 0L,
+        ) {
+            targetMedia.onError = Runnable {
                 if (disposed.get()) return@Runnable
-                val error = media.error ?: IllegalStateException("JavaFX Media error")
+                val error = targetMedia.error ?: IllegalStateException("JavaFX Media error")
                 callbacks.onError(error)
             }
-            player.onError = Runnable {
+            targetPlayer.onError = Runnable {
                 if (disposed.get()) return@Runnable
-                val error = player.error ?: IllegalStateException("JavaFX MediaPlayer error")
+                val error = targetPlayer.error ?: IllegalStateException("JavaFX MediaPlayer error")
                 callbacks.onError(error)
             }
-            player.onReady = Runnable {
-                if (!disposed.get()) callbacks.onReady(durationMs())
+            targetPlayer.onReady = Runnable {
+                if (disposed.get()) return@Runnable
+                if (initialSeekOnReadyMs > 0L) {
+                    targetPlayer.seek(Duration.millis(initialSeekOnReadyMs.toDouble()))
+                    if (shouldBePlaying) {
+                        targetPlayer.play()
+                    }
+                }
+                if (!isHead) callbacks.onReady(durationMs())
             }
-            player.onPlaying = Runnable {
+            targetPlayer.onPlaying = Runnable {
                 if (!disposed.get()) callbacks.onPlaying(durationMs())
             }
-            player.onPaused = Runnable {
+            targetPlayer.onPaused = Runnable {
                 if (!disposed.get()) callbacks.onPaused()
             }
-            player.onStalled = Runnable {
+            targetPlayer.onStalled = Runnable {
                 if (!disposed.get()) callbacks.onStalled()
             }
-            player.onEndOfMedia = Runnable {
-                if (!disposed.get()) callbacks.onEndOfMedia()
+            targetPlayer.onEndOfMedia = Runnable {
+                if (disposed.get()) return@Runnable
+                if (isHead) {
+                    val handoffPos = cachedPositionMs.coerceAtLeast(toValidMillis(targetPlayer.totalDuration))
+                    triggerSwapToFullPlayer(seekMs = handoffPos)
+                } else {
+                    callbacks.onEndOfMedia()
+                }
             }
-            player.statusProperty().addListener(statusListener)
-            player.currentTimeProperty().addListener(positionListener)
-            player.totalDurationProperty().addListener(durationListener)
+            targetPlayer.statusProperty().addListener(statusListener)
+            targetPlayer.currentTimeProperty().addListener(positionListener)
+            targetPlayer.totalDurationProperty().addListener(durationListener)
+        }
+
+        /**
+         * Detaches listeners and disposes [oldMedia] / [oldPlayer] safely on the JavaFX Application Thread.
+         */
+        private fun detachAndDisposePlayer(oldMedia: Media, oldPlayer: MediaPlayer) {
+            oldMedia.onError = null
+            oldPlayer.onError = null
+            oldPlayer.onReady = null
+            oldPlayer.onPlaying = null
+            oldPlayer.onPaused = null
+            oldPlayer.onStalled = null
+            oldPlayer.onEndOfMedia = null
+            runCatching {
+                oldPlayer.statusProperty().removeListener(statusListener)
+                oldPlayer.currentTimeProperty().removeListener(positionListener)
+                oldPlayer.totalDurationProperty().removeListener(durationListener)
+            }
+            runCatching { oldPlayer.stop() }
+            runCatching { oldPlayer.dispose() }
+        }
+
+        /**
+         * Transitions playback from the 15s fast-start head file to the full cached `.mp3` at [seekMs].
+         */
+        private fun triggerSwapToFullPlayer(seekMs: Long) {
+            if (disposed.get() || swapStarted) return
+            swapStarted = true
+            handleScope.launch {
+                val job = fullPrepareJob
+                if (fullMp3Uri == null && job != null && job.isActive) {
+                    callbacks.onStalled()
+                    runCatching { job.join() }
+                }
+                var resolvedFullUri = fullMp3Uri
+                var swapProxy: LocalHeaderProxy? = null
+                if (resolvedFullUri == null && fullRemoteUri != null && !disposed.get()) {
+                    swapProxy = runCatching {
+                        LocalHeaderProxy(targetUrl = fullRemoteUri, headers = fullRemoteHeaders)
+                    }.getOrNull()
+                    resolvedFullUri = swapProxy?.localUrl
+                }
+                if (disposed.get()) {
+                    runCatching { swapProxy?.close() }
+                    return@launch
+                }
+                if (resolvedFullUri == null) {
+                    callbacks.onError(IllegalStateException("Failed to prepare full desktop audio stream"))
+                    return@launch
+                }
+                fallbackProxy = swapProxy
+                JavaFxRuntime.runOnFxThread {
+                    if (disposed.get()) {
+                        runCatching { swapProxy?.close() }
+                        return@runOnFxThread
+                    }
+                    val prevMedia = media
+                    val prevPlayer = player
+                    try {
+                        val nextMedia = Media(resolvedFullUri)
+                        val nextPlayer = MediaPlayer(nextMedia)
+                        isPlayingHead = false
+                        media = nextMedia
+                        player = nextPlayer
+                        attachListeners(nextMedia, nextPlayer, isHead = false, initialSeekOnReadyMs = seekMs)
+                        nextPlayer.volume = currentVolume.toDouble()
+                        nextPlayer.isAutoPlay = shouldBePlaying
+                        if (shouldBePlaying) {
+                            nextPlayer.play()
+                        }
+                        detachAndDisposePlayer(prevMedia, prevPlayer)
+                        deleteHeadFileIfPresent()
+                    } catch (throwable: Throwable) {
+                        runCatching { swapProxy?.close() }
+                        callbacks.onError(throwable)
+                    }
+                }
+            }
+        }
+
+        /**
+         * Deletes the temporary fast-start head `.mp3` file once swapped or disposed.
+         */
+        private fun deleteHeadFileIfPresent() {
+            val headUri = fastStartHeadUri ?: return
+            if (!headUri.startsWith("file:", ignoreCase = true)) return
+            runCatching { File(URI(headUri)).delete() }
         }
 
         /**
@@ -267,6 +420,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun play() {
             if (disposed.get()) return
+            shouldBePlaying = true
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.play()
             }
@@ -278,17 +432,22 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun pause() {
             if (disposed.get()) return
+            shouldBePlaying = false
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.pause()
             }
         }
 
         /**
-         * Seeks the JavaFX player cursor to [positionMs] milliseconds on the FX thread.
-         * Safely ignored after [dispose].
+         * Seeks the JavaFX player cursor to [positionMs] milliseconds, swapping to the full track if needed.
          */
         override fun seekTo(positionMs: Long) {
             if (disposed.get()) return
+            if (isPlayingHead && (fullMp3Uri != null || positionMs >= 8_500L)) {
+                cachedPositionMs = positionMs
+                triggerSwapToFullPlayer(seekMs = positionMs)
+                return
+            }
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.seek(Duration.millis(positionMs.toDouble()))
             }
@@ -300,6 +459,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun setVolume(volume: Float) {
             if (disposed.get()) return
+            currentVolume = volume
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.volume = volume.toDouble()
             }
@@ -311,46 +471,24 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          */
         override fun stop() {
             if (disposed.get()) return
+            shouldBePlaying = false
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.stop()
             }
         }
 
         /**
-         * Idempotently closes [LocalHeaderProxy], detaches all JavaFX listeners, and invokes `stop(); dispose()`.
-         * Guarantees native GStreamer handles are never leaked even if `stop()` raises an exception.
+         * Idempotently closes [LocalHeaderProxy], cancels background transcode, and disposes JavaFX players.
          */
         override fun dispose() {
             if (!disposed.compareAndSet(false, true)) return
-            try {
-                proxy?.close()
-            } catch (_: Exception) {
-                // Loopback proxy socket already closed.
-            }
+            fullPrepareJob?.cancel()
+            handleScope.cancel()
+            runCatching { proxy?.close() }
+            runCatching { fallbackProxy?.close() }
             JavaFxRuntime.runOnFxThread {
-                media.onError = null
-                player.onError = null
-                player.onReady = null
-                player.onPlaying = null
-                player.onPaused = null
-                player.onStalled = null
-                player.onEndOfMedia = null
-                try {
-                    player.statusProperty().removeListener(statusListener)
-                    player.currentTimeProperty().removeListener(positionListener)
-                    player.totalDurationProperty().removeListener(durationListener)
-                } catch (_: Exception) {
-                    // Status listener already detached during player teardown.
-                }
-                try {
-                    try {
-                        player.stop()
-                    } catch (_: Exception) {
-                        // Proceed unconditionally to player.dispose() below.
-                    }
-                } finally {
-                    player.dispose()
-                }
+                detachAndDisposePlayer(media, player)
+                deleteHeadFileIfPresent()
             }
         }
 

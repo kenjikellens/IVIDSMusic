@@ -29,9 +29,12 @@ internal object DesktopAudioCacheTranscoder {
     private const val CONNECT_TIMEOUT_MS = 15_000
     private const val READ_TIMEOUT_MS = 30_000
     private const val STREAM_BUFFER_BYTES = 16_384
-    private const val RANGE_CHUNK_BYTES = 1_048_576L
+    private const val RANGE_CHUNK_BYTES = 524_288L
+    private const val FAST_START_CHUNK_BYTES = 262_144L
+    private const val FAST_START_MAX_BYTES = 262_144L
+    private const val FAST_START_HEAD_SECONDS = 10
     private const val CHUNK_MAX_ATTEMPTS = 3
-    private const val FFMPEG_TIMEOUT_SECONDS = 45L
+    private const val FFMPEG_TIMEOUT_SECONDS = 90L
     private const val PROCESS_EXIT_WAIT_SECONDS = 2L
     private const val MAX_REDIRECTS = 5
     private const val MIN_VALID_MP3_BYTES = 1_024L
@@ -178,6 +181,110 @@ internal object DesktopAudioCacheTranscoder {
             cacheDir = cacheDir,
             maxCacheFiles = DEFAULT_CACHE_LIMIT,
         )
+    }
+
+    /**
+     * Transcodes only the first [seconds] (default 15s) of remote [mediaUri] into a temporary head `.mp3` `file:` URI.
+     * Allows playback to start in ~0.5-1s after fetching only the leading audio bytes instead of the full track.
+     */
+    internal suspend fun prepareFastStartHeadMp3(
+        mediaUri: String,
+        headers: Map<String, String>,
+        cacheKeyHint: String? = null,
+        seconds: Int = FAST_START_HEAD_SECONDS,
+        cacheDirOverride: File? = null,
+    ): String? {
+        if (!mediaUri.startsWith("http://", ignoreCase = true) &&
+            !mediaUri.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
+        val ffmpeg = findFfmpegExecutable() ?: return null
+        val cacheDir = resolveCacheDirectory(cacheDirOverride)
+        val key = buildCacheKey(mediaUri, cacheKeyHint)
+        val headFile = File(cacheDir, "head_${key}_${UUID.randomUUID()}.mp3")
+        return withContext(Dispatchers.IO) {
+            try {
+                val success = transcodeRemoteHeadToMp3(
+                    ffmpeg = ffmpeg,
+                    mediaUri = mediaUri,
+                    headers = headers,
+                    seconds = seconds,
+                    outputFile = headFile,
+                )
+                if (success && headFile.exists() && headFile.length() > MIN_VALID_MP3_BYTES) {
+                    headFile.toURI().toASCIIString()
+                } else {
+                    headFile.delete()
+                    null
+                }
+            } catch (cancel: CancellationException) {
+                headFile.delete()
+                throw cancel
+            } catch (_: Exception) {
+                headFile.delete()
+                null
+            }
+        }
+    }
+
+    /**
+     * Transcodes the first [seconds] of a remote HTTP(S) stream into [outputFile] using 256 KB chunks.
+     */
+    private suspend fun transcodeRemoteHeadToMp3(
+        ffmpeg: String,
+        mediaUri: String,
+        headers: Map<String, String>,
+        seconds: Int,
+        outputFile: File,
+    ): Boolean {
+        val process = ProcessBuilder(
+            ffmpeg,
+            "-y",
+            "-v",
+            "error",
+            "-i",
+            "pipe:0",
+            "-t",
+            seconds.toString(),
+            "-vn",
+            "-c:a",
+            "libmp3lame",
+            "-q:a",
+            "4",
+            outputFile.absolutePath,
+        ).start()
+
+        val stderrDrain = spawnDrainThread(process.errorStream)
+        return try {
+            runCatching {
+                BufferedOutputStream(process.outputStream, STREAM_BUFFER_BYTES * 2).use { ffmpegIn ->
+                    streamRemoteChunksInto(
+                        mediaUri = mediaUri,
+                        headers = headers,
+                        sink = ffmpegIn,
+                        chunkSizeBytes = FAST_START_CHUNK_BYTES,
+                        maxBytes = FAST_START_MAX_BYTES,
+                    )
+                    ffmpegIn.flush()
+                }
+            }
+            val finished = process.waitFor(FFMPEG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            if (!finished) {
+                terminateAndAwait(process)
+                return false
+            }
+            stderrDrain.join(500L)
+            process.exitValue() == 0
+        } catch (cancel: CancellationException) {
+            terminateAndAwait(process)
+            throw cancel
+        } catch (_: Exception) {
+            terminateAndAwait(process)
+            false
+        } finally {
+            if (process.isAlive) terminateAndAwait(process)
+        }
     }
 
     /**
@@ -355,20 +462,24 @@ internal object DesktopAudioCacheTranscoder {
      * Fetches remote audio in sequential 512 KB byte-range chunks into [sink] with up to 3 attempts per chunk.
      * Falls back to an un-ranged `GET` when a non-DASH server rejects the initial `Range` header (`403`/`416`).
      */
-    private suspend fun streamRemoteChunksInto(
+    internal suspend fun streamRemoteChunksInto(
         mediaUri: String,
         headers: Map<String, String>,
         sink: BufferedOutputStream,
+        chunkSizeBytes: Long = RANGE_CHUNK_BYTES,
+        maxBytes: Long = Long.MAX_VALUE,
     ) {
         var cursor = 0L
         var totalBytes: Long = -1L
 
-        while (totalBytes < 0L || cursor < totalBytes) {
+        while (cursor < maxBytes && (totalBytes < 0L || cursor < totalBytes)) {
             currentCoroutineContext().ensureActive()
+            val remainingBudget = maxBytes - cursor
+            val stepSize = minOf(chunkSizeBytes, remainingBudget)
             val endByte = if (totalBytes > 0L) {
-                minOf(totalBytes - 1L, cursor + RANGE_CHUNK_BYTES - 1L)
+                minOf(totalBytes - 1L, cursor + stepSize - 1L)
             } else {
-                cursor + RANGE_CHUNK_BYTES - 1L
+                cursor + stepSize - 1L
             }
             val result = fetchChunkWithRetry(
                 mediaUri = mediaUri,
@@ -399,15 +510,19 @@ internal object DesktopAudioCacheTranscoder {
     ): ChunkResult {
         val buffer = ByteArray(STREAM_BUFFER_BYTES)
         var lastError: Exception? = null
+        var resumeCursor = cursor
+        var totalWrittenForChunk = 0L
+        var discoveredTotalBytes = -1L
+
         repeat(CHUNK_MAX_ATTEMPTS) { attempt ->
             currentCoroutineContext().ensureActive()
             var conn: HttpURLConnection? = null
             var bytesWrittenThisAttempt = 0L
             try {
-                conn = followRedirects(mediaUri, headers, "bytes=$cursor-$endByte")
+                conn = followRedirects(mediaUri, headers, "bytes=$resumeCursor-$endByte")
                     ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
                 var code = conn.responseCode
-                if (cursor == 0L && (code == 403 || code == 416)) {
+                if (resumeCursor == 0L && (code == 403 || code == 416)) {
                     conn.disconnect()
                     conn = followRedirects(mediaUri, headers, rangeHeader = null)
                         ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
@@ -417,9 +532,11 @@ internal object DesktopAudioCacheTranscoder {
                     throw IOException("HTTP $code streaming $mediaUri")
                 }
                 val isFull = (code == 200)
-                val discoveredTotal = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
-                    ?: conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
-                    ?: -1L
+                if (discoveredTotalBytes < 0L) {
+                    discoveredTotalBytes = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
+                        ?: conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
+                        ?: -1L
+                }
                 conn.inputStream.use { input ->
                     while (true) {
                         currentCoroutineContext().ensureActive()
@@ -427,19 +544,20 @@ internal object DesktopAudioCacheTranscoder {
                         if (read < 0) break
                         sink.write(buffer, 0, read)
                         bytesWrittenThisAttempt += read
+                        totalWrittenForChunk += read
                     }
                 }
                 return ChunkResult(
-                    bytesWritten = bytesWrittenThisAttempt,
-                    discoveredTotalBytes = discoveredTotal,
+                    bytesWritten = totalWrittenForChunk,
+                    discoveredTotalBytes = discoveredTotalBytes,
                     isFullResponse = isFull,
                 )
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (ex: Exception) {
                 lastError = ex
-                // Only retry if no partial bytes from this chunk were already flushed to ffmpeg's pipe.
-                if (bytesWrittenThisAttempt > 0L || attempt == CHUNK_MAX_ATTEMPTS - 1) {
+                resumeCursor += bytesWrittenThisAttempt
+                if (attempt == CHUNK_MAX_ATTEMPTS - 1 || resumeCursor > endByte) {
                     throw ex
                 }
             } finally {

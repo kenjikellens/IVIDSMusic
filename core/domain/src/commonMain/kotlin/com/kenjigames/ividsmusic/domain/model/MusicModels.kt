@@ -185,7 +185,9 @@ data class RecommendationFeed(
     val genreFusionTracks: List<Track>,
     val tasteMatchTitle: String?,
     val tasteMatchTracks: List<Track>,
-    val hasHistory: Boolean
+    val hasHistory: Boolean,
+    val genreFusionNames: List<String> = emptyList(),
+    val tasteMatchArtists: List<String> = emptyList()
 )
 
 /**
@@ -198,6 +200,32 @@ data class UserProfile(
     val totalListeningSeconds: Long = 0L,
     val avatarUri: String = ""
 )
+
+/**
+ * Single timestamped lyric line parsed from LRC format (`[mm:ss.xx]`).
+ */
+data class LyricLine(
+    val timeMs: Long,
+    val text: String
+)
+
+/**
+ * Plain and optionally time-synced lyrics bundle retrieved for a track.
+ */
+data class TrackLyrics(
+    val plainText: String,
+    val syncedLines: List<LyricLine> = emptyList(),
+    val isInstrumental: Boolean = false
+)
+
+/**
+ * Distinguishes entity kinds when querying external editorial descriptions.
+ */
+enum class MetadataEntityType {
+    ARTIST,
+    ALBUM,
+    SONG
+}
 
 /**
  * Application update checking strategy selectable from the Settings screen.
