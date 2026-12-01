@@ -68,11 +68,16 @@ class ToastController {
     private var seq = 0L
 
     /**
-     * Emits a transient toast [text] banner, replacing any currently visible banner.
+     * Emits a transient toast [text] banner for informational actions while routing errors silently
+     * into [AppErrorLog] so long diagnostics remain inspectable without 1-second popups.
      */
     fun show(text: String, isError: Boolean = false) {
+        if (isError) {
+            AppErrorLog.record(text)
+            return
+        }
         seq += 1L
-        _current.value = ToastMessage(id = seq, text = text, isError = isError)
+        _current.value = ToastMessage(id = seq, text = text, isError = false)
     }
 
     /**

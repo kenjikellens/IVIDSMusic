@@ -159,6 +159,13 @@ class SettingsViewModel(
     }
 
     /**
+     * Shows a brief non-error confirmation toast such as clipboard copy confirmation.
+     */
+    fun notifyStatus(message: String) {
+        toastController.show(message)
+    }
+
+    /**
      * Downloads and launches the platform update package for the currently discovered release.
      */
     fun downloadAndInstallUpdate() {

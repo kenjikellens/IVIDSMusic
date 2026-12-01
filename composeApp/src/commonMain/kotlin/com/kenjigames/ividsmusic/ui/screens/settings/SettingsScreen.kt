@@ -12,19 +12,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
@@ -56,17 +62,22 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.platform.AppUpdateState
+import com.kenjigames.ividsmusic.ui.components.AppErrorLog
 import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
+import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.formatByteSize
 import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
 import com.kenjigames.ividsmusic.ui.components.ividsPressRipple
@@ -96,6 +107,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val errorEntries by AppErrorLog.entries.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
 
@@ -346,6 +358,15 @@ fun SettingsScreen(
                     onClick = { viewModel.setResetDefaultsConfirmOpen(true) }
                 )
             }
+            item(key = "row_error_log") {
+                SettingsListRow(
+                    icon = Icons.Rounded.BugReport,
+                    title = strings["error_log"],
+                    subtitle = strings.format("error_log_count", "count" to errorEntries.size.toString()),
+                    horizontalPadding = rowHPad,
+                    onClick = { onOpenSection(SettingsSection.ERROR_LOG) }
+                )
+            }
 
             item(key = "div_about") {
                 HorizontalDivider(color = IvidsColorTokens.HairlineSubtle, modifier = Modifier.padding(vertical = 8.dp))
@@ -383,6 +404,8 @@ fun SettingsDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    val errorEntries by AppErrorLog.entries.collectAsState()
+    val clipboardManager = LocalClipboardManager.current
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
     val rowHPad = if (metrics.isCompactMobile) 16.dp else 20.dp
@@ -394,6 +417,7 @@ fun SettingsDetailScreen(
         SettingsSection.INTERFACE_SCALE -> strings["interface_scale"]
         SettingsSection.AUDIO_QUALITY -> strings["default_quality"]
         SettingsSection.UPDATE_MODE -> strings["update_mode"]
+        SettingsSection.ERROR_LOG -> strings["error_log"]
     }
 
     /** Commits [applySelection] immediately and slides back cleanly after 90ms visual feedback. */
@@ -467,6 +491,88 @@ fun SettingsDetailScreen(
                             horizontalPadding = rowHPad,
                             onClick = { commitAndPop { viewModel.setUpdateMode(mode) } }
                         )
+                    }
+                }
+                SettingsSection.ERROR_LOG -> {
+                    item(key = "error_log_actions") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = rowHPad, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IvidsPrimaryButton(
+                                onClick = {
+                                    clipboardManager.setText(AnnotatedString(AppErrorLog.formatAll(errorEntries)))
+                                    viewModel.notifyStatus(strings["copied_to_clipboard"])
+                                },
+                                enabled = errorEntries.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(16.dp))
+                                Text(strings["copy_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
+                            }
+                            IvidsTonalPill(
+                                onClick = { AppErrorLog.clear() },
+                                enabled = errorEntries.isNotEmpty(),
+                                hoverStyle = IvidsHoverStyle.DESTRUCTIVE,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                            ) {
+                                Text(strings["clear_log"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.DangerCoral)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+                    if (errorEntries.isEmpty()) {
+                        item(key = "error_log_empty") {
+                            Text(
+                                text = strings["error_log_empty"],
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.padding(horizontal = rowHPad, vertical = 14.dp)
+                            )
+                        }
+                    } else {
+                        items(errorEntries, key = { it.id }) { entry ->
+                            androidx.compose.material3.Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0x14FFFFFF),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = rowHPad, vertical = 5.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.Top,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    SelectionContainer(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = entry.message,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = IvidsColorTokens.ChalkInk
+                                        )
+                                    }
+                                    IvidsIconButton(
+                                        onClick = {
+                                            clipboardManager.setText(AnnotatedString(entry.message))
+                                            viewModel.notifyStatus(strings["copied_to_clipboard"])
+                                        },
+                                        size = 34.dp
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.ContentCopy,
+                                            contentDescription = strings["copy"],
+                                            tint = IvidsColorTokens.ChalkInk,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

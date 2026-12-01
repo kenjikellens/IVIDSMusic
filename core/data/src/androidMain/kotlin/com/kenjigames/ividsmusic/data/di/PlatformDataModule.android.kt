@@ -85,7 +85,7 @@ actual fun platformDataModule(directories: AppStorageDirectories): Module = modu
     single<StreamTierResolver>(named(PRIMARY_STREAM_EXTRACTOR_QUALIFIER)) { get<NewPipeStreamResolver>() }
     single<YouTubeMetadataPreviewer> { get<NewPipeStreamResolver>() }
 
-    single<PlatformStreamFallback> { AndroidStreamFallback() }
+    single<PlatformStreamFallback> { AndroidStreamFallback(httpClient = get(), json = get()) }
     single<AudioTranscoder> { AndroidNoOpTranscoder() }
 
     single<PlaybackSessionRepository> {

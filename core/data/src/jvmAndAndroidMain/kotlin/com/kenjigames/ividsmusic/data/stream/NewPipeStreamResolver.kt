@@ -49,7 +49,10 @@ class OkHttpNewPipeDownloader(
         val okBuilder = okhttp3.Request.Builder()
             .url(request.url())
             .method(request.httpMethod(), requestBody)
-            .header("User-Agent", USER_AGENT)
+        val hasUserAgent = request.headers().keys.any { it.equals("User-Agent", ignoreCase = true) }
+        if (!hasUserAgent) {
+            okBuilder.header("User-Agent", USER_AGENT)
+        }
 
         for ((headerName, values) in request.headers()) {
             for (value in values) {

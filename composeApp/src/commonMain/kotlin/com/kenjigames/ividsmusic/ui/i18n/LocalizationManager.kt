@@ -123,7 +123,14 @@ data class AppStrings(
             "check_updates_desc" to "A new version of IVIDS Music is ready to download.",
             "update_main_available" to "New Main Build Available",
             "update_main_desc" to "Main branch build ({sha}) is newer than release {release}.",
-            "update_opened_browser" to "Update download opened in your browser"
+            "update_opened_browser" to "Update download opened in your browser",
+            "error_log" to "Error Log",
+            "error_log_empty" to "No errors logged yet.",
+            "error_log_count" to "{count} logged entries",
+            "copy_all" to "Copy All",
+            "copied_to_clipboard" to "Copied to clipboard",
+            "clear_log" to "Clear Log",
+            "copy" to "Copy"
         )
     }
 }

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
 Packages the compiled Compose Desktop distributable into a single standalone runnable IVIDSMusic.exe (<100 MB) at workspace root.
 #>
@@ -142,7 +142,8 @@ try {
                 $updatedCfg.Add("[JavaOptions]")
                 $updatedCfg.Add("java-options=-Divids.build.epoch=$buildEpochMs")
             }
-            Set-Content -Path $cfgPath -Value $updatedCfg -Encoding UTF8
+            $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+            [System.IO.File]::WriteAllLines($cfgPath, $updatedCfg, $utf8NoBom)
         }
 
         $usedIcons = Get-ReferencedIconClasses -AppJarDir $appDir

@@ -20,6 +20,7 @@ import com.kenjigames.ividsmusic.domain.port.StreamPrefetcher
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
+import com.kenjigames.ividsmusic.ui.components.AppErrorLog
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.theme.ColorExtractor
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
@@ -571,11 +572,13 @@ class PlayerViewModel(
                 throw cancel
             } catch (error: Exception) {
                 if (sessionId == playbackSessionSeq) {
+                    val msg = error.message ?: "Playback error"
+                    AppErrorLog.record(msg)
                     _uiState.update {
                         it.copy(
                             isResolving = false,
                             isBuffering = false,
-                            errorMessage = error.message ?: "Playback error"
+                            errorMessage = msg
                         )
                     }
                 }
@@ -605,6 +608,7 @@ class PlayerViewModel(
                     lastEngineError = null
                 } else if (hasNewEngineError) {
                     lastEngineError = incomingError
+                    AppErrorLog.record(incomingError)
                 }
                 val ignoreStaleVolume = System.currentTimeMillis() - lastVolumeAdjustMs < 400L
 
