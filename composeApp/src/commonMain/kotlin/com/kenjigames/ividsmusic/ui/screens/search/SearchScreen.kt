@@ -653,7 +653,6 @@ private fun LazyListScope.searchAlbumsShelf(
                         title = album.title,
                         subtitle = album.artist,
                         artworkUrl = album.coverUrl,
-                        badgeText = album.releaseYear?.toString(),
                         onClick = { onOpenAlbum(album.id) },
                         contextMenuItems = listOf(
                             CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }
@@ -700,7 +699,6 @@ private fun LazyListScope.searchAlbumsGrid(
                     title = album.title,
                     subtitle = album.artist,
                     artworkUrl = album.coverUrl,
-                    badgeText = album.releaseYear?.toString(),
                     onClick = { onOpenAlbum(album.id) },
                     contextMenuItems = listOf(
                         CardContextMenuAction(strings["view_artist"]) { onOpenArtist(album.artistId, album.artist) }

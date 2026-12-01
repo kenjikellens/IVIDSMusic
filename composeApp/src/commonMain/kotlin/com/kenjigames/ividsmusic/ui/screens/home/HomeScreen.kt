@@ -423,7 +423,6 @@ private fun LazyListScope.topAlbumsShelf(
                         title = album.title,
                         subtitle = album.artist,
                         artworkUrl = album.coverUrl,
-                        badgeText = album.releaseYear?.toString(),
                         onClick = { onOpenAlbum(album.id) }
                     )
                 }
