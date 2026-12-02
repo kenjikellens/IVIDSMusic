@@ -301,5 +301,9 @@
     "artist_no_tracks": "이 아티스트의 트랙을 찾을 수 없습니다.",
     "view_list": "목록",
     "view_grid": "그리드",
-    "discover_more": "더 찾아보기"
+    "discover_more": "더 찾아보기",
+    "clear_discovery_cache": "곡 및 검색 캐시 지우기",
+    "clear_discovery_cache_desc": "캐시된 차트와 검색 결과를 초기화하여 새 곡을 불러옵니다.",
+    "discovery_cache_cleared": "곡 및 검색 캐시를 지웠습니다",
+    "view_card": "카드"
 }

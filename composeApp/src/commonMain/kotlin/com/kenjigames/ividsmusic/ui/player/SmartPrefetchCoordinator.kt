@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.ui.player
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.StreamPrefetcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,10 +51,22 @@ class SmartPrefetchCoordinator(
         windowJob = scope.launch {
             if (delayMs > 0L) delay(delayMs)
             if (primary.id != activeTrackId) {
-                runCatching { prefetcher.prefetch(primary, quality) }
+                try {
+                    prefetcher.prefetch(primary, quality)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // Best-effort prefetch; playback resolves live if prefetch fails.
+                }
             }
             if (secondary != null && secondary.id != activeTrackId && secondary.id != primary.id) {
-                runCatching { prefetcher.prewarmUrl(secondary, quality) }
+                try {
+                    prefetcher.prewarmUrl(secondary, quality)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // Best-effort URL prewarm.
+                }
             }
         }
     }
@@ -67,7 +80,13 @@ class SmartPrefetchCoordinator(
         prewarmJob?.cancel()
         prewarmJob = scope.launch {
             delay(ENTRY_PREWARM_DEBOUNCE_MS)
-            runCatching { prefetcher.prewarmUrl(track, quality) }
+            try {
+                prefetcher.prewarmUrl(track, quality)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Best-effort URL prewarm.
+            }
         }
     }
 

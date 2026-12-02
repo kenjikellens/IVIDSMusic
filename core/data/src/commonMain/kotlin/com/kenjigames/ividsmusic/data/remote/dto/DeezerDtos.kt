@@ -29,7 +29,9 @@ data class DeezerListResponse<T>(
 @Serializable
 data class DeezerGenreDto(
     val id: Long = 0L,
-    val name: String = ""
+    val name: String = "",
+    @SerialName("picture_medium") val pictureMedium: String? = null,
+    @SerialName("picture_big") val pictureBig: String? = null
 )
 
 /**

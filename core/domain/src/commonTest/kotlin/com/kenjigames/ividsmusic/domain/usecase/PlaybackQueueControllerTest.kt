@@ -151,4 +151,30 @@ class PlaybackQueueControllerTest {
         controller.setRepeatMode(RepeatMode.ONE)
         assertEquals(listOf("3"), controller.peekUpcoming(2).map { it.id })
     }
+
+    /** Verifies canMoveToPreviousTrack and originalQueue snapshot restore preserve shuffle/unshuffle safely. */
+    @Test
+    fun previousBoundaryAndOriginalQueueSnapshotRestoreWorkCleanly() {
+        val controller = PlaybackQueueController(Random(11))
+        controller.setQueue(tracks, startIndex = 0)
+        assertFalse(controller.canMoveToPreviousTrack())
+
+        controller.setRepeatMode(RepeatMode.ALL)
+        assertTrue(controller.canMoveToPreviousTrack())
+
+        controller.setRepeatMode(RepeatMode.OFF)
+        controller.toggleShuffle()
+        val snapshot = PlaybackSessionSnapshot(
+            queue = controller.state.value.queue,
+            currentIndex = 0,
+            isShuffleEnabled = true,
+            repeatMode = RepeatMode.OFF,
+            originalQueue = controller.snapshotOriginalQueue()
+        )
+
+        val restored = PlaybackQueueController(Random(11))
+        restored.restoreState(snapshot)
+        assertFalse(restored.toggleShuffle())
+        assertEquals(listOf("1", "2", "3", "4"), restored.state.value.queue.map { it.id })
+    }
 }

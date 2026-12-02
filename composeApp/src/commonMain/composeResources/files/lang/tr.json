@@ -301,5 +301,9 @@
     "artist_no_tracks": "Bu sanatçı için parça bulunamadı.",
     "view_list": "Liste",
     "view_grid": "Izgara",
-    "discover_more": "Daha fazlasını keşfet"
+    "discover_more": "Daha fazlasını keşfet",
+    "clear_discovery_cache": "Şarkı ve arama önbelleğini temizle",
+    "clear_discovery_cache_desc": "Yeni şarkıların görünmesi için önbellekteki listeleri ve aramaları yenileyin.",
+    "discovery_cache_cleared": "Şarkı ve arama önbelleği temizlendi",
+    "view_card": "Kart"
 }

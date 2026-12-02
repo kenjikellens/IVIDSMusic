@@ -80,8 +80,10 @@ import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
 import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
+import com.kenjigames.ividsmusic.ui.components.IvidsExpandChevronsIcon
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
+import com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
@@ -461,6 +463,11 @@ private fun rememberSongPreviewSpec(
         onArtworkResolved(null)
 
         val local = libraryRepository.getTrack(trackId)
+        if (local != null) {
+            track = local
+            onArtworkResolved(local.coverUrl)
+            isLoadingTrack = false
+        }
         val remote = discoveryRepository.getTrackDetails(trackId).getOrNull()
         val resolved = remote ?: local
         track = resolved
@@ -870,21 +877,14 @@ private fun PreviewArtworkHeader(
                 .background(IvidsColorTokens.RecessedTrough),
             contentAlignment = Alignment.Center
         ) {
-            if (!artworkUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = artworkUrl,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = if (isCircularArtwork) Icons.Rounded.Person else Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = IvidsColorTokens.SlateMuted,
-                    modifier = Modifier.size(44.dp)
-                )
-            }
+            IvidsArtworkImage(
+                artworkUrl = artworkUrl,
+                contentDescription = title,
+                loaderSize = 44.dp,
+                fallbackIcon = if (isCircularArtwork) Icons.Rounded.Person else Icons.Rounded.MusicNote,
+                fallbackIconSize = 44.dp,
+                modifier = Modifier.fillMaxSize()
+            )
         }
         if (eyebrow.isNotBlank()) {
             Text(

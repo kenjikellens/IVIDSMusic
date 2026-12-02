@@ -14,7 +14,6 @@ import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,13 +59,23 @@ class SongDetailViewModel(
     }
 
     /**
-     * Fetches track details from remote API (falling back to SQLite if offline), artist profile,
-     * album metadata, editorial description, related tracks, and artist albums concurrently.
+     * Fetches track details from local SQLite first and remote API next, then loads artist profile,
+     * album metadata, editorial description, and related tracks progressively as each completes.
      */
     fun load() {
         scope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val localTrack = libraryRepository.getTrack(trackId)
+            if (localTrack != null) {
+                _uiState.update {
+                    it.copy(
+                        track = localTrack,
+                        isLoading = false,
+                        errorMessage = null
+                    )
+                }
+            }
+
             val remoteRes = discoveryRepository.getTrackDetails(trackId)
             val resolvedTrack = remoteRes.getOrNull() ?: localTrack
 
@@ -76,46 +85,48 @@ class SongDetailViewModel(
                 return@launch
             }
 
+            _uiState.update {
+                it.copy(
+                    track = resolvedTrack,
+                    isLoading = false,
+                    errorMessage = null
+                )
+            }
+
             val languageCode = localizationManager?.strings?.value?.language?.code ?: "en"
-            val relatedJob = async { discoveryRepository.getRelatedTracks(resolvedTrack.id).getOrNull().orEmpty() }
-            val artistJob = async {
-                if (resolvedTrack.artistId.isNotBlank() || resolvedTrack.artist.isNotBlank()) {
+            launch {
+                val related = discoveryRepository.getRelatedTracks(resolvedTrack.id).getOrNull().orEmpty()
+                _uiState.update { it.copy(similarTracks = related) }
+            }
+            launch {
+                val artistDetails = if (resolvedTrack.artistId.isNotBlank() || resolvedTrack.artist.isNotBlank()) {
                     discoveryRepository.getArtistDetails(resolvedTrack.artistId, resolvedTrack.artist).getOrNull()
                 } else {
                     null
                 }
+                val artistAlbums = artistDetails?.albums.orEmpty()
+                val matchedAlbum = artistAlbums.firstOrNull { it.id == resolvedTrack.albumId }
+                    ?: if (resolvedTrack.albumId.isNotBlank()) {
+                        discoveryRepository.getAlbumDetails(resolvedTrack.albumId).getOrNull()?.album
+                    } else {
+                        null
+                    }
+                _uiState.update {
+                    it.copy(
+                        artist = artistDetails?.artist,
+                        album = matchedAlbum,
+                        artistAlbums = artistAlbums
+                    )
+                }
             }
-            val descriptionJob = async {
-                richMetadataRepository?.getDescription(
+            launch {
+                val description = richMetadataRepository?.getDescription(
                     title = resolvedTrack.title,
                     artistHint = resolvedTrack.artist,
                     entityType = MetadataEntityType.SONG,
                     languageCode = languageCode
                 )?.getOrNull()
-            }
-
-            val related = relatedJob.await()
-            val artistDetails = artistJob.await()
-            val artistAlbums = artistDetails?.albums.orEmpty()
-            val matchedAlbum = artistAlbums.firstOrNull { it.id == resolvedTrack.albumId }
-                ?: if (resolvedTrack.albumId.isNotBlank()) {
-                    discoveryRepository.getAlbumDetails(resolvedTrack.albumId).getOrNull()?.album
-                } else {
-                    null
-                }
-            val description = descriptionJob.await()
-
-            _uiState.update {
-                it.copy(
-                    track = resolvedTrack,
-                    artist = artistDetails?.artist,
-                    album = matchedAlbum,
-                    description = description,
-                    similarTracks = related,
-                    artistAlbums = artistAlbums,
-                    isLoading = false,
-                    errorMessage = null
-                )
+                _uiState.update { it.copy(description = description) }
             }
         }
     }

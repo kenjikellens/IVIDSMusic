@@ -11,6 +11,7 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.screens.album.AlbumViewModel
 import com.kenjigames.ividsmusic.ui.screens.artist.ArtistViewModel
 import com.kenjigames.ividsmusic.ui.screens.downloader.DownloaderViewModel
+import com.kenjigames.ividsmusic.ui.screens.genre.GenreViewModel
 import com.kenjigames.ividsmusic.ui.screens.home.HomeViewModel
 import com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel
 import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailViewModel
@@ -92,7 +93,12 @@ fun uiModule(): Module = module {
             appUpdateChecker = get(),
             platformBridge = get(),
             toastController = get(),
-            libraryRepository = get()
+            libraryRepository = get(),
+            discoveryRepository = get(),
+            onDiscoveryCacheCleared = {
+                get<HomeViewModel>().refresh()
+                get<SearchViewModel>().refreshDiscovery()
+            }
         )
     } onClose { it?.dispose() }
 
@@ -125,6 +131,12 @@ fun uiModule(): Module = module {
             playlistId = playlistId,
             libraryRepository = get(),
             toastController = get()
+        )
+    }
+    factory { (genreName: String) ->
+        GenreViewModel(
+            genreName = genreName,
+            discoveryRepository = get()
         )
     }
 }

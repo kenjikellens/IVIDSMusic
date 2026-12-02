@@ -1,9 +1,13 @@
 package com.kenjigames.ividsmusic.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -21,9 +25,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
@@ -37,9 +47,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,13 +60,15 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
@@ -243,7 +257,7 @@ fun MusicCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -309,121 +323,9 @@ fun MusicCard(
 }
 
 /**
- * Compact horizontal Spotify-style quick-pick tile with leading 56dp artwork or icon, bold title,
- * and hover-revealed play button on a borderless neutral charcoal surface.
- */
-@Composable
-fun SpotifyQuickPickTile(
-    title: String,
-    artworkUrl: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    subtitle: String? = null,
-    leadingIcon: ImageVector = Icons.Rounded.MusicNote,
-    leadingIconTint: Color = IvidsColorTokens.SlateMuted,
-    onPlayClick: (() -> Unit)? = null
-) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isHovered by interactionSource.collectIsHoveredAsState()
-    val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
-    val playAlpha by animateFloatAsState(
-        targetValue = if (isHovered) 1f else 0f,
-        animationSpec = tween(140, easing = FastOutSlowInEasing),
-        label = "QuickPickPlayAlpha"
-    )
-
-    val quickPickHoverColor = rememberArtworkHoverColor(
-        artworkUrl = artworkUrl,
-        fallbackColor = IvidsColorTokens.HoverOverlay,
-        alpha = 0.24f
-    )
-    Surface(
-        onClick = delayedClick,
-        interactionSource = interactionSource,
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF181818),
-        modifier = modifier
-            .fillMaxWidth()
-            .height(58.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.975f)
-            .pointerHoverIcon(PointerIcon.Hand)
-            .tvFocusable(shape = RoundedCornerShape(10.dp))
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .ividsHoverZoom(
-                    hovered = isHovered,
-                    shape = RoundedCornerShape(10.dp),
-                    hoverColor = quickPickHoverColor
-                ),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .background(IvidsColorTokens.GlassSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                if (!artworkUrl.isNullOrBlank()) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = leadingIconTint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = IvidsColorTokens.ChalkInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IvidsColorTokens.SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-            if (onPlayClick != null && playAlpha > 0.02f) {
-                IvidsPlayCircleButton(
-                    isPlaying = false,
-                    isBuffering = false,
-                    contentDescription = "Play $title",
-                    onClick = onPlayClick,
-                    size = 36.dp,
-                    iconSize = 20.dp,
-                    modifier = Modifier
-                        .padding(end = 10.dp)
-                        .graphicsLayer { alpha = playAlpha }
-                )
-            }
-        }
-    }
-}
-
-/**
- * Renders the adaptive Living Album Hero banner using [BlurredArtworkBackdrop], stacking content
- * cleanly on compact mobile viewports with expandable `... more` overflow text for long titles
- * and subtitles, optional [secondaryIcon], and [FlowRow] CTAs.
+ * Renders the adaptive Living Album Hero banner using [BlurredArtworkBackdrop], placing either an
+ * optional dismiss button or an expanded-subpage collapse control from [LocalExpandedSubpageCollapse]
+ * in the top-right corner of the hero container while reading [LocalLayoutMetrics] and [LocalStrings].
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -447,6 +349,8 @@ fun LivingAlbumHero(
 ) {
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val strings = LocalStrings.current
+    val onCollapseSubpage = LocalExpandedSubpageCollapse.current
+    val hasTopRightAction = onDismiss != null || onCollapseSubpage != null
     val cornerRadius = if (compact || isCompactMobile) 18.dp else 24.dp
 
     Surface(
@@ -474,9 +378,9 @@ fun LivingAlbumHero(
                 } else {
                     MaterialTheme.typography.displaySmall
                 }
-                val titleModifier = if (onDismiss != null && (isCompactMobile || artworkUrl.isNullOrBlank())) {
+                val titleModifier = if (hasTopRightAction && (isCompactMobile || artworkUrl.isNullOrBlank())) {
                     Modifier.padding(end = 36.dp)
-                } else if (onDismiss != null) {
+                } else if (hasTopRightAction) {
                     Modifier.padding(end = 32.dp)
                 } else {
                     Modifier
@@ -610,10 +514,11 @@ fun LivingAlbumHero(
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
                         Box(modifier = Modifier.fillMaxWidth()) {
-                            AsyncImage(
-                                model = artworkUrl,
+                            IvidsArtworkImage(
+                                artworkUrl = artworkUrl,
                                 contentDescription = title,
-                                contentScale = ContentScale.Crop,
+                                loaderSize = if (compact) 34.dp else 42.dp,
+                                fallbackIcon = null,
                                 modifier = Modifier
                                     .size(if (compact) 84.dp else 118.dp)
                                     .align(Alignment.CenterStart)
@@ -642,10 +547,11 @@ fun LivingAlbumHero(
                     horizontalArrangement = Arrangement.spacedBy(if (compact) 18.dp else 24.dp)
                 ) {
                     if (!artworkUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = artworkUrl,
+                        IvidsArtworkImage(
+                            artworkUrl = artworkUrl,
                             contentDescription = title,
-                            contentScale = ContentScale.Crop,
+                            loaderSize = if (compact) 36.dp else 46.dp,
+                            fallbackIcon = null,
                             modifier = Modifier
                                 .size(if (compact) 104.dp else 144.dp)
                                 .shadow(
@@ -662,7 +568,7 @@ fun LivingAlbumHero(
                 }
             }
 
-            // Place dismiss button last so it always stays above foreground layout in z-order.
+            // Place top-right action last so it always stays inside the hero container above content.
             if (onDismiss != null) {
                 IvidsIconButton(
                     onClick = onDismiss,
@@ -676,7 +582,143 @@ fun LivingAlbumHero(
                         tint = IvidsColorTokens.ChalkInk.copy(alpha = 0.85f)
                     )
                 }
+            } else if (onCollapseSubpage != null) {
+                IvidsExpandedSubpageCollapseButton(
+                    onCollapse = onCollapseSubpage,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                )
             }
+        }
+    }
+}
+
+/**
+ * Reusable horizontal carousel wrapping [LazyRow] with hover-revealed circular left/right
+ * navigation buttons on desktop so mouse users can scroll categories smoothly.
+ */
+@Composable
+fun IvidsCarouselRow(
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(8.dp),
+    arrowSize: Dp = 40.dp,
+    state: LazyListState = rememberLazyListState(),
+    content: LazyListScope.() -> Unit
+) {
+    val metrics = LocalLayoutMetrics.current
+    val scope = rememberCoroutineScope()
+    var isPointerInside by remember { mutableStateOf(false) }
+    val canScrollBackward by remember(state) { derivedStateOf { state.canScrollBackward } }
+    val canScrollForward by remember(state) { derivedStateOf { state.canScrollForward } }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(
+                if (metrics.useDesktopPointerStyle) {
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                when (event.type) {
+                                    PointerEventType.Enter,
+                                    PointerEventType.Move -> isPointerInside = true
+                                    PointerEventType.Exit -> isPointerInside = false
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        LazyRow(
+            state = state,
+            contentPadding = contentPadding,
+            horizontalArrangement = horizontalArrangement,
+            modifier = Modifier.fillMaxWidth(),
+            content = content
+        )
+
+        if (metrics.useDesktopPointerStyle) {
+            val scrollStepPx = (state.layoutInfo.viewportSize.width * 0.72f).coerceAtLeast(320f)
+
+            Box(modifier = Modifier.matchParentSize()) {
+                AnimatedVisibility(
+                    visible = isPointerInside && canScrollBackward,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 10.dp)
+                ) {
+                    CarouselArrowButton(
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                        contentDescription = "Scroll left",
+                        size = arrowSize,
+                        onClick = { scope.launch { state.animateScrollBy(-scrollStepPx) } }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = isPointerInside && canScrollForward,
+                    enter = fadeIn(tween(150)),
+                    exit = fadeOut(tween(150)),
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 10.dp)
+                ) {
+                    CarouselArrowButton(
+                        icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                        contentDescription = "Scroll right",
+                        size = arrowSize,
+                        onClick = { scope.launch { state.animateScrollBy(scrollStepPx) } }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Circular floating scroll-chevron button rendered on the edges of [IvidsCarouselRow] during
+ * desktop pointer hover.
+ */
+@Composable
+private fun CarouselArrowButton(
+    icon: ImageVector,
+    contentDescription: String,
+    size: Dp = 40.dp,
+    onClick: () -> Unit
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    Surface(
+        onClick = onClick,
+        interactionSource = interactionSource,
+        shape = CircleShape,
+        color = IvidsColorTokens.AbyssRail.copy(alpha = 0.92f),
+        shadowElevation = 10.dp,
+        modifier = Modifier
+            .size(size)
+            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.92f)
+            .pointerHoverIcon(PointerIcon.Hand)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .ividsHoverZoom(hovered = isHovered, shape = CircleShape, style = IvidsHoverStyle.NEUTRAL),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = IvidsColorTokens.ChalkInk,
+                modifier = Modifier.size(size * 0.6f)
+            )
         }
     }
 }

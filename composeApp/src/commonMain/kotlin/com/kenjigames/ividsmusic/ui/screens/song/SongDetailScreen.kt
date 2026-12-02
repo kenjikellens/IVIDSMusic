@@ -56,6 +56,7 @@ import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
 import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
@@ -110,7 +111,6 @@ fun SongDetailScreen(
     )
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -258,9 +258,9 @@ fun SongDetailScreen(
                                 color = IvidsColorTokens.ChalkInk,
                                 modifier = Modifier.padding(horizontal = gutter)
                             )
-                            LazyRow(
+                            IvidsCarouselRow(
                                 contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.artistAlbums, key = { "sa_${it.id}" }) { album ->
                                     MusicCard(
@@ -440,21 +440,14 @@ private fun SongContextCard(
                     .background(IvidsColorTokens.RecessedTrough),
                 contentAlignment = Alignment.Center
             ) {
-                if (artworkUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = artworkUrl,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    Icon(
-                        imageVector = if (isCircular) Icons.Rounded.Person else Icons.Rounded.Album,
-                        contentDescription = null,
-                        tint = IvidsColorTokens.SlateMuted,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                    artworkUrl = artworkUrl,
+                    contentDescription = title,
+                    loaderSize = 24.dp,
+                    fallbackIcon = if (isCircular) Icons.Rounded.Person else Icons.Rounded.Album,
+                    fallbackIconSize = 24.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(

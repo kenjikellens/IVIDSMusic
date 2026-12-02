@@ -97,6 +97,7 @@ private fun resolveMobileHeaderTitle(route: AppRoute, strings: AppStrings): Stri
     is AppRoute.PlaylistDetail -> strings["playlists"]
     is AppRoute.ArtistDetail -> route.artistName.ifBlank { strings["artists"] }
     is AppRoute.AlbumDetail -> strings["albums"]
+    is AppRoute.GenreDetail -> route.genreName
     is AppRoute.SongDetail -> strings["song"]
     is AppRoute.Queue -> strings["queue"]
 }
@@ -352,16 +353,14 @@ internal fun MiniPlayerBar(
                             .background(IvidsColorTokens.RecessedTrough),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (track.coverUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = track.coverUrl,
-                                contentDescription = track.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(Icons.Rounded.MusicNote, null, tint = IvidsColorTokens.SlateMuted)
-                        }
+                        com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                            artworkUrl = track.coverUrl,
+                            contentDescription = track.title,
+                            loaderSize = 20.dp,
+                            fallbackIcon = Icons.Rounded.MusicNote,
+                            fallbackIconSize = 20.dp,
+                            modifier = Modifier.fillMaxSize()
+                        )
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         IvidsMarqueeText(

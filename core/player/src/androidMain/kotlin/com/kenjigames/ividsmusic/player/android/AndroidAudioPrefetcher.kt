@@ -11,9 +11,11 @@ import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /**
  * Pre-warms Media3's 500 MB [AudioCacheProvider] `SimpleCache` with the leading bytes of upcoming tracks.
@@ -25,16 +27,12 @@ object AndroidAudioPrefetcher {
     private const val DEFAULT_PREFETCH_BYTES: Long = 3L * 1024L * 1024L
 
     private val sharedOkHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(15L, TimeUnit.SECONDS)
-            .readTimeout(20L, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        AndroidNetworkGuard.buildSafeStreamingClient(readTimeoutSeconds = 20L)
     }
 
     /**
      * Downloads up to [maxBytes] (default 3 MB) of [mediaUri] into Media3's [SimpleCache] on [Dispatchers.IO].
-     * Safe no-op for non-HTTP URIs and propagates [CancellationException] after cancelling [CacheWriter].
+     * Enforces SSRF URL validation and cancels the underlying [CacheWriter] immediately upon coroutine cancellation.
      */
     suspend fun prefetchToSimpleCache(
         context: Context,
@@ -42,11 +40,7 @@ object AndroidAudioPrefetcher {
         headers: Map<String, String>,
         maxBytes: Long = DEFAULT_PREFETCH_BYTES,
     ) {
-        if (!mediaUri.startsWith("http://", ignoreCase = true) &&
-            !mediaUri.startsWith("https://", ignoreCase = true)
-        ) {
-            return
-        }
+        val safeUri = AndroidNetworkGuard.validatePublicHttpUri(mediaUri)?.toString() ?: return
 
         val cache = AudioCacheProvider.getCache(context.applicationContext)
         val resolvingFactory = ResolvingDataSource.Factory(
@@ -61,7 +55,7 @@ object AndroidAudioPrefetcher {
             .createDataSource()
 
         val dataSpec = DataSpec.Builder()
-            .setUri(Uri.parse(mediaUri))
+            .setUri(Uri.parse(safeUri))
             .setPosition(0L)
             .setLength(maxBytes)
             .build()
@@ -69,7 +63,15 @@ object AndroidAudioPrefetcher {
         val writer = CacheWriter(cacheDataSource, dataSpec, null, null)
         withContext(Dispatchers.IO) {
             try {
-                writer.cache()
+                suspendCancellableCoroutine { continuation ->
+                    continuation.invokeOnCancellation { writer.cancel() }
+                    try {
+                        writer.cache()
+                        if (continuation.isActive) continuation.resume(Unit)
+                    } catch (t: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(t)
+                    }
+                }
             } catch (cancel: CancellationException) {
                 writer.cancel()
                 throw cancel

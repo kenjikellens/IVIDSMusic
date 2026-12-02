@@ -301,5 +301,9 @@
     "artist_no_tracks": "لم يتم العثور على مقاطع لهذا الفنان.",
     "view_list": "قائمة",
     "view_grid": "شبكة",
-    "discover_more": "اكتشف المزيد"
+    "discover_more": "اكتشف المزيد",
+    "clear_discovery_cache": "مسح ذاكرة الأغاني والبحث",
+    "clear_discovery_cache_desc": "تحديث القوائم ونتائج البحث المخزنة مؤقتًا لإظهار أغانٍ جديدة.",
+    "discovery_cache_cleared": "تم مسح ذاكرة الأغاني والبحث",
+    "view_card": "بطاقة"
 }

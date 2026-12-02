@@ -31,7 +31,7 @@ import kotlin.math.abs
 @Immutable
 data class IvidsLayoutMetrics(
     val isCompactMobile: Boolean = false,
-    val screenHorizontalPadding: Dp = 24.dp,
+    val screenHorizontalPadding: Dp = 32.dp,
     val contentBottomClearance: Dp = 104.dp,
     val cardWidth: Dp = 176.dp,
     val showTouchPlayFab: Boolean = false,

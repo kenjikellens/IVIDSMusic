@@ -17,7 +17,6 @@ import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -42,12 +41,9 @@ internal object DesktopAudioCacheTranscoder {
     private const val DEFAULT_USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
     private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-    private val keyLocks = ConcurrentHashMap<String, Mutex>()
+    private val keyStripes = Array(64) { Mutex() }
 
-    /**
-     * Locates `ffmpeg.exe` across managed user tools, packaged app resources, working/parent dirs, WinGet, and `PATH`.
-     * Returns the absolute executable path or `null` when `ffmpeg` is not installed.
-     */
+    /** Locates `ffmpeg.exe` across managed user tools, packaged app resources, dev resources, WinGet, and `PATH` (no bare CWD probing). */
     internal fun findFfmpegExecutable(): String? {
         val candidates = mutableListOf<File>()
         System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { localAppData ->
@@ -59,12 +55,9 @@ internal object DesktopAudioCacheTranscoder {
         }
         System.getProperty("user.dir")?.takeIf { it.isNotBlank() }?.let { userDir ->
             val current = File(userDir)
-            candidates.add(File(current, "ffmpeg.exe"))
             candidates.add(File(current, "resources/windows/ffmpeg.exe"))
             candidates.add(File(current, "composeApp/resources/windows/ffmpeg.exe"))
             current.parentFile?.let { parent ->
-                candidates.add(File(parent, "ffmpeg.exe"))
-                candidates.add(File(parent, "resources/windows/ffmpeg.exe"))
                 candidates.add(File(parent, "composeApp/resources/windows/ffmpeg.exe"))
             }
         }
@@ -257,7 +250,7 @@ internal object DesktopAudioCacheTranscoder {
 
         val stderrDrain = spawnDrainThread(process.errorStream)
         return try {
-            runCatching {
+            try {
                 BufferedOutputStream(process.outputStream, STREAM_BUFFER_BYTES * 2).use { ffmpegIn ->
                     streamRemoteChunksInto(
                         mediaUri = mediaUri,
@@ -268,6 +261,10 @@ internal object DesktopAudioCacheTranscoder {
                     )
                     ffmpegIn.flush()
                 }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Best-effort head feed stopped; let ffmpeg finish flushing partial head bytes or exit.
             }
             val finished = process.waitFor(FFMPEG_TIMEOUT_SECONDS, TimeUnit.SECONDS)
             if (!finished) {
@@ -308,7 +305,7 @@ internal object DesktopAudioCacheTranscoder {
             return targetFile.toURI().toASCIIString()
         }
 
-        val lock = keyLocks.computeIfAbsent(key) { Mutex() }
+        val lock = keyStripes[(key.hashCode() and Int.MAX_VALUE) % keyStripes.size]
         return lock.withLock {
             withContext(Dispatchers.IO) {
                 if (targetFile.exists() && targetFile.isFile && targetFile.length() > MIN_VALID_MP3_BYTES) {
@@ -365,6 +362,20 @@ internal object DesktopAudioCacheTranscoder {
         for (stale in cached.drop(maxFiles)) {
             stale.delete()
         }
+    }
+
+    /**
+     * Deletes orphaned `head_*.mp3` and `*.part.mp3` temporary files left behind by prior crashes or forced exits.
+     */
+    internal fun cleanupTransientFiles(cacheDirOverride: File? = null) {
+        val cacheDir = resolveCacheDirectory(cacheDirOverride)
+        if (!cacheDir.exists() || !cacheDir.isDirectory) return
+        cacheDir.listFiles { file ->
+            file.isFile && (
+                (file.name.startsWith("head_", ignoreCase = true) && file.name.endsWith(".mp3", ignoreCase = true)) ||
+                    file.name.endsWith(".part.mp3", ignoreCase = true)
+                )
+        }?.forEach { it.delete() }
     }
 
     /**
@@ -468,6 +479,7 @@ internal object DesktopAudioCacheTranscoder {
         sink: BufferedOutputStream,
         chunkSizeBytes: Long = RANGE_CHUNK_BYTES,
         maxBytes: Long = Long.MAX_VALUE,
+        allowPrivateHosts: Boolean = false,
     ) {
         var cursor = 0L
         var totalBytes: Long = -1L
@@ -487,6 +499,7 @@ internal object DesktopAudioCacheTranscoder {
                 cursor = cursor,
                 endByte = endByte,
                 sink = sink,
+                allowPrivateHosts = allowPrivateHosts,
             )
             if (totalBytes < 0L && result.discoveredTotalBytes > 0L) {
                 totalBytes = result.discoveredTotalBytes
@@ -507,6 +520,7 @@ internal object DesktopAudioCacheTranscoder {
         cursor: Long,
         endByte: Long,
         sink: BufferedOutputStream,
+        allowPrivateHosts: Boolean = false,
     ): ChunkResult {
         val buffer = ByteArray(STREAM_BUFFER_BYTES)
         var lastError: Exception? = null
@@ -519,12 +533,12 @@ internal object DesktopAudioCacheTranscoder {
             var conn: HttpURLConnection? = null
             var bytesWrittenThisAttempt = 0L
             try {
-                conn = followRedirects(mediaUri, headers, "bytes=$resumeCursor-$endByte")
+                conn = followRedirects(mediaUri, headers, "bytes=$resumeCursor-$endByte", allowPrivateHosts)
                     ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
                 var code = conn.responseCode
                 if (resumeCursor == 0L && (code == 403 || code == 416)) {
                     conn.disconnect()
-                    conn = followRedirects(mediaUri, headers, rangeHeader = null)
+                    conn = followRedirects(mediaUri, headers, rangeHeader = null, allowPrivateHosts = allowPrivateHosts)
                         ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
                     code = conn.responseCode
                 }
@@ -569,16 +583,19 @@ internal object DesktopAudioCacheTranscoder {
 
     /**
      * Validates [startUrl] and opens an upstream HTTP `GET` connection following up to [MAX_REDIRECTS] hops via [DesktopNetworkGuard].
-     * Strips CRLF characters from all forwarded headers and blocks public-to-private redirect hops.
+     * Strips CRLF characters and drops sensitive credential headers on cross-origin redirects.
      */
     private fun followRedirects(
         startUrl: String,
         headers: Map<String, String>,
         rangeHeader: String?,
+        allowPrivateHosts: Boolean = false,
     ): HttpURLConnection? {
-        val initialUri = DesktopNetworkGuard.validateHttpUri(startUrl, allowPrivateHosts = true) ?: return null
-        var currentUrl = initialUri.toString()
+        var currentUri = DesktopNetworkGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateHosts) ?: return null
+        val initialHost = currentUri.host?.lowercase().orEmpty()
         repeat(MAX_REDIRECTS + 1) { hop ->
+            val currentUrl = currentUri.toString()
+            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
             val conn = (URI(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
@@ -586,8 +603,8 @@ internal object DesktopAudioCacheTranscoder {
                 readTimeout = READ_TIMEOUT_MS
                 setRequestProperty("User-Agent", DEFAULT_USER_AGENT)
                 for ((name, value) in headers) {
-                    val cleanName = DesktopNetworkGuard.sanitizeHeaderValue(name)
-                    if (cleanName.isNotEmpty()) {
+                    val cleanName = DesktopNetworkGuard.sanitizeHeaderName(name)
+                    if (cleanName.isNotEmpty() && (sameOrigin || !DesktopNetworkGuard.isSensitiveCrossOriginHeader(cleanName))) {
                         setRequestProperty(cleanName, DesktopNetworkGuard.sanitizeHeaderValue(value))
                     }
                 }
@@ -601,7 +618,7 @@ internal object DesktopAudioCacheTranscoder {
                 conn.disconnect()
                 if (location.isNullOrBlank()) return null
                 val nextUri = DesktopNetworkGuard.validateRedirectTarget(currentUrl, location) ?: return null
-                currentUrl = nextUri.toString()
+                currentUri = nextUri
                 return@repeat
             }
             return conn

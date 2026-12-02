@@ -301,5 +301,9 @@
     "artist_no_tracks": "Nenhuma faixa encontrada para este artista.",
     "view_list": "Lista",
     "view_grid": "Grade",
-    "discover_more": "Descobrir mais"
+    "discover_more": "Descobrir mais",
+    "clear_discovery_cache": "Limpar cache de músicas",
+    "clear_discovery_cache_desc": "Atualizar paradas e buscas em cache para exibir novas músicas.",
+    "discovery_cache_cleared": "Cache de músicas limpo",
+    "view_card": "Cartão"
 }

@@ -38,6 +38,8 @@ class OkHttpNewPipeDownloader(
      */
     @Throws(IOException::class)
     override fun execute(request: Request): Response {
+        val safeUri = NetworkSecurityGuard.validateHttpUri(request.url(), allowPrivateHosts = false)
+            ?: throw IOException("Blocked unsafe NewPipe request URL")
         val bodyBytes = request.dataToSend()
         val requestBody = if (bodyBytes != null) {
             val contentType = request.headers()["Content-Type"]?.firstOrNull()?.toMediaTypeOrNull()
@@ -47,7 +49,7 @@ class OkHttpNewPipeDownloader(
         }
 
         val okBuilder = okhttp3.Request.Builder()
-            .url(request.url())
+            .url(safeUri.toString())
             .method(request.httpMethod(), requestBody)
         val hasUserAgent = request.headers().keys.any { it.equals("User-Agent", ignoreCase = true) }
         if (!hasUserAgent) {
@@ -55,8 +57,10 @@ class OkHttpNewPipeDownloader(
         }
 
         for ((headerName, values) in request.headers()) {
+            val cleanName = NetworkSecurityGuard.sanitizeHeaderName(headerName)
+            if (cleanName.isEmpty()) continue
             for (value in values) {
-                okBuilder.addHeader(headerName, value)
+                okBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(value))
             }
         }
 
@@ -65,7 +69,7 @@ class OkHttpNewPipeDownloader(
             for ((name, value) in okResponse.headers) {
                 responseHeaders.getOrPut(name) { mutableListOf() }.add(value)
             }
-            val bodyString = okResponse.body?.string() ?: ""
+            val bodyString = readBoundedOkHttpBody(okResponse.body)
             return Response(
                 okResponse.code,
                 okResponse.message,
@@ -76,7 +80,33 @@ class OkHttpNewPipeDownloader(
         }
     }
 
+    /**
+     * Reads [body] up to [MAX_RESPONSE_BYTES] UTF-8 bytes so malformed pages cannot exhaust JVM/Android memory.
+     */
+    private fun readBoundedOkHttpBody(body: okhttp3.ResponseBody?): String {
+        if (body == null) return ""
+        val declared = body.contentLength()
+        if (declared > MAX_RESPONSE_BYTES) {
+            throw IOException("NewPipe response exceeds $MAX_RESPONSE_BYTES bytes")
+        }
+        val stream = body.byteStream()
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16_384)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read < 0) break
+            total += read
+            if (total > MAX_RESPONSE_BYTES) {
+                throw IOException("NewPipe response exceeds $MAX_RESPONSE_BYTES bytes")
+            }
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray().decodeToString()
+    }
+
     companion object {
+        private const val MAX_RESPONSE_BYTES = 10 * 1024 * 1024
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     }
@@ -103,7 +133,7 @@ class NewPipeStreamResolver(
     ): AppResult<StreamSource.RemoteUrl> = withContext(ioDispatcher) {
         try {
             ensureInitialized()
-            val videoUrl = track.videoId?.takeIf { it.isNotBlank() }?.let { id ->
+            val videoUrl = track.videoId?.let(::extractYouTubeVideoId)?.let { id ->
                 "https://www.youtube.com/watch?v=$id"
             } ?: searchBestMatchingVideoUrl(track)
             ?: return@withContext AppResult.Failure(
@@ -210,7 +240,7 @@ class NewPipeStreamResolver(
 
     private fun ensureInitialized() {
         if (initialized.get()) return
-        synchronized(this) {
+        synchronized(initLock) {
             if (!initialized.get()) {
                 NewPipe.init(downloader, Localization("US", "en"))
                 initialized.set(true)
@@ -266,9 +296,12 @@ class NewPipeStreamResolver(
 
         val resolvedKbps = normalizeBitrateKbps(chosen.averageBitrate).takeIf { it > 0 } ?: preferredQuality.kbps
         val mime = chosen.format?.mimeType ?: "audio/mp4"
+        val validatedStreamUrl = NetworkSecurityGuard.validateHttpUri(chosen.content, allowPrivateHosts = false)
+            ?.toString()
+            ?: return AppResult.Failure(DomainError.StreamNotFound("Blocked unsafe NewPipe stream URL"))
         return AppResult.Success(
             StreamSource.RemoteUrl(
-                url = chosen.content,
+                url = validatedStreamUrl,
                 mimeType = mime,
                 videoId = extractYouTubeVideoId(videoUrl) ?: extractor.id,
                 quality = AudioQuality.fromKbps(resolvedKbps),
@@ -291,6 +324,7 @@ class NewPipeStreamResolver(
     }
 
     companion object {
+        private val initLock = Any()
         private val initialized = AtomicBoolean(false)
     }
 }

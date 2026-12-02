@@ -62,6 +62,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,16 +71,24 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.TrackSortOption
 import com.kenjigames.ividsmusic.ui.i18n.AppStrings
+import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
@@ -339,6 +348,57 @@ fun IvidsSegmentChip(
 }
 
 /**
+ * Compact borderless icon-only segmented button pairing [IvidsSegmentChip] selection styling and
+ * `75% -> 100%` [ividsHoverZoom] with accessible [contentDescription].
+ */
+@Composable
+fun IvidsSegmentIconChip(
+    icon: ImageVector,
+    contentDescription: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val baseBg = if (selected) IvidsColorTokens.ChalkInk else Color(0x1AFFFFFF)
+    val fg by animateColorAsState(
+        targetValue = if (selected) IvidsColorTokens.ObsidianStage else IvidsColorTokens.ChalkInk,
+        animationSpec = tween(140, easing = FastOutSlowInEasing),
+        label = "SegmentIconFg"
+    )
+    val delayedSelect = rememberDelayedOnClick(delayMs = 70L, onClick = onClick)
+
+    Box(
+        modifier = modifier
+            .size(width = 38.dp, height = 34.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(baseBg)
+            .ividsHoverZoom(
+                hovered = !selected && isHovered,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.94f)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .hoverable(interactionSource)
+            .tvFocusable(shape = RoundedCornerShape(8.dp))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(if (selected) IvidsHoverStyle.ON_LIGHT else IvidsHoverStyle.NEUTRAL),
+                onClick = delayedSelect
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = fg,
+            modifier = Modifier.size(19.dp)
+        )
+    }
+}
+
+/**
  * Renders a horizontal segmented filter bar using [IvidsSegmentChip]s with optional trailing chip.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -393,7 +453,7 @@ fun <T> IvidsSegmentedBar(
 
 /**
  * Tonal pill button pairing a base fill with semantic [hoverStyle] (or explicit [hoverColor]) and
- * the shared `0% -> 100%` [ividsHoverZoom] animation plus hand cursor and TV focus handling.
+ * the shared `75% -> 100%` [ividsHoverZoom] animation plus hand cursor and TV focus handling.
  */
 @Composable
 fun IvidsTonalPill(
@@ -650,21 +710,26 @@ fun IvidsSelectableDialogItem(
 }
 
 /**
- * Centers page content cleanly inside [maxWidth] on widescreen monitors so settings, downloader,
- * profile, and discovery pages preserve ergonomic reading measure without ultrawide stretching.
+ * Constrains page content to [maxWidth] when specified, or fills full available width on desktop
+ * and mobile when [maxWidth] is [Dp.Unspecified].
  */
 @Composable
 fun FramedScreenContainer(
     modifier: Modifier = Modifier,
-    maxWidth: Dp = 880.dp,
+    maxWidth: Dp = Dp.Unspecified,
     content: @Composable BoxScope.() -> Unit
 ) {
     Box(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.TopCenter
     ) {
+        val innerModifier = if (maxWidth != Dp.Unspecified) {
+            Modifier.widthIn(max = maxWidth).fillMaxWidth()
+        } else {
+            Modifier.fillMaxWidth()
+        }
         Box(
-            modifier = Modifier.widthIn(max = maxWidth).fillMaxWidth(),
+            modifier = innerModifier,
             content = content
         )
     }
@@ -959,5 +1024,79 @@ fun TrackTableHeader(
             Spacer(modifier = Modifier.width(trailingWidth))
         }
         HorizontalDivider(color = IvidsColorTokens.HairlineSubtle)
+    }
+}
+
+/**
+ * Provides an optional collapse callback when a Desktop subpage is expanded to full width so
+ * hero containers and subpage headers can render an inline collapse button directly inside the page.
+ */
+val LocalExpandedSubpageCollapse = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * Draws two pure 90-degree corner chevrons pointing outward when collapsed ([expanded] = false)
+ * and inward when expanded ([expanded] = true) without relying on platform icon fonts.
+ */
+@Composable
+fun IvidsExpandChevronsIcon(
+    expanded: Boolean,
+    tint: Color,
+    contentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    Canvas(
+        modifier = modifier.semantics {
+            this.contentDescription = contentDescription
+        }
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = Stroke(
+            width = (size.minDimension * 0.11f).coerceAtLeast(1.8.dp.toPx()),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+        val path = Path().apply {
+            if (expanded) {
+                moveTo(w * 0.56f, h * 0.14f)
+                lineTo(w * 0.56f, h * 0.44f)
+                lineTo(w * 0.86f, h * 0.44f)
+                moveTo(w * 0.14f, h * 0.56f)
+                lineTo(w * 0.44f, h * 0.56f)
+                lineTo(w * 0.44f, h * 0.86f)
+            } else {
+                moveTo(w * 0.48f, h * 0.16f)
+                lineTo(w * 0.84f, h * 0.16f)
+                lineTo(w * 0.84f, h * 0.52f)
+                moveTo(w * 0.16f, h * 0.48f)
+                lineTo(w * 0.16f, h * 0.84f)
+                lineTo(w * 0.52f, h * 0.84f)
+            }
+        }
+        drawPath(path = path, color = tint, style = stroke)
+    }
+}
+
+/**
+ * Renders the inline circular collapse icon button inside an expanded subpage container,
+ * invoking [onCollapse] and reading localized semantics from [LocalStrings].
+ */
+@Composable
+fun IvidsExpandedSubpageCollapseButton(
+    onCollapse: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    IvidsIconButton(
+        onClick = onCollapse,
+        size = 40.dp,
+        modifier = modifier
+    ) {
+        IvidsExpandChevronsIcon(
+            expanded = true,
+            tint = IvidsColorTokens.ChalkInk.copy(alpha = 0.9f),
+            contentDescription = strings["collapse"],
+            modifier = Modifier.size(20.dp)
+        )
     }
 }

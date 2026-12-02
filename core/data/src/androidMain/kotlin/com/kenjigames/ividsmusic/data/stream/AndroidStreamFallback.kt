@@ -8,7 +8,6 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
@@ -62,7 +61,7 @@ class AndroidStreamFallback(
         track: Track,
         preferredQuality: AudioQuality
     ): AppResult<StreamSource.RemoteUrl> {
-        val knownVideoId = track.videoId?.takeIf { it.isNotBlank() }
+        val knownVideoId = track.videoId?.let(::extractYouTubeVideoId)
         if (knownVideoId != null) {
             return resolveVideoIdAcrossMirrors(knownVideoId, preferredQuality)
         }
@@ -149,7 +148,7 @@ class AndroidStreamFallback(
             parameter("filter", "music_songs")
         }
         if (!response.status.isSuccess()) return null
-        val payload = json.decodeFromString<PipedSearchResponseDto>(response.bodyAsText())
+        val payload = json.decodeFromString<PipedSearchResponseDto>(readBoundedResponseText(response))
         val ids = payload.items.mapNotNull { item ->
             val vid = extractYouTubeVideoId(item.url.orEmpty()) ?: return@mapNotNull null
             vid to item.duration
@@ -165,19 +164,23 @@ class AndroidStreamFallback(
         videoId: String,
         preferredQuality: AudioQuality
     ): AppResult<StreamSource.RemoteUrl> {
-        val response = httpClient.get("$instance/streams/$videoId")
+        val safeVideoId = extractYouTubeVideoId(videoId)
+            ?: return AppResult.Failure(DomainError.Validation("Invalid YouTube video ID"))
+        val response = httpClient.get("$instance/streams/$safeVideoId")
         if (!response.status.isSuccess()) {
             return AppResult.Failure(
                 DomainError.Network("Piped HTTP ${response.status.value} from $instance", response.status.value)
             )
         }
-        val details = json.decodeFromString<PipedStreamsResponseDto>(response.bodyAsText())
-        val valid = details.audioStreams.filter {
-            !it.url.isNullOrBlank() &&
-                (it.url.startsWith("https://", ignoreCase = true) || it.url.startsWith("http://", ignoreCase = true))
+        val details = json.decodeFromString<PipedStreamsResponseDto>(readBoundedResponseText(response))
+        val valid = details.audioStreams.mapNotNull { stream ->
+            val validated = NetworkSecurityGuard.validateHttpUri(stream.url.orEmpty(), allowPrivateHosts = false)
+                ?.toString()
+                ?: return@mapNotNull null
+            stream.copy(url = validated)
         }
         if (valid.isEmpty()) {
-            return AppResult.Failure(DomainError.StreamNotFound("No audio stream returned by Piped ($instance)"))
+            return AppResult.Failure(DomainError.StreamNotFound("No safe audio stream returned by Piped ($instance)"))
         }
         val m4aPool = valid.filter {
             it.mimeType?.contains("audio/mp4", ignoreCase = true) == true

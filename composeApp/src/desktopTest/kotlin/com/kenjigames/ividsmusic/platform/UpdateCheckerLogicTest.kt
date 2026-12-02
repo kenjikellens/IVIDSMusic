@@ -117,4 +117,15 @@ class UpdateCheckerLogicTest {
         assertFalse(releaseUpgrade.isDeveloperBuild)
         assertEquals("v0.3.1", releaseUpgrade.version)
     }
+
+    /** Verifies update URL validator rejects cleartext HTTP, userinfo, and untrusted non-GitHub hosts. */
+    @Test
+    fun trustedUpdateUrlValidatorRequiresHttpsGitHubHosts() {
+        assertTrue(isValidTrustedUpdateUrl("https://github.com/kenjikellens/IVIDSMusic/releases/download/v0.3.1/IVIDSMusic.apk"))
+        assertTrue(isValidTrustedUpdateUrl("https://objects.githubusercontent.com/github-production-release-asset/123"))
+        assertFalse(isValidTrustedUpdateUrl("http://github.com/kenjikellens/IVIDSMusic/releases/latest"))
+        assertFalse(isValidTrustedUpdateUrl("https://evil.example.com/IVIDSMusic.apk"))
+        assertFalse(isValidTrustedUpdateUrl("https://user:pass@github.com/kenjikellens/IVIDSMusic"))
+        assertFalse(isValidExternalHttpUrl("https://user:pass@example.com/file"))
+    }
 }

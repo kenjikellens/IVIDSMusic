@@ -7,10 +7,12 @@ import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -35,9 +37,10 @@ class YtDlpDesktopResolver(
         track: Track,
         preferredQuality: AudioQuality
     ): AppResult<StreamSource.RemoteUrl> {
-        val knownWatchUrl = track.videoId?.takeIf { it.isNotBlank() }?.let { "https://www.youtube.com/watch?v=$it" }
-            ?: videoUrlLookup?.invoke(track)
-        val resolvedVideoId = track.videoId?.takeIf { it.isNotBlank() }
+        val safeVideoId = track.videoId?.let(::extractYouTubeVideoId)
+        val knownWatchUrl = safeVideoId?.let { "https://www.youtube.com/watch?v=$it" }
+            ?: videoUrlLookup?.invoke(track)?.takeIf { NetworkSecurityGuard.validateHttpUri(it, allowPrivateHosts = false) != null }
+        val resolvedVideoId = safeVideoId
             ?: knownWatchUrl?.let(::extractYouTubeVideoId)
         val target = knownWatchUrl ?: "ytsearch1:${buildYouTubeSearchQuery(track)}"
         return executeYtDlpUrlLookup(target, resolvedVideoId, preferredQuality)
@@ -83,15 +86,16 @@ class YtDlpDesktopResolver(
                     .mapNotNull { line ->
                         runCatching { json.decodeFromString<YtDlpDumpItemDto>(line) }.getOrNull()
                     }
-                    .filter { !it.id.isNullOrBlank() && !it.title.isNullOrBlank() }
-                    .map { item ->
+                    .mapNotNull { item ->
+                        val validId = item.id?.let(::extractYouTubeVideoId) ?: return@mapNotNull null
+                        val title = item.title?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
                         Track(
-                            id = "yt_${item.id}",
-                            title = item.title.orEmpty(),
+                            id = "yt_$validId",
+                            title = title,
                             artist = item.channel ?: item.uploader ?: "YouTube",
                             coverUrl = item.thumbnail.orEmpty(),
                             durationSeconds = item.duration?.toInt()?.coerceAtLeast(0) ?: 0,
-                            videoId = item.id
+                            videoId = validId
                         )
                     }
                     .toList()
@@ -140,9 +144,11 @@ class YtDlpDesktopResolver(
             is ProcessOutcome.Success -> {
                 val resolvedUrl = outcome.stdout.lineSequence()
                     .map { it.trim() }
-                    .firstOrNull { it.startsWith("http://") || it.startsWith("https://") }
+                    .firstNotNullOfOrNull { line ->
+                        NetworkSecurityGuard.validateHttpUri(line, allowPrivateHosts = false)?.toString()
+                    }
                 if (resolvedUrl == null) {
-                    AppResult.Failure(DomainError.StreamNotFound("yt-dlp returned no playable URL"))
+                    AppResult.Failure(DomainError.StreamNotFound("yt-dlp returned no safe playable URL"))
                 } else {
                     AppResult.Success(
                         StreamSource.RemoteUrl(
@@ -159,32 +165,34 @@ class YtDlpDesktopResolver(
         }
     }
 
-    private fun runProcess(command: List<String>, waitSeconds: Long): ProcessOutcome {
+    /**
+     * Executes [command] with cooperative coroutine cancellation, bounded stdout/stderr drains, and forced termination on timeout.
+     */
+    private suspend fun runProcess(command: List<String>, waitSeconds: Long): ProcessOutcome {
         var process: Process? = null
         return try {
             process = ProcessBuilder(command)
                 .redirectErrorStream(false)
                 .start()
 
-            // Read stdout and stderr before/while waiting so pipe buffers never deadlock
             var stdoutText = ""
             var stderrText = ""
             val outThread = Thread {
-                stdoutText = process.inputStream.bufferedReader().use { it.readText() }
+                stdoutText = readBoundedStream(process.inputStream)
             }.apply { isDaemon = true; start() }
             val errThread = Thread {
-                stderrText = process.errorStream.bufferedReader().use { it.readText() }
+                stderrText = readBoundedStream(process.errorStream)
             }.apply { isDaemon = true; start() }
 
             val deadlineMs = System.currentTimeMillis() + waitSeconds * 1_000L
             while (process.isAlive) {
                 if (System.currentTimeMillis() >= deadlineMs) {
-                    process.destroyForcibly()
+                    terminateAndDrain(process, outThread, errThread)
                     return ProcessOutcome.Failure(
                         DomainError.ProcessFailure("yt-dlp timed out after ${waitSeconds}s")
                     )
                 }
-                Thread.sleep(50L)
+                delay(50L)
             }
 
             outThread.join(1_000L)
@@ -202,6 +210,7 @@ class YtDlpDesktopResolver(
             }
         } catch (cancel: CancellationException) {
             process?.destroyForcibly()
+            process?.let { runCatching { it.waitFor(2L, TimeUnit.SECONDS) } }
             throw cancel
         } catch (error: Exception) {
             process?.destroyForcibly()
@@ -215,7 +224,42 @@ class YtDlpDesktopResolver(
         }
     }
 
-    /** Resolves `yt-dlp.exe` prioritizing managed user tools, then bundled resources, working dirs, and PATH. */
+    /**
+     * Forcibly terminates [process], awaits handle release briefly, and joins stdout/stderr drain threads.
+     */
+    private fun terminateAndDrain(process: Process, outThread: Thread, errThread: Thread) {
+        process.destroyForcibly()
+        runCatching { process.waitFor(2L, TimeUnit.SECONDS) }
+        runCatching { process.inputStream.close() }
+        runCatching { process.errorStream.close() }
+        runCatching { outThread.join(500L) }
+        runCatching { errThread.join(500L) }
+    }
+
+    /**
+     * Reads [stream] up to [MAX_PROCESS_OUTPUT_BYTES] UTF-8 bytes so runaway subprocess output cannot exhaust memory.
+     */
+    private fun readBoundedStream(stream: InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8_192)
+        var total = 0
+        return runCatching {
+            stream.use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (total < MAX_PROCESS_OUTPUT_BYTES) {
+                        val toWrite = minOf(read, MAX_PROCESS_OUTPUT_BYTES - total)
+                        out.write(buffer, 0, toWrite)
+                        total += toWrite
+                    }
+                }
+            }
+            out.toByteArray().decodeToString()
+        }.getOrDefault("")
+    }
+
+    /** Resolves `yt-dlp.exe` prioritizing managed user tools, bundled resources, dev resources, and PATH (no bare CWD probing). */
     fun findYtDlpExecutable(): String? {
         val candidates = buildList {
             if (!managedToolsDir.isNullOrBlank()) {
@@ -236,11 +280,9 @@ class YtDlpDesktopResolver(
             val userDir = System.getProperty("user.dir")
             if (!userDir.isNullOrBlank()) {
                 val current = File(userDir)
-                add(File(current, "yt-dlp.exe"))
                 add(File(current, "resources/windows/yt-dlp.exe"))
                 add(File(current, "composeApp/resources/windows/yt-dlp.exe"))
                 current.parentFile?.let { parent ->
-                    add(File(parent, "yt-dlp.exe"))
                     add(File(parent, "composeApp/resources/windows/yt-dlp.exe"))
                 }
             }
@@ -277,5 +319,6 @@ class YtDlpDesktopResolver(
 
     companion object {
         const val DEFAULT_TIMEOUT_SECONDS = 10L
+        private const val MAX_PROCESS_OUTPUT_BYTES = 8 * 1024 * 1024
     }
 }

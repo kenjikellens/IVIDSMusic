@@ -301,5 +301,9 @@
     "artist_no_tracks": "Треки для этого исполнителя не найдены.",
     "view_list": "Список",
     "view_grid": "Сетка",
-    "discover_more": "Узнать больше"
+    "discover_more": "Узнать больше",
+    "clear_discovery_cache": "Очистить кэш треков и поиска",
+    "clear_discovery_cache_desc": "Сбросить кэш чартов и поиска для загрузки свежих треков.",
+    "discovery_cache_cleared": "Кэш треков и поиска очищен",
+    "view_card": "Карточка"
 }

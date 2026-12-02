@@ -166,6 +166,11 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                 deleteHeadTempFile(fastStartHeadUri)
             }
             JavaFxRuntime.runOnFxThread {
+                if (!continuation.isActive) {
+                    runCatching { headerProxy?.close() }
+                    deleteHeadTempFile(fastStartHeadUri)
+                    return@runOnFxThread
+                }
                 var media: Media? = null
                 var player: MediaPlayer? = null
                 try {
@@ -237,7 +242,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         @Volatile private var isPlayingHead: Boolean = fastStartHeadUri != null
         @Volatile private var fullMp3Uri: String? = null
         @Volatile private var fullPrepareJob: Job? = null
-        @Volatile private var swapStarted: Boolean = false
+        private val swapStarted = AtomicBoolean(false)
         @Volatile private var shouldBePlaying: Boolean = true
         @Volatile private var currentVolume: Float = initialVolume
         @Volatile private var cachedPositionMs: Long = 0L
@@ -351,8 +356,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
          * Transitions playback from the 15s fast-start head file to the full cached `.mp3` at [seekMs].
          */
         private fun triggerSwapToFullPlayer(seekMs: Long) {
-            if (disposed.get() || swapStarted) return
-            swapStarted = true
+            if (disposed.get() || !swapStarted.compareAndSet(false, true)) return
             handleScope.launch {
                 val job = fullPrepareJob
                 if (fullMp3Uri == null && job != null && job.isActive) {
@@ -375,6 +379,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                     callbacks.onError(IllegalStateException("Failed to prepare full desktop audio stream"))
                     return@launch
                 }
+                runCatching { fallbackProxy?.close() }
                 fallbackProxy = swapProxy
                 JavaFxRuntime.runOnFxThread {
                     if (disposed.get()) {

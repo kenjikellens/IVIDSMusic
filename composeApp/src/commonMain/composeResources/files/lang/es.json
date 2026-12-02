@@ -301,5 +301,9 @@
     "artist_no_tracks": "No se encontraron canciones para este artista.",
     "view_list": "Lista",
     "view_grid": "Cuadrícula",
-    "discover_more": "Descubrir más"
+    "discover_more": "Descubrir más",
+    "clear_discovery_cache": "Limpiar caché de canciones",
+    "clear_discovery_cache_desc": "Actualizar listas y búsquedas en caché para mostrar canciones nuevas.",
+    "discovery_cache_cleared": "Caché de canciones limpiado",
+    "view_card": "Tarjeta"
 }

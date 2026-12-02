@@ -626,21 +626,14 @@ private fun NowPlayingHeroCard(
                 .background(IvidsColorTokens.GlassSurface),
             contentAlignment = Alignment.Center
         ) {
-            if (track != null && track.coverUrl.isNotBlank()) {
-                AsyncImage(
-                    model = track.coverUrl,
-                    contentDescription = track.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Rounded.MusicNote,
-                    contentDescription = null,
-                    tint = IvidsColorTokens.SlateMuted,
-                    modifier = Modifier.size(72.dp)
-                )
-            }
+            com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                artworkUrl = track?.coverUrl,
+                contentDescription = track?.title,
+                loaderSize = 54.dp,
+                fallbackIcon = Icons.Rounded.MusicNote,
+                fallbackIconSize = 72.dp,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         Spacer(modifier = Modifier.height(22.dp))
@@ -839,21 +832,14 @@ private fun MobileNextUpQueueTrigger(
                         .background(IvidsColorTokens.RecessedTrough),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (nextTrack != null && nextTrack.coverUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = nextTrack.coverUrl,
-                            contentDescription = nextTrack.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = null,
-                            tint = IvidsColorTokens.SlateMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                        artworkUrl = nextTrack?.coverUrl,
+                        contentDescription = nextTrack?.title,
+                        loaderSize = 18.dp,
+                        fallbackIcon = Icons.AutoMirrored.Rounded.QueueMusic,
+                        fallbackIconSize = 18.dp,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

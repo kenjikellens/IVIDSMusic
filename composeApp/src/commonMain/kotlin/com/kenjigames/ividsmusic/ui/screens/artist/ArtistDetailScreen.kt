@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,7 @@ import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
 import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -84,7 +86,6 @@ fun ArtistDetailScreen(
     )
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         AsyncContentHost(
@@ -99,7 +100,7 @@ fun ArtistDetailScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = ividsListScreenPadding(top = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item(key = "artist_hero") {
                     Column(
@@ -157,10 +158,12 @@ fun ArtistDetailScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             if (artist.coverUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = artist.coverUrl,
+                                com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                                    artworkUrl = artist.coverUrl,
                                     contentDescription = artist.name,
-                                    contentScale = ContentScale.Crop,
+                                    loaderSize = 20.dp,
+                                    fallbackIcon = Icons.Rounded.Person,
+                                    fallbackIconSize = 20.dp,
                                     modifier = Modifier.size(36.dp).clip(CircleShape)
                                 )
                             }
@@ -182,9 +185,9 @@ fun ArtistDetailScreen(
                                 color = IvidsColorTokens.ChalkInk,
                                 modifier = Modifier.padding(horizontal = gutter)
                             )
-                            LazyRow(
+                            IvidsCarouselRow(
                                 contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.albums, key = { "aa_${it.id}" }) { album ->
                                     MusicCard(
@@ -232,9 +235,9 @@ fun ArtistDetailScreen(
                                 color = IvidsColorTokens.ChalkInk,
                                 modifier = Modifier.padding(horizontal = gutter)
                             )
-                            LazyRow(
+                            IvidsCarouselRow(
                                 contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(state.relatedArtists, key = { "ra_${it.id}" }) { peer ->
                                     MusicCard(

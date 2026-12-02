@@ -97,7 +97,8 @@ data class PlaybackSessionSnapshot(
     val positionMs: Long = 0L,
     val isShuffleEnabled: Boolean = false,
     val repeatMode: RepeatMode = RepeatMode.OFF,
-    val updatedAtMs: Long = 0L
+    val updatedAtMs: Long = 0L,
+    val originalQueue: List<Track> = emptyList()
 )
 
 /**

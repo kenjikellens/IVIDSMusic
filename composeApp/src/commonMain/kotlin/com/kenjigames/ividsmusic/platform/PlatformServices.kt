@@ -33,14 +33,36 @@ internal data class MainBinaryCommitInfo(
 )
 
 /**
- * Validates that [url] uses an `http://` or `https://` scheme without control characters so
- * external browser intents and update downloads cannot invoke local file or custom URI handlers.
+ * Validates that [url] uses an `http://` or `https://` scheme without control characters or userinfo so
+ * external browser intents cannot invoke local file or custom URI handlers.
  */
 internal fun isValidExternalHttpUrl(url: String): Boolean {
     val trimmed = url.trim()
     if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() || it.isISOControl() }) return false
     val lower = trimmed.lowercase()
-    return lower.startsWith("https://") || lower.startsWith("http://")
+    if (!lower.startsWith("https://") && !lower.startsWith("http://")) return false
+    val authority = lower.substringAfter("://").substringBefore('/')
+    return authority.isNotEmpty() && !authority.contains('@')
+}
+
+private val TRUSTED_UPDATE_HOSTS = setOf(
+    "github.com",
+    "api.github.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com"
+)
+
+/**
+ * Validates that [url] is an `https://` URL pointing strictly to a trusted GitHub update host without userinfo.
+ */
+internal fun isValidTrustedUpdateUrl(url: String): Boolean {
+    val trimmed = url.trim()
+    if (!isValidExternalHttpUrl(trimmed) || !trimmed.lowercase().startsWith("https://")) return false
+    val authority = trimmed.lowercase().substringAfter("https://").substringBefore('/').substringBefore('?')
+    val host = authority.substringBefore(':').trimEnd('.')
+    if (host.isEmpty()) return false
+    return TRUSTED_UPDATE_HOSTS.any { allowed -> host == allowed || host.endsWith(".$allowed") }
 }
 
 /**

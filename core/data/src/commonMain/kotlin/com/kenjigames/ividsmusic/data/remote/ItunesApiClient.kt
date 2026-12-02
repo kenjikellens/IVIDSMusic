@@ -9,10 +9,10 @@ import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.ArtistDetails
 import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.data.stream.readBoundedResponseText
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -37,7 +37,7 @@ class ItunesApiClient(
         if (!response.status.isSuccess()) {
             throw ItunesHttpException(response.status.value, "Apple RSS HTTP ${response.status.value}")
         }
-        val payload = json.decodeFromString(AppleRssResponse.serializer(), response.bodyAsText())
+        val payload = json.decodeFromString(AppleRssResponse.serializer(), readBoundedResponseText(response))
         val tracks = payload.feed.results
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
             .map { item ->
@@ -66,7 +66,7 @@ class ItunesApiClient(
         if (!response.status.isSuccess()) {
             throw ItunesHttpException(response.status.value, "Apple RSS HTTP ${response.status.value}")
         }
-        val payload = json.decodeFromString(AppleRssResponse.serializer(), response.bodyAsText())
+        val payload = json.decodeFromString(AppleRssResponse.serializer(), readBoundedResponseText(response))
         val albums = payload.feed.results
             .filter { it.id.isNotBlank() && it.name.isNotBlank() }
             .map { item ->
@@ -193,7 +193,7 @@ class ItunesApiClient(
         if (!response.status.isSuccess()) {
             throw ItunesHttpException(response.status.value, "HTTP ${response.status.value} from iTunes")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(readBoundedResponseText(response))
     }
 
     private suspend fun executeLookup(
@@ -210,7 +210,7 @@ class ItunesApiClient(
         if (!response.status.isSuccess()) {
             throw ItunesHttpException(response.status.value, "HTTP ${response.status.value} from iTunes")
         }
-        return json.decodeFromString(response.bodyAsText())
+        return json.decodeFromString(readBoundedResponseText(response))
     }
 
     private fun mapTrack(dto: ItunesItemDto): Track = Track(

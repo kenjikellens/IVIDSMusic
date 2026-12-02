@@ -301,5 +301,9 @@
     "artist_no_tracks": "No tracks found for this artist.",
     "view_list": "List",
     "view_grid": "Grid",
-    "discover_more": "Discover more"
+    "discover_more": "Discover more",
+    "clear_discovery_cache": "Clear song & search cache",
+    "clear_discovery_cache_desc": "Refresh cached charts, recommendations, and search results so new songs appear.",
+    "discovery_cache_cleared": "Song & search cache cleared",
+    "view_card": "Card"
 }

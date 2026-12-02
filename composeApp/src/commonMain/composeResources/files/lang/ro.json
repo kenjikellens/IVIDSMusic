@@ -301,5 +301,9 @@
     "artist_no_tracks": "Nu s-au găsit piese pentru acest artist.",
     "view_list": "Listă",
     "view_grid": "Grilă",
-    "discover_more": "Descoperă mai mult"
+    "discover_more": "Descoperă mai mult",
+    "clear_discovery_cache": "Șterge cache-ul de piese",
+    "clear_discovery_cache_desc": "Actualizează topurile și căutările din cache pentru a încărca piese noi.",
+    "discovery_cache_cleared": "Cache-ul de piese a fost șters",
+    "view_card": "Card"
 }

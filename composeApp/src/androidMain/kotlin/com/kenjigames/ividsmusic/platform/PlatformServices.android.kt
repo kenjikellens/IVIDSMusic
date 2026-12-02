@@ -25,6 +25,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Android implementation of [PlatformBridge] using PackageManager Leanback detection and Action Intents.
@@ -97,6 +99,7 @@ actual class AppUpdateChecker(
     private val json: Json = DefaultPlatformJson
 ) {
     private val _state = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    private val isDownloading = AtomicBoolean(false)
     actual val state: StateFlow<AppUpdateState> = _state.asStateFlow()
 
     /**
@@ -127,7 +130,7 @@ actual class AppUpdateChecker(
                                 val obj = asset.jsonObject
                                 val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
                                 val url = obj["browser_download_url"]?.jsonPrimitive?.content ?: continue
-                                if (!name.endsWith(".apk")) continue
+                                if (!name.endsWith(".apk") || !isValidTrustedUpdateUrl(url)) continue
                                 chosenUrl = url
                                 val isUniversal = name == "ividsmusic.apk" ||
                                     (!name.contains("tv") && !name.contains("mobile"))
@@ -188,32 +191,57 @@ actual class AppUpdateChecker(
     private data class GithubHttpResponse(val statusCode: Int, val body: String)
 
     /**
-     * Streams the selected APK asset into `cacheDir/updates` and launches Android's package
-     * installer intent through FileProvider after validating the HTTP(S) download URL.
+     * Streams the selected APK asset into `cacheDir/updates` with single-flight protection, manual HTTPS
+     * redirect validation, size bounds, and signing-certificate verification before launching the installer.
      */
     actual suspend fun downloadAndInstallUpdate() {
         val current = _state.value as? AppUpdateState.Available ?: return
-        if (!isValidExternalHttpUrl(current.downloadUrl)) {
-            _state.value = AppUpdateState.Error("Invalid update download URL")
+        if (!isValidTrustedUpdateUrl(current.downloadUrl)) {
+            _state.value = AppUpdateState.Error("Untrusted update download URL")
             return
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            val permOpened = runCatching {
+                val settingsIntent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:${context.packageName}")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(settingsIntent)
+                true
+            }.getOrDefault(false)
+            if (permOpened) {
+                _state.value = AppUpdateState.ReadyToInstall("Allow unknown app installs, then tap Update")
+                return
+            }
+        }
+        if (!isDownloading.compareAndSet(false, true)) return
+
         withContext(Dispatchers.IO) {
+            val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
+            val apkFile = File(updateDir, "IVIDSMusic-update.apk")
             var connection: HttpURLConnection? = null
             try {
                 _state.value = AppUpdateState.Downloading(0f)
-                val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
-                val apkFile = File(updateDir, "IVIDSMusic-update.apk")
                 if (apkFile.exists()) apkFile.delete()
-                connection = (URI.create(current.downloadUrl.trim()).toURL().openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 12_000
-                    readTimeout = 20_000
-                    instanceFollowRedirects = true
+                connection = openValidatedUpdateConnection(current.downloadUrl.trim())
+                if (connection == null) {
+                    _state.value = AppUpdateState.Error("Blocked unsafe update redirect")
+                    return@withContext
                 }
                 if (connection.responseCode !in 200..299) {
                     _state.value = AppUpdateState.Error("HTTP ${connection.responseCode}")
                     return@withContext
                 }
-                val total = connection.contentLengthLong.coerceAtLeast(1L)
+                val declaredLen = connection.contentLengthLong
+                if (declaredLen > MAX_UPDATE_APK_BYTES) {
+                    _state.value = AppUpdateState.Error("Update package exceeds size limit")
+                    return@withContext
+                }
+                val total = declaredLen.coerceAtLeast(1L)
                 connection.inputStream.use { input ->
                     FileOutputStream(apkFile).use { output ->
                         val buffer = ByteArray(8192)
@@ -221,8 +249,11 @@ actual class AppUpdateChecker(
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
-                            output.write(buffer, 0, read)
                             downloaded += read
+                            if (downloaded > MAX_UPDATE_APK_BYTES) {
+                                throw IllegalStateException("Update package exceeds size limit")
+                            }
+                            output.write(buffer, 0, read)
                             _state.value = AppUpdateState.Downloading(
                                 (downloaded.toFloat() / total.toFloat()).coerceIn(0f, 1f)
                             )
@@ -233,23 +264,10 @@ actual class AppUpdateChecker(
                     _state.value = AppUpdateState.Error("Downloaded update package is empty")
                     return@withContext
                 }
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                    !context.packageManager.canRequestPackageInstalls()
-                ) {
-                    val permOpened = runCatching {
-                        val settingsIntent = Intent(
-                            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                            Uri.parse("package:${context.packageName}")
-                        ).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        context.startActivity(settingsIntent)
-                        true
-                    }.getOrDefault(false)
-                    if (permOpened) {
-                        _state.value = AppUpdateState.ReadyToInstall("Allow unknown app installs, then tap Update")
-                        return@withContext
-                    }
+                if (!verifyDownloadedApkSignature(apkFile)) {
+                    apkFile.delete()
+                    _state.value = AppUpdateState.Error("Update package signature verification failed")
+                    return@withContext
                 }
                 val contentUri = FileProvider.getUriForFile(
                     context,
@@ -263,13 +281,79 @@ actual class AppUpdateChecker(
                 context.startActivity(installIntent)
                 _state.value = AppUpdateState.ReadyToInstall("Installer launched")
             } catch (cancel: CancellationException) {
+                apkFile.delete()
                 throw cancel
             } catch (e: Exception) {
+                apkFile.delete()
                 _state.value = AppUpdateState.Error(e.message ?: "Update download failed")
             } finally {
                 connection?.disconnect()
+                isDownloading.set(false)
             }
         }
+    }
+
+    /**
+     * Follows up to 5 HTTPS redirects for [startUrl], validating each hop against trusted GitHub update hosts.
+     */
+    private fun openValidatedUpdateConnection(startUrl: String): HttpURLConnection? {
+        var currentUrl = startUrl
+        repeat(6) { hop ->
+            if (!isValidTrustedUpdateUrl(currentUrl)) return null
+            val conn = (URI.create(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12_000
+                readTimeout = 20_000
+                instanceFollowRedirects = false
+            }
+            val code = conn.responseCode
+            if (code in setOf(301, 302, 303, 307, 308) && hop < 5) {
+                val location = conn.getHeaderField("Location")
+                conn.disconnect()
+                if (location.isNullOrBlank()) return null
+                val resolved = runCatching { URI(currentUrl).resolve(location.trim()).toString() }.getOrNull()
+                    ?: return null
+                if (!isValidTrustedUpdateUrl(resolved)) return null
+                currentUrl = resolved
+                return@repeat
+            }
+            return conn
+        }
+        return null
+    }
+
+    /**
+     * Verifies that [apkFile] matches this application's package name and signing certificate SHA-256 digest.
+     */
+    @Suppress("DEPRECATION")
+    private fun verifyDownloadedApkSignature(apkFile: File): Boolean {
+        return runCatching {
+            val pm = context.packageManager
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                PackageManager.GET_SIGNATURES
+            }
+            val installedInfo = pm.getPackageInfo(context.packageName, flags)
+            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, flags) ?: return false
+            if (archiveInfo.packageName != context.packageName) return false
+
+            val installedDigests = extractCertDigests(installedInfo)
+            val archiveDigests = extractCertDigests(archiveInfo)
+            installedDigests.isNotEmpty() && installedDigests.any { it in archiveDigests }
+        }.getOrDefault(false)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractCertDigests(info: android.content.pm.PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.apkContentsSigners
+        } else {
+            info.signatures
+        } ?: return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.map { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }.toSet()
     }
 
     /**
@@ -280,6 +364,7 @@ actual class AppUpdateChecker(
     }
 
     private companion object {
+        const val MAX_UPDATE_APK_BYTES = 150L * 1024L * 1024L
         const val GITHUB_RELEASE_URL =
             "https://api.github.com/repos/kenjikellens/IVIDSMusic/releases/latest"
         const val GITHUB_MAIN_APK_COMMITS_URL =

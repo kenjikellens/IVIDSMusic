@@ -47,6 +47,7 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
@@ -405,7 +406,7 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = IvidsColorTokens.ChalkInk
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            IvidsCarouselRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(state.topArtists, key = { "pa_${it.id}_${it.name}" }) { artist ->
                                     MusicCard(
                                         title = artist.name,
@@ -428,7 +429,7 @@ fun ProfileScreen(
                                 style = MaterialTheme.typography.titleLarge,
                                 color = IvidsColorTokens.ChalkInk
                             )
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            IvidsCarouselRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(state.topAlbums, key = { "pal_${it.id}_${it.title}" }) { album ->
                                     MusicCard(
                                         title = album.title,
@@ -474,10 +475,11 @@ private fun ProfileAvatarBox(
         contentAlignment = Alignment.Center
     ) {
         if (avatarUrl.isNotBlank()) {
-            AsyncImage(
-                model = avatarUrl,
+            com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                artworkUrl = avatarUrl,
                 contentDescription = displayName,
-                contentScale = ContentScale.Crop,
+                loaderSize = (size * 0.42f).coerceIn(18.dp, 40.dp),
+                fallbackIcon = null,
                 modifier = Modifier.fillMaxSize()
             )
         } else {
@@ -506,7 +508,7 @@ private fun ProfileTrackCarousel(
             style = MaterialTheme.typography.titleLarge,
             color = IvidsColorTokens.ChalkInk
         )
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        IvidsCarouselRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(tracks, key = { "${keyPrefix}_${it.id}" }) { track ->
                 TrackItem(
                     state = TrackItemState(track = track),

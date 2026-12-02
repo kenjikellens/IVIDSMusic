@@ -75,11 +75,13 @@ import com.kenjigames.ividsmusic.platform.AppUpdateState
 import com.kenjigames.ividsmusic.ui.components.AppErrorLog
 import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsExpandedSubpageCollapseButton
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
+import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
 import com.kenjigames.ividsmusic.ui.components.formatByteSize
 import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
 import com.kenjigames.ividsmusic.ui.components.ividsPressRipple
@@ -191,6 +193,17 @@ fun SettingsScreen(
             isDestructive = true,
             onConfirm = viewModel::clearAudioCache,
             onDismiss = { viewModel.setClearCacheConfirmOpen(false) }
+        )
+    }
+
+    if (state.showClearDiscoveryCacheConfirm) {
+        ConfirmationDialog(
+            title = strings["clear_discovery_cache"],
+            message = strings["clear_discovery_cache_desc"],
+            confirmLabel = strings["confirm"],
+            isDestructive = true,
+            onConfirm = viewModel::clearDiscoveryCache,
+            onDismiss = { viewModel.setClearDiscoveryCacheConfirmOpen(false) }
         )
     }
 
@@ -338,6 +351,14 @@ fun SettingsScreen(
             onClick = { viewModel.setClearCacheConfirmOpen(true) }
         ),
         SettingsItemSpec.Action(
+            key = "row_clear_discovery_cache",
+            icon = Icons.Rounded.DeleteSweep,
+            title = strings["clear_discovery_cache"],
+            subtitle = strings["clear_discovery_cache_desc"],
+            isDestructive = true,
+            onClick = { viewModel.setClearDiscoveryCacheConfirmOpen(true) }
+        ),
+        SettingsItemSpec.Action(
             key = "row_clear_history",
             icon = Icons.Rounded.History,
             title = strings["clear_history"],
@@ -417,8 +438,9 @@ fun SettingsScreen(
 }
 
 /**
- * Renders a flat, native YouTube-style push sub-page for [section] directly on [ObsidianStage]
- * with animated back-navigation via [onNavigateBack] instead of a rounded modal popup.
+ * Displays a focused subpage for a single [SettingsSection] from [SettingsViewModel], rendering
+ * an inline collapse button via [LocalExpandedSubpageCollapse] when expanded and sliding back
+ * cleanly via [onNavigateBack].
  */
 @Composable
 fun SettingsDetailScreen(
@@ -432,6 +454,7 @@ fun SettingsDetailScreen(
     val clipboardManager = LocalClipboardManager.current
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    val onCollapseSubpage = LocalExpandedSubpageCollapse.current
     val rowHPad = if (metrics.isCompactMobile) 16.dp else 20.dp
     val scope = rememberCoroutineScope()
     var pendingCommit by remember(section) { mutableStateOf(false) }
@@ -468,12 +491,23 @@ fun SettingsDetailScreen(
             )
         ) {
             item(key = "detail_title") {
-                Text(
-                    text = pageTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.padding(horizontal = rowHPad, vertical = 10.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = rowHPad, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = pageTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = IvidsColorTokens.ChalkInk,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (onCollapseSubpage != null) {
+                        IvidsExpandedSubpageCollapseButton(onCollapse = onCollapseSubpage)
+                    }
+                }
             }
 
             when (section) {

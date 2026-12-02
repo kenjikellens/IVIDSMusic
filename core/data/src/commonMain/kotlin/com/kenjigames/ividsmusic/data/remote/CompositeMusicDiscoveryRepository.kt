@@ -7,14 +7,17 @@ import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.ArtistDetails
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.DomainError
+import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.SearchOverview
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Unified [MusicDiscoveryRepository] orchestrating Deezer primary calls, automatic iTunes fallback, and 15-minute TTL caching.
@@ -28,6 +31,8 @@ class CompositeMusicDiscoveryRepository(
 ) : MusicDiscoveryRepository {
 
     private val cacheMutex = Mutex()
+    private val inFlightMutex = Mutex()
+    private val inFlightRequests = LinkedHashMap<String, CompletableDeferred<AppResult<Any>>>()
     private val cache = object : LinkedHashMap<String, CacheEntry>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean =
             size > MAX_CACHE_ENTRIES
@@ -136,16 +141,39 @@ class CompositeMusicDiscoveryRepository(
         }
     }
 
-    /** Loads curated genre chart rows with iTunes fallback per genre if Deezer is degraded. */
+    /** Fetches all available music genres dynamically from Deezer with 15-minute TTL caching. */
+    override suspend fun getGenres(): AppResult<List<Genre>> =
+        cached("genres:all") {
+            val primary = deezerClient.getGenres()
+            if (primary is AppResult.Success && primary.data.isNotEmpty()) {
+                primary
+            } else {
+                AppResult.Success(
+                    MusicDiscoveryRepository.DEFAULT_GENRES.map { name ->
+                        Genre(id = name.lowercase(), name = name)
+                    }
+                )
+            }
+        }
+
+    /** Loads genre chart rows dynamically from the API (or [genres] when provided) with iTunes fallback. */
     override suspend fun getGenreCharts(genres: List<String>): AppResult<List<CategoryRow>> {
-        val key = "genreCharts:${genres.joinToString(",")}"
+        val targetGenres = if (genres.isNotEmpty()) {
+            genres
+        } else {
+            val apiGenres = (getGenres() as? AppResult.Success)?.data.orEmpty()
+                .map { it.name }
+                .take(8)
+            apiGenres.ifEmpty { MusicDiscoveryRepository.DEFAULT_GENRES }
+        }
+        val key = "genreCharts:${targetGenres.joinToString(",")}"
         return cached(key) {
-            val primary = deezerClient.getGenreCharts(genres)
+            val primary = deezerClient.getGenreCharts(targetGenres)
             if (primary is AppResult.Success && primary.data.isNotEmpty()) {
                 primary
             } else {
                 val fallbackRows = coroutineScope {
-                    genres.map { genre ->
+                    targetGenres.map { genre ->
                         async {
                             val tracks = (itunesClient.searchTracks(genre, limit = 12) as? AppResult.Success)
                                 ?.data.orEmpty()
@@ -285,6 +313,11 @@ class CompositeMusicDiscoveryRepository(
         }
     }
 
+    /** Clears all cached remote discovery responses so subsequent Home and Search loads fetch fresh tracks. */
+    override suspend fun clearCache() {
+        cacheMutex.withLock { cache.clear() }
+    }
+
     @Suppress("UNCHECKED_CAST")
     private suspend inline fun <T> cached(
         key: String,
@@ -302,13 +335,40 @@ class CompositeMusicDiscoveryRepository(
         }
         if (hit != null) return AppResult.Success(hit)
 
-        val result = loader()
-        if (result is AppResult.Success) {
-            cacheMutex.withLock {
-                cache[key] = CacheEntry(value = result.data as Any, storedAtMs = clockMs())
+        var isOwner = false
+        val deferred = inFlightMutex.withLock {
+            inFlightRequests[key] ?: CompletableDeferred<AppResult<Any>>().also { created ->
+                inFlightRequests[key] = created
+                isOwner = true
             }
         }
-        return result
+        if (!isOwner) {
+            return deferred.await() as AppResult<T>
+        }
+
+        return try {
+            val result = loader()
+            if (result is AppResult.Success) {
+                cacheMutex.withLock {
+                    cache[key] = CacheEntry(value = result.data as Any, storedAtMs = clockMs())
+                }
+            }
+            deferred.complete(result as AppResult<Any>)
+            result
+        } catch (cancel: CancellationException) {
+            deferred.cancel(cancel)
+            throw cancel
+        } catch (error: Exception) {
+            val failure = AppResult.Failure(DomainError.Network(error.message ?: "Discovery request failed"))
+            deferred.complete(failure)
+            failure
+        } finally {
+            inFlightMutex.withLock {
+                if (inFlightRequests[key] === deferred) {
+                    inFlightRequests.remove(key)
+                }
+            }
+        }
     }
 
     private data class CacheEntry(

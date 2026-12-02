@@ -13,6 +13,9 @@ import com.kenjigames.ividsmusic.domain.model.SearchOverview
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -336,5 +339,81 @@ class RecommendationEngineTest {
         val mix = engine.diversifyDiscoveryMix(skewedPool, savedTrackIds = emptySet(), limit = 6)
         assertEquals(6, mix.size)
         assertEquals(2, mix.count { it.artistId == "top_a" })
+    }
+
+    /** Verifies concurrent score updates are serialized cleanly and unlike reverses like points without going negative. */
+    @Test
+    fun concurrentScoringSerializesAndUnlikeReversesLikeBoost() = runTest {
+        val scoreRepo = FakeScoreRepository()
+        val track = Track(id = "t_race", title = "Race Track", artist = "Artist R", artistId = "a_r", genres = listOf("Pop"))
+        val engine = RecommendationEngine(scoreRepo, FakeDiscoveryRepository(), clockMs = { clock++ })
+
+        coroutineScope {
+            (1..10).map {
+                async { engine.recordTrackClick(track) }
+            }.awaitAll()
+        }
+        assertEquals(10, scoreRepo.getScore("track:t_race")?.score)
+        assertEquals(10, scoreRepo.getScore("artist:a_r")?.score)
+        assertEquals(10, scoreRepo.getScore("genre:pop")?.score)
+
+        engine.recordLikeTrack(track)
+        assertEquals(13, scoreRepo.getScore("track:t_race")?.score)
+        engine.recordUnlikeTrack(track)
+        assertEquals(10, scoreRepo.getScore("track:t_race")?.score)
+        assertEquals(10, scoreRepo.getScore("artist:a_r")?.score)
+    }
+
+    /** Verifies candidate coalescing preserves genres from genre charts, expands related artists, and excludes 0-score dislikes. */
+    @Test
+    fun coalescesGenresExpandsRelatedArtistsAndFiltersZeroScoreDislikes() = runTest {
+        val scoreRepo = FakeScoreRepository()
+        val seedTrack = Track(id = "s1", title = "Seed", artist = "Main", artistId = "a_main", genres = listOf("Rock"))
+        val chartCopyWithoutGenre = Track(id = "g1", title = "Dual Track", artist = "Peer", artistId = "a_peer", genres = emptyList(), rank = 500_000)
+        val genreCopyWithGenre = Track(id = "g1", title = "Dual Track", artist = "Peer", artistId = "a_peer", genres = listOf("Rock"), releaseYear = 2021)
+        val dislikedTrack = Track(id = "bad1", title = "Bad Song", artist = "Main", artistId = "a_main", genres = listOf("Rock"))
+        val relatedArtistTrack = Track(id = "rel1", title = "Peer Hit", artist = "Peer", artistId = "a_peer", genres = listOf("Rock"))
+
+        val baseDiscovery = FakeDiscoveryRepository(
+            chartTracks = listOf(chartCopyWithoutGenre, dislikedTrack),
+            genreTracksByName = mapOf("Rock" to listOf(genreCopyWithGenre)),
+            artistTopById = mapOf("a_peer" to listOf(relatedArtistTrack))
+        )
+        val discovery = object : MusicDiscoveryRepository by baseDiscovery {
+            override suspend fun getArtistDetails(artistId: String, artistNameHint: String): AppResult<ArtistDetails> =
+                if (artistId == "a_main") {
+                    AppResult.Success(
+                        ArtistDetails(
+                            artist = Artist(id = "a_main", name = "Main"),
+                            topTracks = listOf(dislikedTrack),
+                            albums = emptyList(),
+                            relatedArtists = listOf(Artist(id = "a_peer", name = "Peer"))
+                        )
+                    )
+                } else {
+                    baseDiscovery.getArtistDetails(artistId, artistNameHint)
+                }
+        }
+
+        val engine = RecommendationEngine(scoreRepo, discovery, clockMs = { clock++ })
+        engine.recordLikeTrack(seedTrack)
+        engine.recordTrackClick(dislikedTrack)
+        engine.recordDislikeTrack(dislikedTrack) // bad1 score = 1 / 2 = 0, a_main stays positive (2 + 1 - 2 = 1)
+
+        val feed = (engine.generateRecommendations() as AppResult.Success).data
+        assertTrue(feed.discoveryMix.none { it.id == "bad1" })
+        assertTrue(feed.genreFusionTracks.none { it.id == "bad1" })
+        assertTrue(feed.tasteMatchTracks.none { it.id == "bad1" })
+        assertTrue(feed.discoveryMix.any { it.id == "rel1" })
+        assertTrue(feed.genreFusionTracks.any { it.id == "g1" && "Rock" in it.genres })
+
+        val radioRanked = engine.rankAutoplayCandidates(
+            seedTrack = seedTrack,
+            rawRelated = listOf(dislikedTrack, relatedArtistTrack, genreCopyWithGenre),
+            excludedIds = setOf("s1"),
+            limit = 5
+        )
+        assertTrue(radioRanked.none { it.id == "bad1" })
+        assertTrue(radioRanked.any { it.id == "rel1" })
     }
 }

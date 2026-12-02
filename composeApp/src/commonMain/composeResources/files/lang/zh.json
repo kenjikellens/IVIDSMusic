@@ -301,5 +301,9 @@
     "artist_no_tracks": "未找到此艺术家的曲目。",
     "view_list": "列表",
     "view_grid": "网格",
-    "discover_more": "发现更多"
+    "discover_more": "发现更多",
+    "clear_discovery_cache": "清除歌曲与搜索缓存",
+    "clear_discovery_cache_desc": "刷新已缓存的榜单与搜索结果，以便加载新歌曲。",
+    "discovery_cache_cleared": "已清除歌曲与搜索缓存",
+    "view_card": "卡片"
 }

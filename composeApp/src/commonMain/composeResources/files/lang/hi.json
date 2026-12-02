@@ -301,5 +301,9 @@
     "artist_no_tracks": "इस कलाकार के लिए कोई ट्रैक नहीं मिला।",
     "view_list": "सूची",
     "view_grid": "ग्रिड",
-    "discover_more": "और खोजें"
+    "discover_more": "और खोजें",
+    "clear_discovery_cache": "गाने व खोज कैश साफ़ करें",
+    "clear_discovery_cache_desc": "नए गाने दिखाने के लिए कैश किए गए चार्ट और खोज परिणाम रीफ़्रेश करें।",
+    "discovery_cache_cleared": "गाने व खोज कैश साफ़ हो गया",
+    "view_card": "कार्ड"
 }

@@ -108,12 +108,17 @@ class PlaybackQueueController(
         if (index !in current.queue.indices) return
 
         val removed = current.queue[index]
+        val occurrence = current.queue.subList(0, index).count { it.id == removed.id }
         val updatedQueue = current.queue.toMutableList().apply { removeAt(index) }
         originalQueue = originalQueue.toMutableList().apply {
             if (!current.isShuffleEnabled && size == current.queue.size) {
                 removeAt(index)
             } else {
-                val origIdx = indexOfFirst { it.id == removed.id }
+                var seen = 0
+                val origIdx = indexOfFirst { candidate ->
+                    if (candidate.id != removed.id) return@indexOfFirst false
+                    (seen++ == occurrence)
+                }.let { if (it >= 0) it else indexOfFirst { candidate -> candidate.id == removed.id } }
                 if (origIdx >= 0) removeAt(origIdx)
             }
         }
@@ -210,6 +215,21 @@ class PlaybackQueueController(
         _state.value = current.copy(currentIndex = targetIndex)
         return current.queue[targetIndex]
     }
+
+    /**
+     * Returns `true` when pressing Previous can navigate to an earlier track (or wrap under [RepeatMode.ALL])
+     * rather than restarting track `0` in place.
+     */
+    fun canMoveToPreviousTrack(): Boolean {
+        val current = _state.value
+        if (current.queue.isEmpty()) return false
+        return current.currentIndex > 0 || current.repeatMode == RepeatMode.ALL
+    }
+
+    /**
+     * Returns an immutable snapshot of the unshuffled [originalQueue] for session persistence across restarts.
+     */
+    fun snapshotOriginalQueue(): List<Track> = originalQueue.toList()
 
     /**
      * Toggles shuffle mode, pinning the active track at index `0` when enabling or restoring [originalQueue] when disabling.
@@ -343,7 +363,7 @@ class PlaybackQueueController(
             return
         }
         val restoredQueue = snapshot.queue.toList()
-        originalQueue = restoredQueue
+        originalQueue = snapshot.originalQueue.takeIf { it.isNotEmpty() }?.toList() ?: restoredQueue
         val safeIndex = snapshot.currentIndex.coerceIn(0, restoredQueue.lastIndex)
         _state.value = QueueState(
             queue = restoredQueue,

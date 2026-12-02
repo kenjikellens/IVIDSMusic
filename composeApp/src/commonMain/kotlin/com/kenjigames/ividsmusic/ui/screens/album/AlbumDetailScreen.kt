@@ -82,7 +82,6 @@ fun AlbumDetailScreen(
     }
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         AsyncContentHost(

@@ -301,5 +301,9 @@
     "artist_no_tracks": "このアーティストの曲が見つかりません。",
     "view_list": "リスト",
     "view_grid": "グリッド",
-    "discover_more": "もっと見る"
+    "discover_more": "もっと見る",
+    "clear_discovery_cache": "曲・検索キャッシュを消去",
+    "clear_discovery_cache_desc": "キャッシュ済みのチャートや検索結果をリセットして新しい曲を表示します。",
+    "discovery_cache_cleared": "曲・検索キャッシュを消去しました",
+    "view_card": "カード"
 }

@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.Playlist
+import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.navigation.NavTransitionType
@@ -306,19 +307,15 @@ fun AdaptiveAppShell(
                                             syncedQuery = headerSearchQuery,
                                             onSearchQueryChange = onHeaderSearchQueryChange,
                                             onBack = { navigator.navigateBack() },
-                                            onSearchSubmit = onHeaderSearchSubmit,
-                                            onOpenProfile = { navigator.switchRootTab(AppRoute.Profile) }
+                                            onSearchSubmit = onHeaderSearchSubmit
                                         )
                                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                                             if (activeSubpage != null && subpageExpanded) {
-                                                content(activeSubpage, shellMode)
-                                                DesktopExpandedSubpageBar(
-                                                    onCollapse = { subpageExpanded = false },
-                                                    onClose = { navigator.closeSubpages() },
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .padding(top = 12.dp, end = 20.dp)
-                                                )
+                                                CompositionLocalProvider(
+                                                    LocalExpandedSubpageCollapse provides { subpageExpanded = false }
+                                                ) {
+                                                    content(activeSubpage, shellMode)
+                                                }
                                             } else {
                                                 content(baseRoute, shellMode)
                                             }

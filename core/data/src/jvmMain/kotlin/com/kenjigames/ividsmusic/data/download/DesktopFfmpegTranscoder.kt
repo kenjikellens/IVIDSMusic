@@ -68,7 +68,7 @@ class DesktopFfmpegTranscoder(
             while (process.isAlive) {
                 kotlinx.coroutines.yield()
                 if (System.currentTimeMillis() >= deadlineMs) {
-                    process.destroyForcibly()
+                    terminateAndAwait(process)
                     outputPart.delete()
                     return@withContext null
                 }
@@ -86,21 +86,29 @@ class DesktopFfmpegTranscoder(
                 null
             }
         } catch (cancel: CancellationException) {
-            process?.destroyForcibly()
+            process?.let(::terminateAndAwait)
             outputPart.delete()
             throw cancel
         } catch (_: Exception) {
-            process?.destroyForcibly()
+            process?.let(::terminateAndAwait)
             outputPart.delete()
             null
         } finally {
             if (process?.isAlive == true) {
-                process.destroyForcibly()
+                terminateAndAwait(process)
             }
         }
     }
 
-    /** Locates `ffmpeg.exe` from managed user tools, bundled dir, working dir, WinGet links, or PATH. */
+    /**
+     * Forcibly terminates [process] and waits briefly so Windows releases output file handles before cleanup.
+     */
+    private fun terminateAndAwait(process: Process) {
+        process.destroyForcibly()
+        runCatching { process.waitFor(2L, TimeUnit.SECONDS) }
+    }
+
+    /** Locates `ffmpeg.exe` from managed user tools, bundled dir, WinGet links, or PATH (no bare CWD probing). */
     internal fun findFfmpegExecutable(): String? {
         val candidates = mutableListOf<File>()
         System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { localAppData ->
@@ -109,9 +117,6 @@ class DesktopFfmpegTranscoder(
         if (!bundledToolsDir.isNullOrBlank()) {
             candidates.add(File(bundledToolsDir, "ffmpeg.exe"))
             candidates.add(File(bundledToolsDir, "ffmpeg"))
-        }
-        System.getProperty("user.dir")?.takeIf { it.isNotBlank() }?.let { dir ->
-            candidates.add(File(dir, "ffmpeg.exe"))
         }
         System.getenv("LOCALAPPDATA")?.takeIf { it.isNotBlank() }?.let { localAppData ->
             candidates.add(File(localAppData, "Microsoft/WinGet/Links/ffmpeg.exe"))

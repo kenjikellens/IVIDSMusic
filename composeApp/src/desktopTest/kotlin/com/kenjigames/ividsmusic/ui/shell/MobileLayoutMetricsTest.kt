@@ -20,7 +20,7 @@ class MobileLayoutMetricsTest {
 
         val desktop = resolveLayoutMetrics(ShellMode.DESKTOP)
         assertFalse(desktop.isCompactMobile)
-        assertEquals(24.dp, desktop.screenHorizontalPadding)
+        assertEquals(32.dp, desktop.screenHorizontalPadding)
         assertEquals(104.dp, desktop.contentBottomClearance)
         assertEquals(176.dp, desktop.cardWidth)
         assertFalse(desktop.showTouchPlayFab)

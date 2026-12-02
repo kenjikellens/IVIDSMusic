@@ -70,9 +70,17 @@ class FilePlaybackSessionRepository(
             }
             try {
                 sessionFile.parentFile?.mkdirs()
+                val safeRawIndex = snapshot.currentIndex.coerceIn(0, snapshot.queue.lastIndex)
+                val windowStart = if (snapshot.queue.size > MAX_PERSISTED_QUEUE && safeRawIndex >= MAX_PERSISTED_QUEUE) {
+                    (safeRawIndex - MAX_PERSISTED_QUEUE + 1).coerceAtLeast(0)
+                } else {
+                    0
+                }
+                val persistedQueue = snapshot.queue.drop(windowStart).take(MAX_PERSISTED_QUEUE)
+                val persistedIndex = (safeRawIndex - windowStart).coerceIn(0, persistedQueue.lastIndex)
                 val dto = SessionSnapshotDto(
-                    queue = snapshot.queue.take(MAX_PERSISTED_QUEUE).map(SessionTrackDto::fromDomain),
-                    currentIndex = snapshot.currentIndex.coerceIn(0, snapshot.queue.lastIndex),
+                    queue = persistedQueue.map(SessionTrackDto::fromDomain),
+                    currentIndex = persistedIndex,
                     positionMs = snapshot.positionMs.coerceAtLeast(0L),
                     isShuffleEnabled = snapshot.isShuffleEnabled,
                     repeatMode = snapshot.repeatMode.name,

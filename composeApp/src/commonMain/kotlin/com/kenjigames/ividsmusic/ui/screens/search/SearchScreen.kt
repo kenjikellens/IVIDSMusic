@@ -74,6 +74,7 @@ import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentChip
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.MediaArtworkBox
@@ -151,7 +152,6 @@ fun SearchScreen(
     }
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -161,7 +161,7 @@ fun SearchScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 18.dp else 12.dp),
-                verticalArrangement = Arrangement.spacedBy(22.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
             item(key = "search_controls") {
                 SearchControlsHeader(
@@ -644,9 +644,9 @@ private fun LazyListScope.searchAlbumsShelf(
         val strings = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SearchSectionHeader(title = title, showSeeAll = showSeeAll, gutter = gutter, onSeeAll = onSeeAll)
-            LazyRow(
+            IvidsCarouselRow(
                 contentPadding = PaddingValues(horizontal = gutter),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(albums, key = { "${key}_${it.id}" }) { album ->
                     MusicCard(
@@ -692,7 +692,7 @@ private fun LazyListScope.searchAlbumsGrid(
         val strings = LocalStrings.current
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             rowAlbums.forEach { album ->
                 MusicCard(
@@ -729,9 +729,9 @@ private fun LazyListScope.searchArtistsShelf(
         val strings = LocalStrings.current
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SearchSectionHeader(title = title, showSeeAll = showSeeAll, gutter = gutter, onSeeAll = onSeeAll)
-            LazyRow(
+            IvidsCarouselRow(
                 contentPadding = PaddingValues(horizontal = gutter),
-                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(artists, key = { "${key}_${it.id}" }) { artist ->
                     MusicCard(
@@ -768,7 +768,7 @@ private fun LazyListScope.searchArtistsGrid(
         val strings = LocalStrings.current
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             rowArtists.forEach { artist ->
                 MusicCard(
@@ -836,7 +836,7 @@ private fun LazyListScope.searchSongsListOrGrid(
         items(tracks.chunked(columns), key = { row -> "${keyPrefix}_grid_${row.first().id}" }) { rowTracks ->
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 rowTracks.forEach { track ->
                     TrackItem(

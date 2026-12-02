@@ -106,6 +106,7 @@ val dataModule: Module = module {
         RecommendationEngine(
             scoreRepository = get(),
             discoveryRepository = get(),
+            libraryRepository = get(),
             clockMs = ::currentEpochMillis
         )
     }

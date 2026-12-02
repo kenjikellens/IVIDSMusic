@@ -301,5 +301,9 @@
     "artist_no_tracks": "Nie znaleziono utworów dla tego artysty.",
     "view_list": "Lista",
     "view_grid": "Siatka",
-    "discover_more": "Odkryj więcej"
+    "discover_more": "Odkryj więcej",
+    "clear_discovery_cache": "Wyczyść pamięć utworów i wyszukiwania",
+    "clear_discovery_cache_desc": "Odśwież zapisane listy przebojów i wyniki wyszukiwania, aby wczytać nowe utwory.",
+    "discovery_cache_cleared": "Wyczyszczono pamięć utworów",
+    "view_card": "Karta"
 }

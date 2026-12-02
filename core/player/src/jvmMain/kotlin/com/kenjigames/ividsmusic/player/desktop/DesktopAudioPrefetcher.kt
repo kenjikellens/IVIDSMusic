@@ -18,9 +18,10 @@ object DesktopAudioPrefetcher {
         DesktopAudioCacheTranscoder.findCachedFileUri(mediaUri, cacheKeyHint) != null
 
     /**
-     * Pre-warms the OpenJFX toolkit on Desktop so the first Play click has zero toolkit startup delay.
+     * Pre-warms the OpenJFX toolkit on Desktop and cleans up orphaned fast-start/partial temp files.
      */
     fun warmUpRuntime() {
+        DesktopAudioCacheTranscoder.cleanupTransientFiles()
         JavaFxRuntime.ensureStarted()
     }
 

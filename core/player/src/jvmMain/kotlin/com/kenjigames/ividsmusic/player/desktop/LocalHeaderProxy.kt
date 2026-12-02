@@ -11,12 +11,13 @@ import java.net.Socket
 import java.net.URI
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Ephemeral loopback HTTP proxy bridging remote audio streams (such as YouTube `googlevideo.com`
  * DASH `audio/mp4`) into OpenJFX `Media`. Normalizes `audio/mp4` to OpenJFX-compatible `audio/x-m4a`,
- * translates rejected `HEAD` probes into 1-byte `GET` range probes, and attaches required headers.
+ * translates rejected `HEAD` probes into 1-byte `GET` range probes, and attaches required headers safely.
  */
 internal class LocalHeaderProxy(
     private val targetUrl: String,
@@ -28,6 +29,9 @@ internal class LocalHeaderProxy(
     private val token = "ivids-${UUID.randomUUID()}.m4a"
     private val serverSocket = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
     private val activeSockets: MutableSet<Socket> = Collections.synchronizedSet(mutableSetOf())
+    private val clientExecutor = Executors.newFixedThreadPool(MAX_CONCURRENT_SOCKETS) { runnable ->
+        Thread(runnable, "ivids-proxy-conn-${serverSocket.localPort}").apply { isDaemon = true }
+    }
 
     /**
      * Loopback `.m4a` URL passed to JavaFX `Media` so OpenJFX `Locator` recognizes the M4A container
@@ -44,30 +48,27 @@ internal class LocalHeaderProxy(
     }
 
     /**
-     * Stops accepting new requests, closes active client sockets, and frees the listening [serverSocket].
+     * Stops accepting new requests, closes active client sockets, shuts down worker threads, and frees [serverSocket].
      * Idempotent across multiple invocations during track switches and engine teardown.
      */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        try {
-            serverSocket.close()
-        } catch (_: Exception) {
-            // Socket already closed or shutting down during teardown.
+        runCatching { serverSocket.close() }
+        val snapshot = synchronized(activeSockets) {
+            val copy = activeSockets.toList()
+            activeSockets.clear()
+            copy
         }
-        val snapshot = synchronized(activeSockets) { activeSockets.toList() }
         for (socket in snapshot) {
-            try {
-                socket.close()
-            } catch (_: Exception) {
-                // Client socket already closed during teardown.
-            }
+            runCatching { socket.close() }
         }
+        clientExecutor.shutdownNow()
         acceptThread.interrupt()
     }
 
     /**
-     * Accepts incoming loopback connections from JavaFX GStreamer until [close] shuts down [serverSocket].
-     * Spawns lightweight daemon handlers per socket so concurrent range seeks never block.
+     * Accepts incoming loopback connections from JavaFX GStreamer until [close] shuts down [serverSocket],
+     * synchronizing socket registration with [closed] to eliminate shutdown leaks.
      */
     private fun runAcceptLoop() {
         while (!closed.get()) {
@@ -76,18 +77,26 @@ internal class LocalHeaderProxy(
             } catch (_: Exception) {
                 break
             }
-            if (closed.get()) {
-                try {
-                    client.close()
-                } catch (_: Exception) {
-                    // Proxy already shutting down.
+            val accepted = synchronized(activeSockets) {
+                if (closed.get() || activeSockets.size >= MAX_CONCURRENT_SOCKETS) {
+                    false
+                } else {
+                    activeSockets.add(client)
+                    true
                 }
-                break
             }
-            activeSockets.add(client)
-            Thread({ handleClient(client) }, "ivids-proxy-conn-${client.port}").apply {
-                isDaemon = true
-                start()
+            if (!accepted) {
+                runCatching { client.close() }
+                if (closed.get()) break
+                continue
+            }
+            val submitted = runCatching {
+                clientExecutor.execute { handleClient(client) }
+                true
+            }.getOrDefault(false)
+            if (!submitted) {
+                activeSockets.remove(client)
+                runCatching { client.close() }
             }
         }
     }
@@ -101,7 +110,11 @@ internal class LocalHeaderProxy(
             client.soTimeout = READ_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream())
             val output = BufferedOutputStream(client.getOutputStream())
-            val request = readHttpRequest(input) ?: return
+            val request = readHttpRequest(input)
+            if (request == null) {
+                writeStatusResponse(output, 400, "Bad Request")
+                return
+            }
             if (request.path != "/$token") {
                 writeStatusResponse(output, 404, "Not Found")
                 return
@@ -115,11 +128,7 @@ internal class LocalHeaderProxy(
             // Client aborted or upstream stream closed; socket closes deterministically in finally.
         } finally {
             activeSockets.remove(client)
-            try {
-                client.close()
-            } catch (_: Exception) {
-                // Socket already closed.
-            }
+            runCatching { client.close() }
         }
     }
 
@@ -136,12 +145,16 @@ internal class LocalHeaderProxy(
             return
         }
 
+        val hasRangeHeader = !request.range.isNullOrBlank()
         val parsedRange = parseRawRangeSpec(request.range)
+        if (hasRangeHeader && parsedRange == null) {
+            writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+            return
+        }
         val startByte = parsedRange?.first ?: 0L
         val requestedEndByte = parsedRange?.second
         val knownTotal = cachedTotalLength
 
-        // Determine the end byte of the first upstream chunk (never exceeding 512 KB per request).
         val firstChunkMaxEnd = startByte + UPSTREAM_CHUNK_BYTES - 1L
         val firstChunkEnd = when {
             requestedEndByte != null && requestedEndByte >= startByte -> minOf(requestedEndByte, firstChunkMaxEnd)
@@ -157,21 +170,33 @@ internal class LocalHeaderProxy(
             return
         }
 
-        val totalLength: Long
-        val finalEndByte: Long
-        val normalizedContentType: String
         try {
             val firstStatus = firstConn.responseCode
-            normalizedContentType = normalizeJavaFxContentType(firstConn.getHeaderField("Content-Type"))
+            val normalizedContentType = normalizeJavaFxContentType(firstConn.getHeaderField("Content-Type"))
             if (firstStatus !in 200..299) {
-                writeStatusResponse(output, firstStatus, firstConn.responseMessage ?: "Upstream Error")
+                writeStatusResponse(
+                    output,
+                    firstStatus,
+                    DesktopNetworkGuard.sanitizeHeaderValue(firstConn.responseMessage ?: "Upstream Error")
+                )
                 return
             }
 
             val contentRange = firstConn.getHeaderField("Content-Range")
             val totalFromRange = parseTotalFromContentRange(contentRange)
             val firstContentLen = firstConn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
-            totalLength = when {
+            val upstreamIgnoredRange = (firstStatus == 200 && totalFromRange == null)
+
+            if (upstreamIgnoredRange) {
+                if (startByte > 0L) {
+                    writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+                    return
+                }
+                relaySingleConnection(firstConn, normalizedContentType, output, patchFtypBrandAtZero = true)
+                return
+            }
+
+            val totalLength = when {
                 totalFromRange != null && totalFromRange > 0L -> totalFromRange.also { cachedTotalLength = it }
                 knownTotal > 0L -> knownTotal
                 firstContentLen > 0L -> startByte + firstContentLen
@@ -179,18 +204,21 @@ internal class LocalHeaderProxy(
             }
 
             if (totalLength <= 0L) {
-                // Non-rangeable upstream fallback
                 relaySingleConnection(firstConn, normalizedContentType, output, startByte == 0L)
                 return
             }
+            if (startByte >= totalLength) {
+                writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+                return
+            }
 
-            finalEndByte = when {
+            val finalEndByte = when {
                 requestedEndByte != null && requestedEndByte >= startByte ->
                     minOf(requestedEndByte, totalLength - 1L)
                 else -> totalLength - 1L
             }
 
-            val isPartial = request.range != null
+            val isPartial = parsedRange != null
             val responseLength = finalEndByte - startByte + 1L
             val headerBlock = buildString {
                 if (isPartial) {
@@ -334,10 +362,14 @@ internal class LocalHeaderProxy(
     ) {
         val rawStatus = conn.responseCode
         val reason = DesktopNetworkGuard.sanitizeHeaderValue(conn.responseMessage?.takeIf { it.isNotBlank() } ?: "OK")
+        val contentLength = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()?.takeIf { it > 0L }
         val headerBlock = buildString {
             append("HTTP/1.1 ").append(rawStatus).append(' ').append(reason).append("\r\n")
             append("Content-Type: ").append(normalizedContentType).append("\r\n")
-            append("Accept-Ranges: bytes\r\n")
+            if (contentLength != null) {
+                append("Content-Length: ").append(contentLength).append("\r\n")
+            }
+            append("Accept-Ranges: none\r\n")
             append("Connection: close\r\n\r\n")
         }
         output.write(headerBlock.toByteArray(Charsets.US_ASCII))
@@ -393,6 +425,7 @@ internal class LocalHeaderProxy(
 
     /**
      * Parses a client `Range: bytes=start-end` header into `(startByte, optionalEndByte)`.
+     * Rejects suffix-byte, negative, and inverted (`end < start`) range specs cleanly by returning `null`.
      */
     private fun parseRawRangeSpec(rangeHeader: String?): Pair<Long, Long?>? {
         if (rangeHeader.isNullOrBlank()) return null
@@ -404,19 +437,23 @@ internal class LocalHeaderProxy(
         val startPart = spec.substring(0, dash).trim()
         val endPart = spec.substring(dash + 1).trim()
         val start = startPart.toLongOrNull() ?: return null
-        val end = if (endPart.isEmpty()) null else endPart.toLongOrNull()
+        if (start < 0L) return null
+        val end = if (endPart.isEmpty()) null else endPart.toLongOrNull() ?: return null
+        if (end != null && end < start) return null
         return start to end
     }
 
     /**
      * Validates the initial target URI and follows up to [MAX_REDIRECTS] HTTP/HTTPS redirects safely via [DesktopNetworkGuard].
-     * Retains custom request headers across validated hops while blocking unsafe schemes and SSRF downgrades.
+     * Retains custom headers on same-origin hops while stripping sensitive credential headers cross-origin.
      */
     private fun followRedirects(rangeHeader: String?, ifRangeHeader: String?): HttpURLConnection? {
-        val initialUri = DesktopNetworkGuard.validateHttpUri(targetUrl, allowPrivateHosts = allowPrivateTargetHosts) ?: return null
-        var currentUrl = initialUri.toString()
+        var currentUri = DesktopNetworkGuard.validateHttpUri(targetUrl, allowPrivateHosts = allowPrivateTargetHosts) ?: return null
+        val initialHost = currentUri.host?.lowercase().orEmpty()
         repeat(MAX_REDIRECTS + 1) { hop ->
-            val conn = openConfiguredConnection(currentUrl, rangeHeader, ifRangeHeader)
+            val currentUrl = currentUri.toString()
+            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
+            val conn = openConfiguredConnection(currentUrl, rangeHeader, ifRangeHeader, includeSensitive = sameOrigin)
             val status = try {
                 conn.responseCode
             } catch (error: Exception) {
@@ -428,7 +465,7 @@ internal class LocalHeaderProxy(
                 conn.disconnect()
                 if (location.isNullOrBlank()) return null
                 val nextUri = DesktopNetworkGuard.validateRedirectTarget(currentUrl, location) ?: return null
-                currentUrl = nextUri.toString()
+                currentUri = nextUri
                 return@repeat
             }
             return conn
@@ -443,6 +480,7 @@ internal class LocalHeaderProxy(
         urlString: String,
         rangeHeader: String?,
         ifRangeHeader: String?,
+        includeSensitive: Boolean,
     ): HttpURLConnection {
         val conn = (URI(urlString).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
@@ -451,8 +489,8 @@ internal class LocalHeaderProxy(
             readTimeout = READ_TIMEOUT_MS
             setRequestProperty("User-Agent", DEFAULT_USER_AGENT)
             for ((name, value) in headers) {
-                val cleanName = DesktopNetworkGuard.sanitizeHeaderValue(name)
-                if (cleanName.isNotEmpty()) {
+                val cleanName = DesktopNetworkGuard.sanitizeHeaderName(name)
+                if (cleanName.isNotEmpty() && (includeSensitive || !DesktopNetworkGuard.isSensitiveCrossOriginHeader(cleanName))) {
                     setRequestProperty(cleanName, DesktopNetworkGuard.sanitizeHeaderValue(value))
                 }
             }
@@ -481,7 +519,7 @@ internal class LocalHeaderProxy(
 
     /**
      * Reads the HTTP request line and relevant `Range` / `If-Range` headers from [input].
-     * Returns null when the connection closes prematurely or sends a malformed request line.
+     * Returns null when the connection closes prematurely, sends a malformed request line, or exceeds line limits.
      */
     private fun readHttpRequest(input: InputStream): ParsedRequest? {
         val requestLine = readAsciiLine(input) ?: return null
@@ -494,7 +532,7 @@ internal class LocalHeaderProxy(
         var ifRange: String? = null
         var headerCount = 0
         while (headerCount < 64) {
-            val line = readAsciiLine(input) ?: break
+            val line = readAsciiLine(input) ?: return null
             if (line.isEmpty()) break
             headerCount++
             val colon = line.indexOf(':')
@@ -511,18 +549,18 @@ internal class LocalHeaderProxy(
     }
 
     /**
-     * Reads a single CRLF-terminated ASCII header line up to 8 KB without blocking beyond line end.
-     * Prevents buffered readers from over-reading past the HTTP header boundary.
+     * Reads a single CRLF-terminated ASCII header line up to [MAX_HEADER_LINE_BYTES] without silently truncating.
      */
     private fun readAsciiLine(input: InputStream): String? {
         val bytes = ArrayList<Byte>(128)
-        while (bytes.size < MAX_HEADER_LINE_BYTES) {
+        while (true) {
             val next = input.read()
             if (next == -1) {
                 return if (bytes.isEmpty()) null else bytes.toByteArray().toString(Charsets.US_ASCII)
             }
             if (next == '\n'.code) break
             if (next != '\r'.code) {
+                if (bytes.size >= MAX_HEADER_LINE_BYTES) return null
                 bytes.add(next.toByte())
             }
         }
@@ -530,19 +568,15 @@ internal class LocalHeaderProxy(
     }
 
     /**
-     * Writes a minimal terminal HTTP error response to [output] and flushes immediately.
-     * Used when a local client hits an invalid proxy token or unsupported HTTP method.
+     * Writes a minimal terminal HTTP error response with sanitized reason text to [output] and flushes immediately.
      */
     private fun writeStatusResponse(output: BufferedOutputStream, code: Int, message: String) {
-        val payload = "HTTP/1.1 $code $message\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        val cleanMsg = DesktopNetworkGuard.sanitizeHeaderValue(message)
+        val payload = "HTTP/1.1 $code $cleanMsg\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         output.write(payload.toByteArray(Charsets.US_ASCII))
         output.flush()
     }
 
-    /**
-     * Parsed HTTP request metadata needed to proxy a JavaFX audio fetch upstream.
-     * Holds HTTP method, request path, and optional byte-range headers.
-     */
     private data class ParsedRequest(
         val method: String,
         val path: String,
@@ -556,6 +590,7 @@ internal class LocalHeaderProxy(
         const val STREAM_BUFFER_BYTES: Int = 8_192
         const val UPSTREAM_CHUNK_BYTES: Long = 524_288L
         const val MAX_HEADER_LINE_BYTES: Int = 8_192
+        const val MAX_CONCURRENT_SOCKETS: Int = 16
         const val MAX_REDIRECTS: Int = 5
         const val DEFAULT_USER_AGENT: String =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"

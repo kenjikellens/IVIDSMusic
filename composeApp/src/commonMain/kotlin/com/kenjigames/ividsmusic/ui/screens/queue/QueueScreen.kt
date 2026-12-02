@@ -27,8 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsExpandedSubpageCollapseButton
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
+import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import com.kenjigames.ividsmusic.ui.components.TrackItem
 import com.kenjigames.ividsmusic.ui.components.TrackItemActions
@@ -78,8 +80,8 @@ fun QueueScreen(
 }
 
 /**
- * Shared queue header, Autoplay Radio toggle, and reorderable [TrackItem] (`QUEUE`) list reused
- * across both the floating Desktop sidebar card and the full-page [QueueScreen].
+ * Shared queue header, inline expanded-subpage collapse control, Autoplay Radio toggle, and
+ * reorderable [TrackItem] (`QUEUE`) list reading [LocalStrings] and [LocalExpandedSubpageCollapse].
  */
 @Composable
 internal fun QueueContentPanel(
@@ -94,6 +96,7 @@ internal fun QueueContentPanel(
     onOpenArtist: ((String, String) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
+    val onCollapseSubpage = LocalExpandedSubpageCollapse.current
 
     Column(modifier = modifier.fillMaxSize()) {
         Row(
@@ -106,16 +109,24 @@ internal fun QueueContentPanel(
                 style = MaterialTheme.typography.headlineSmall,
                 color = IvidsColorTokens.ChalkInk
             )
-            if (playerState.queue.isNotEmpty()) {
-                TextButton(onClick = onClear) {
-                    Icon(
-                        Icons.Rounded.DeleteSweep,
-                        null,
-                        tint = IvidsColorTokens.SlateMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(strings["clear_queue"], color = IvidsColorTokens.SlateMuted)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (playerState.queue.isNotEmpty()) {
+                    TextButton(onClick = onClear) {
+                        Icon(
+                            Icons.Rounded.DeleteSweep,
+                            null,
+                            tint = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(strings["clear_queue"], color = IvidsColorTokens.SlateMuted)
+                    }
+                }
+                if (onCollapseSubpage != null) {
+                    IvidsExpandedSubpageCollapseButton(onCollapse = onCollapseSubpage)
                 }
             }
         }

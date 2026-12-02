@@ -9,14 +9,22 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -26,8 +34,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 
 private val GROOVE_FACTORS = floatArrayOf(0.88f, 0.77f, 0.66f, 0.55f, 0.45f)
@@ -166,6 +181,72 @@ fun IvidsVinylLoadingBox(
                 text = label,
                 style = MaterialTheme.typography.bodyMedium,
                 color = IvidsColorTokens.SlateMuted
+            )
+        }
+    }
+}
+
+/**
+ * Shared asynchronous artwork image that centers [IvidsVinylLoader] while Coil fetches [artworkUrl],
+ * crossfades on success, and renders [fallbackIcon] when the URL is blank or loading fails.
+ */
+@Composable
+fun IvidsArtworkImage(
+    artworkUrl: String?,
+    contentDescription: String?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    loaderSize: Dp = 28.dp,
+    fallbackIcon: ImageVector? = Icons.Rounded.MusicNote,
+    fallbackIconSize: Dp = 24.dp,
+    fallbackIconTint: Color = IvidsColorTokens.SlateMuted
+) {
+    val trimmedUrl = artworkUrl?.trim().orEmpty()
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center
+    ) {
+        if (trimmedUrl.isNotEmpty()) {
+            val platformContext = LocalPlatformContext.current
+            val request = remember(trimmedUrl, platformContext) {
+                ImageRequest.Builder(platformContext)
+                    .data(trimmedUrl)
+                    .crossfade(true)
+                    .build()
+            }
+            var imageState by remember(trimmedUrl) {
+                mutableStateOf<AsyncImagePainter.State>(AsyncImagePainter.State.Empty)
+            }
+            AsyncImage(
+                model = request,
+                contentDescription = contentDescription,
+                contentScale = contentScale,
+                onState = { imageState = it },
+                modifier = Modifier.fillMaxSize()
+            )
+            when (imageState) {
+                is AsyncImagePainter.State.Loading,
+                AsyncImagePainter.State.Empty -> {
+                    IvidsVinylLoader(size = loaderSize)
+                }
+                is AsyncImagePainter.State.Error -> {
+                    if (fallbackIcon != null) {
+                        Icon(
+                            imageVector = fallbackIcon,
+                            contentDescription = null,
+                            tint = fallbackIconTint,
+                            modifier = Modifier.size(fallbackIconSize)
+                        )
+                    }
+                }
+                is AsyncImagePainter.State.Success -> Unit
+            }
+        } else if (fallbackIcon != null) {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = fallbackIconTint,
+                modifier = Modifier.size(fallbackIconSize)
             )
         }
     }

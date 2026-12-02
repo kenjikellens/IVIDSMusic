@@ -10,6 +10,7 @@ import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.DownloadItem
 import com.kenjigames.ividsmusic.domain.model.EngineSnapshot
+import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.HistoryEntry
 import com.kenjigames.ividsmusic.domain.model.InterestScore
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
@@ -57,8 +58,11 @@ interface MusicDiscoveryRepository {
         yearRange: IntRange? = null
     ): AppResult<SearchOverview>
 
-    /** Loads curated genre chart rows deduplicated by artist for Home and Recommended screens. */
-    suspend fun getGenreCharts(genres: List<String> = DEFAULT_GENRES): AppResult<List<CategoryRow>>
+    /** Fetches available music genres dynamically from the remote catalog API. */
+    suspend fun getGenres(): AppResult<List<Genre>> = AppResult.Success(emptyList())
+
+    /** Loads genre chart rows deduplicated by artist; when [genres] is empty, uses live API genres. */
+    suspend fun getGenreCharts(genres: List<String> = emptyList()): AppResult<List<CategoryRow>>
 
     /** Retrieves top global chart tracks up to [limit] items. */
     suspend fun getChartTracks(limit: Int = 20): AppResult<List<Track>>
@@ -84,6 +88,9 @@ interface MusicDiscoveryRepository {
     /** Retrieves popular chart tracks associated with [genreName] up to [limit] items. */
     suspend fun getGenreTracks(genreName: String, limit: Int = 20): AppResult<List<Track>>
 
+    /** Clears any cached remote discovery responses so subsequent fetches pull fresh data. */
+    suspend fun clearCache() {}
+
     companion object {
         val DEFAULT_GENRES = listOf("Pop", "Rock", "Hip-Hop", "Hardcore", "Electronic", "Jazz", "Dance")
     }
@@ -96,6 +103,12 @@ interface MusicDiscoveryRepository {
 interface StreamResolver {
     /** Resolves a playable [StreamSource] for [track] targeting [preferredQuality]. */
     suspend fun resolve(track: Track, preferredQuality: AudioQuality = AudioQuality.Q196): AppResult<StreamSource>
+
+    /** Resolves a remote stream for [track] bypassing local offline file shortcuts (e.g., quality re-downloads). */
+    suspend fun resolveRemoteOnly(
+        track: Track,
+        preferredQuality: AudioQuality = AudioQuality.Q196
+    ): AppResult<StreamSource> = resolve(track, preferredQuality)
 
     /** Resolves a playable [StreamSource] directly from a YouTube watch URL or video ID. */
     suspend fun resolveUrl(videoUrlOrId: String, preferredQuality: AudioQuality = AudioQuality.Q196): AppResult<StreamSource>

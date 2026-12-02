@@ -70,8 +70,18 @@ class RecommendedViewModel(
                 .sortedByDescending { it.score }
                 .take(10)
             val downloadedIds = libraryRepository.observeDownloadedTracks().first().map { it.id }.toSet()
+            val likedTracks = libraryRepository.observeLikedTracks().first()
+            val historyTracks = libraryRepository.observeHistory().first().map { it.track }
+            val recentPlayedIds = historyTracks.map { it.id }.toSet()
+            val seedMetadata = (likedTracks + historyTracks).distinctBy { it.id }
 
-            when (val res = recommendationEngine.generateRecommendations(savedTrackIds = downloadedIds)) {
+            when (
+                val res = recommendationEngine.generateRecommendations(
+                    savedTrackIds = downloadedIds,
+                    recentPlayedTrackIds = recentPlayedIds,
+                    seedMetadataTracks = seedMetadata
+                )
+            ) {
                 is AppResult.Success -> _uiState.update {
                     it.copy(
                         feed = res.data,

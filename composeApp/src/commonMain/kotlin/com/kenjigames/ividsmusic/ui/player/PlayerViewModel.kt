@@ -105,6 +105,8 @@ class PlayerViewModel(
     private var volumePersistJob: Job? = null
     private var playbackSessionSeq: Long = 0L
     private var handledEndedSessionSeq: Long = -1L
+    private var completionRecordedSessionSeq: Long = -1L
+    private var wasPlayingActiveSession: Boolean = false
     private var preMuteVolume: Float = 1.0f
     private var initialVolumeRestored: Boolean = false
     private var pendingRestorePositionMs: Long = 0L
@@ -224,10 +226,11 @@ class PlayerViewModel(
     }
 
     /**
-     * Rewinds to the start of the active track if past 3.5 seconds, otherwise moves to the previous item.
+     * Rewinds to the start of the active track if past 3.5 seconds or at index `0` with repeat off;
+     * otherwise moves to the previous queued item after recording any early-skip signal.
      */
     fun previous() {
-        if (_uiState.value.positionMs > 3_500L) {
+        if (_uiState.value.positionMs > 3_500L || !queueController.canMoveToPreviousTrack()) {
             seekTo(0L)
             return
         }
@@ -276,12 +279,12 @@ class PlayerViewModel(
     fun toggleMute() {
         val currentlyMuted = _uiState.value.isMuted || _uiState.value.volume <= 0.001f
         if (currentlyMuted) {
-            val restored = preMuteVolume.coerceAtLeast(0.5f)
+            val restored = preMuteVolume.takeIf { it > 0.001f } ?: 0.5f
             _uiState.update { it.copy(volume = restored, isMuted = false) }
             scope.launch { audioEngine.setVolume(restored) }
             persistVolumeDebounced(volume = restored, isMuted = false)
         } else {
-            preMuteVolume = _uiState.value.volume.coerceAtLeast(0.5f)
+            preMuteVolume = _uiState.value.volume.takeIf { it > 0.001f } ?: preMuteVolume
             _uiState.update { it.copy(volume = 0f, isMuted = true) }
             scope.launch { audioEngine.setVolume(0f) }
             persistVolumeDebounced(volume = preMuteVolume, isMuted = true)
@@ -394,6 +397,8 @@ class PlayerViewModel(
             libraryRepository.setTrackLiked(track, newLiked)
             if (newLiked) {
                 recommendationEngine.recordLikeTrack(track)
+            } else {
+                recommendationEngine.recordUnlikeTrack(track)
             }
         }
     }
@@ -471,7 +476,8 @@ class PlayerViewModel(
                 positionMs = state.positionMs.coerceAtLeast(0L),
                 isShuffleEnabled = q.isShuffleEnabled,
                 repeatMode = q.repeatMode,
-                updatedAtMs = System.currentTimeMillis()
+                updatedAtMs = System.currentTimeMillis(),
+                originalQueue = queueController.snapshotOriginalQueue()
             )
         )
     }
@@ -506,6 +512,7 @@ class PlayerViewModel(
         pendingRestorePositionMs = 0L
         pendingSeekOnReadyMs = initialPositionMs.coerceAtLeast(0L)
         lastPrefetchedForTrackId = null
+        wasPlayingActiveSession = false
         val sessionId = ++playbackSessionSeq
         _uiState.update {
             it.copy(
@@ -552,8 +559,10 @@ class PlayerViewModel(
                         }
                         is AppResult.Success -> {
                             _uiState.update { it.copy(isResolving = false, errorMessage = null) }
-                            libraryRepository.recordHistory(track, System.currentTimeMillis())
-                            recommendationEngine.recordTrackClick(track)
+                            scope.launch {
+                                runCatching { libraryRepository.recordHistory(track, System.currentTimeMillis()) }
+                                runCatching { recommendationEngine.recordTrackClick(track) }
+                            }
                         }
                     }
                 } else if (resolved is AppResult.Failure) {
@@ -614,7 +623,7 @@ class PlayerViewModel(
                 _uiState.update { prev ->
                     val effectiveVolume = if (ignoreStaleVolume) prev.volume else snap.volume
                     prev.copy(
-                        currentTrack = currentTrack ?: prev.currentTrack,
+                        currentTrack = currentTrack,
                         queue = queueState.queue,
                         currentIndex = queueState.currentIndex,
                         isShuffleEnabled = queueState.isShuffleEnabled,
@@ -630,10 +639,27 @@ class PlayerViewModel(
                     )
                 }
 
+                if (snap.isPlaying) {
+                    wasPlayingActiveSession = true
+                }
+
                 if (snap.isPlaying && pendingSeekOnReadyMs > 1_000L) {
                     val seekTarget = pendingSeekOnReadyMs
                     pendingSeekOnReadyMs = 0L
                     scope.launch { audioEngine.seekTo(seekTarget) }
+                }
+
+                val activeDurationMs = snap.durationMs.takeIf { it > 0L }
+                    ?: ((currentTrack?.durationSeconds ?: 0) * 1000L)
+                if (snap.isPlaying &&
+                    currentTrack != null &&
+                    playbackSessionSeq > 0L &&
+                    completionRecordedSessionSeq != playbackSessionSeq &&
+                    activeDurationMs >= 30_000L &&
+                    displayPositionMs >= (activeDurationMs * 9L) / 10L
+                ) {
+                    completionRecordedSessionSeq = playbackSessionSeq
+                    scope.launch { recommendationEngine.recordTrackCompletion(currentTrack) }
                 }
 
                 if (snap.isPlaying && currentTrack != null && lastPrefetchedForTrackId != currentTrack.id) {
@@ -652,7 +678,6 @@ class PlayerViewModel(
 
                 if (snap.status == PlaybackStatus.ENDED &&
                     currentTrack != null &&
-                    activePlaybackJob?.isActive != true &&
                     !_uiState.value.isResolving &&
                     playbackSessionSeq > 0L &&
                     handledEndedSessionSeq != playbackSessionSeq
@@ -666,11 +691,15 @@ class PlayerViewModel(
     }
 
     /**
-     * Awards completion score, increments listening seconds, advances to the next queued track, or
-     * seeds infinite radio tracks when autoplay is enabled and the queue finishes with repeat off.
+     * Awards completion score (if not already awarded at 90%), increments listening seconds, advances
+     * to the next queued track, or seeds ranked radio tracks when autoplay is enabled and repeat is off.
      */
     private suspend fun handleTrackCompleted(completedTrack: Track) {
-        recommendationEngine.recordTrackCompletion(completedTrack.id)
+        autoplaySeedJob?.cancel()
+        if (completionRecordedSessionSeq != playbackSessionSeq) {
+            completionRecordedSessionSeq = playbackSessionSeq
+            recommendationEngine.recordTrackCompletion(completedTrack)
+        }
         if (completedTrack.durationSeconds > 0) {
             preferencesRepository.addListeningSeconds(completedTrack.durationSeconds.toLong())
         }
@@ -680,20 +709,9 @@ class PlayerViewModel(
             return
         }
         if (queueController.state.value.repeatMode == RepeatMode.OFF && _uiState.value.autoplayEnabled) {
-            val existingIds = queueController.state.value.queue.map { it.id }.toSet()
-            val related = (discoveryRepository?.getRelatedTracks(completedTrack.id, limit = 10) as? AppResult.Success)
-                ?.data
-                .orEmpty()
-                .filter { it.id !in existingIds }
-            val candidates = related.ifEmpty {
-                (recommendationEngine.generateRecommendations(savedTrackIds = existingIds) as? AppResult.Success)
-                    ?.data
-                    ?.discoveryMix
-                    .orEmpty()
-                    .filter { it.id !in existingIds }
-            }
+            val candidates = seedAutoplayTracks(seedTrack = completedTrack, maxCount = 8)
             if (candidates.isNotEmpty()) {
-                candidates.take(8).forEach { queueController.addToQueue(it) }
+                candidates.forEach { queueController.addToQueue(it) }
                 val radioNext = queueController.next(respectRepeatOne = false)
                 if (radioNext != null) {
                     launchTrackPlayback(radioNext)
@@ -730,7 +748,7 @@ class PlayerViewModel(
             }.collectLatest { (prefs, likedIds, downloadedIds) ->
                 if (!initialVolumeRestored) {
                     initialVolumeRestored = true
-                    preMuteVolume = prefs.volume.coerceIn(0f, 1f).coerceAtLeast(0.5f)
+                    preMuteVolume = prefs.volume.coerceIn(0f, 1f).takeIf { it > 0.001f } ?: 0.5f
                     val targetGain = if (prefs.isMuted) 0f else prefs.volume.coerceIn(0f, 1f)
                     _uiState.update { it.copy(volume = targetGain, isMuted = prefs.isMuted || targetGain <= 0.001f) }
                     audioEngine.setVolume(targetGain)
@@ -781,23 +799,42 @@ class PlayerViewModel(
             if (queueController.state.value.repeatMode != RepeatMode.OFF) return@launch
             if (queueController.remainingCountAfterCurrent() > 1) return@launch
 
-            val existingIds = queueController.state.value.queue.map { it.id }.toSet()
-            val related = (discoveryRepository?.getRelatedTracks(activeTrack.id, limit = 10) as? AppResult.Success)
-                ?.data
-                .orEmpty()
-                .filter { it.id !in existingIds }
-            val candidates = related.ifEmpty {
-                (recommendationEngine.generateRecommendations(savedTrackIds = existingIds) as? AppResult.Success)
-                    ?.data
-                    ?.discoveryMix
-                    .orEmpty()
-                    .filter { it.id !in existingIds }
-            }
+            val candidates = seedAutoplayTracks(seedTrack = activeTrack, maxCount = 6)
             if (candidates.isNotEmpty()) {
-                candidates.take(6).forEach { queueController.addToQueue(it) }
+                candidates.forEach { queueController.addToQueue(it) }
                 refreshPrefetchWindow(immediate = true)
             }
         }
+    }
+
+    /**
+     * Collects related tracks and taste-profile fallback candidates, ranking and diversifying them via
+     * [RecommendationEngine.rankAutoplayCandidates] while excluding active queue items and disliked tracks.
+     */
+    private suspend fun seedAutoplayTracks(seedTrack: Track, maxCount: Int): List<Track> {
+        val currentQueue = queueController.state.value.queue
+        val existingIds = currentQueue.map { it.id }.toSet()
+        val existingMatchKeys = currentQueue.map {
+            "${it.title.trim().lowercase()}|${it.artist.trim().lowercase()}"
+        }.toSet()
+        val related = (discoveryRepository?.getRelatedTracks(seedTrack.id, limit = 12) as? AppResult.Success)
+            ?.data
+            .orEmpty()
+        val fallbackMix = if (related.size < maxCount) {
+            (recommendationEngine.generateRecommendations(savedTrackIds = existingIds) as? AppResult.Success)
+                ?.data
+                ?.discoveryMix
+                .orEmpty()
+        } else {
+            emptyList()
+        }
+        return recommendationEngine.rankAutoplayCandidates(
+            seedTrack = seedTrack,
+            rawRelated = related + fallbackMix,
+            excludedIds = existingIds,
+            excludedMatchKeys = existingMatchKeys,
+            limit = maxCount
+        )
     }
 
     /**
@@ -819,14 +856,20 @@ class PlayerViewModel(
     }
 
     /**
-     * Records an early-skip recommendation penalty when leaving a track within its first 20 seconds.
+     * Records an early-skip recommendation penalty when leaving a track that actually began playing within
+     * its first 20 seconds, without penalizing tracks that failed stream resolution or playback.
      */
     private fun recordOutgoingEarlySkip() {
-        val current = _uiState.value.currentTrack ?: return
-        val pos = _uiState.value.positionMs
-        if (pos in 1L until 20_000L) {
+        val state = _uiState.value
+        val current = state.currentTrack ?: return
+        if (state.isResolving || state.errorMessage != null || audioEngine.snapshot.value.status == PlaybackStatus.ERROR) {
+            return
+        }
+        val pos = state.positionMs
+        val startedPlaying = wasPlayingActiveSession || pos > 0L
+        if (startedPlaying && pos in 0L until 20_000L) {
             scope.launch {
-                recommendationEngine.recordEarlySkip(current.id, pos)
+                recommendationEngine.recordEarlySkip(current, pos)
             }
         }
     }

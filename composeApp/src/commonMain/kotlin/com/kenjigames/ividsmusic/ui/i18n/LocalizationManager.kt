@@ -113,6 +113,7 @@ data class AppStrings(
             "nav_you" to "You",
             "album_no_tracks" to "No tracks found for this album.",
             "artist_no_tracks" to "No tracks found for this artist.",
+            "view_card" to "Card",
             "view_list" to "List",
             "view_grid" to "Grid",
             "discover_more" to "Discover more",

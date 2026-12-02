@@ -11,9 +11,13 @@ import java.io.RandomAccessFile
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.Collections
 import java.util.UUID
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 /**
@@ -33,12 +37,16 @@ internal class ProgressiveMp3StreamProxy(
     private val transcodeFinished = AtomicBoolean(false)
     private val transcodeSucceeded = AtomicBoolean(false)
     private val writtenBytes = AtomicLong(0L)
+    private val activePartReaders = AtomicInteger(0)
     private val dataLock = Object()
 
     private val partFile = File(cacheDir, "${targetFile.nameWithoutExtension}.${UUID.randomUUID()}.part.mp3")
     private val token = "ivids-${UUID.randomUUID()}.mp3"
     private val serverSocket = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
     private val activeSockets: MutableSet<Socket> = Collections.synchronizedSet(mutableSetOf())
+    private val clientExecutor = Executors.newFixedThreadPool(MAX_CONCURRENT_SOCKETS) { runnable ->
+        Thread(runnable, "ivids-prog-conn-${serverSocket.localPort}").apply { isDaemon = true }
+    }
 
     @Volatile
     private var ffmpegProcess: Process? = null
@@ -88,8 +96,8 @@ internal class ProgressiveMp3StreamProxy(
     }
 
     /**
-     * Stops accepting new HTTP clients, terminates any active `ffmpeg` process, and deletes unfinished `.part.mp3` files.
-     * Safe and idempotent across multiple invocations during rapid track skips or engine teardown.
+     * Stops accepting new HTTP clients, terminates any active `ffmpeg` process, shuts down worker threads,
+     * and cleans up unfinished `.part.mp3` files safely once active readers release their handles.
      */
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -97,23 +105,28 @@ internal class ProgressiveMp3StreamProxy(
             dataLock.notifyAll()
         }
         runCatching { serverSocket.close() }
-        val snapshot = synchronized(activeSockets) { activeSockets.toList() }
+        val snapshot = synchronized(activeSockets) {
+            val copy = activeSockets.toList()
+            activeSockets.clear()
+            copy
+        }
         for (socket in snapshot) {
             runCatching { socket.close() }
         }
+        clientExecutor.shutdownNow()
         acceptThread.interrupt()
         ffmpegProcess?.let { proc ->
             DesktopAudioCacheTranscoder.terminateAndAwait(proc)
         }
         transcodeThread.interrupt()
-        if (!transcodeSucceeded.get()) {
+        if (!transcodeSucceeded.get() && activePartReaders.get() == 0) {
             partFile.delete()
         }
     }
 
     /**
-     * Runs `ffmpeg` (`pipe:0` -> `-f mp3 pipe:1`), feeding remote chunks on a writer thread and teeing MP3 output to disk.
-     * Commits [partFile] atomically into [targetFile] upon clean completion so future replays hit disk cache in 0ms.
+     * Runs `ffmpeg` (`pipe:0` -> `-f mp3 pipe:1`), tees MP3 output to [partFile], and promotes a copy to
+     * [targetFile] before setting [transcodeSucceeded] so Windows open-handle locks never abort promotion.
      */
     private fun runTranscodePipeline() {
         var process: Process? = null
@@ -184,19 +197,26 @@ internal class ProgressiveMp3StreamProxy(
             feederThread.join(500L)
             val ok = !closed.get() && exited && process.exitValue() == 0 && partFile.length() > MIN_VALID_MP3_BYTES
             if (ok) {
-                DesktopAudioCacheTranscoder.moveAtomically(partFile, targetFile)
-                DesktopAudioCacheTranscoder.pruneOldCacheFiles(cacheDir, maxCacheFiles)
-                transcodeSucceeded.set(true)
-            } else {
-                partFile.delete()
+                val stagingCopy = File(cacheDir, "${targetFile.name}.${UUID.randomUUID()}.tmp")
+                try {
+                    Files.copy(partFile.toPath(), stagingCopy.toPath(), StandardCopyOption.REPLACE_EXISTING)
+                    DesktopAudioCacheTranscoder.moveAtomically(stagingCopy, targetFile)
+                    DesktopAudioCacheTranscoder.pruneOldCacheFiles(cacheDir, maxCacheFiles)
+                    transcodeSucceeded.set(true)
+                } finally {
+                    if (stagingCopy.exists()) stagingCopy.delete()
+                }
             }
         } catch (_: Exception) {
-            partFile.delete()
+            // Failure handled in finally.
         } finally {
             process?.let { proc ->
                 if (proc.isAlive) DesktopAudioCacheTranscoder.terminateAndAwait(proc)
             }
             transcodeFinished.set(true)
+            if (activePartReaders.get() == 0 && (transcodeSucceeded.get() || !transcodeSucceeded.get())) {
+                partFile.delete()
+            }
             synchronized(dataLock) {
                 dataLock.notifyAll()
             }
@@ -204,7 +224,8 @@ internal class ProgressiveMp3StreamProxy(
     }
 
     /**
-     * Accepts loopback connections from JavaFX GStreamer until [close] shuts down [serverSocket].
+     * Accepts loopback connections from JavaFX GStreamer until [close] shuts down [serverSocket],
+     * synchronizing socket registration with [closed] and bounding active workers via [clientExecutor].
      */
     private fun runAcceptLoop() {
         while (!closed.get()) {
@@ -213,14 +234,26 @@ internal class ProgressiveMp3StreamProxy(
             } catch (_: Exception) {
                 break
             }
-            if (closed.get()) {
-                runCatching { client.close() }
-                break
+            val accepted = synchronized(activeSockets) {
+                if (closed.get() || activeSockets.size >= MAX_CONCURRENT_SOCKETS) {
+                    false
+                } else {
+                    activeSockets.add(client)
+                    true
+                }
             }
-            activeSockets.add(client)
-            Thread({ handleClient(client) }, "ivids-prog-conn-${client.port}").apply {
-                isDaemon = true
-                start()
+            if (!accepted) {
+                runCatching { client.close() }
+                if (closed.get()) break
+                continue
+            }
+            val submitted = runCatching {
+                clientExecutor.execute { handleClient(client) }
+                true
+            }.getOrDefault(false)
+            if (!submitted) {
+                activeSockets.remove(client)
+                runCatching { client.close() }
             }
         }
     }
@@ -233,7 +266,11 @@ internal class ProgressiveMp3StreamProxy(
             client.soTimeout = CLIENT_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream())
             val output = BufferedOutputStream(client.getOutputStream(), STREAM_BUFFER_BYTES)
-            val request = readHttpRequest(input) ?: return
+            val request = readHttpRequest(input)
+            if (request == null) {
+                writeStatusResponse(output, 400, "Bad Request")
+                return
+            }
             if (request.path != "/$token") {
                 writeStatusResponse(output, 404, "Not Found")
                 return
@@ -256,7 +293,11 @@ internal class ProgressiveMp3StreamProxy(
                 writeStatusResponse(output, 405, "Method Not Allowed")
                 return
             }
-            streamGrowingFile(request.startByte, output)
+            if (request.invalidRange) {
+                writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+                return
+            }
+            streamGrowingFile(request.startByte, request.endByte, output)
         } catch (_: Exception) {
             // Client closed or aborted during seek/skip.
         } finally {
@@ -266,27 +307,42 @@ internal class ProgressiveMp3StreamProxy(
     }
 
     /**
-     * Streams MP3 bytes starting at [startByte], waiting on [dataLock] whenever reading catches up to [writtenBytes].
+     * Streams MP3 bytes starting at [startByte] up to optional [endByte], waiting on [dataLock] whenever reading
+     * catches up to [writtenBytes] and releasing [partFile] cleanly via [activePartReaders].
      */
-    private fun streamGrowingFile(startByte: Long?, output: BufferedOutputStream) {
-        var cursor = (startByte ?: 0L).coerceAtLeast(0L)
-        if (!awaitOffsetAvailable(cursor)) {
+    private fun streamGrowingFile(startByte: Long?, endByte: Long?, output: BufferedOutputStream) {
+        val cursorStart = (startByte ?: 0L).coerceAtLeast(0L)
+        if (!awaitOffsetAvailable(cursorStart)) {
             writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
             return
         }
 
         val knownFinalLength = if (transcodeSucceeded.get() && targetFile.exists()) targetFile.length() else -1L
+        if (knownFinalLength > 0L && cursorStart >= knownFinalLength) {
+            writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+            return
+        }
+        val clampedEnd = when {
+            knownFinalLength > 0L && endByte != null -> minOf(endByte, knownFinalLength - 1L)
+            knownFinalLength > 0L -> knownFinalLength - 1L
+            else -> endByte
+        }
+        if (clampedEnd != null && clampedEnd < cursorStart) {
+            writeStatusResponse(output, 416, "Requested Range Not Satisfiable")
+            return
+        }
+
         val responseHeaders = buildString {
-            if (startByte != null && knownFinalLength > 0L) {
+            if (startByte != null && knownFinalLength > 0L && clampedEnd != null) {
                 append("HTTP/1.1 206 Partial Content\r\n")
-                append("Content-Range: bytes ").append(cursor).append('-').append(knownFinalLength - 1L)
+                append("Content-Range: bytes ").append(cursorStart).append('-').append(clampedEnd)
                     .append('/').append(knownFinalLength).append("\r\n")
-                append("Content-Length: ").append(knownFinalLength - cursor).append("\r\n")
+                append("Content-Length: ").append(clampedEnd - cursorStart + 1L).append("\r\n")
                 append("Accept-Ranges: bytes\r\n")
             } else {
                 append("HTTP/1.1 200 OK\r\n")
                 if (knownFinalLength > 0L) {
-                    append("Content-Length: ").append(knownFinalLength - cursor).append("\r\n")
+                    append("Content-Length: ").append(knownFinalLength - cursorStart).append("\r\n")
                     append("Accept-Ranges: bytes\r\n")
                 }
             }
@@ -296,26 +352,37 @@ internal class ProgressiveMp3StreamProxy(
         output.write(responseHeaders.toByteArray(Charsets.US_ASCII))
         output.flush()
 
+        var cursor = cursorStart
         val buffer = ByteArray(STREAM_BUFFER_BYTES)
         var raf: RandomAccessFile? = null
         var openedTarget = false
+        var holdingPartRef = false
         try {
             while (!closed.get()) {
+                if (clampedEnd != null && cursor > clampedEnd) break
                 val available = writtenBytes.get()
                 if (cursor < available) {
                     if (raf == null || (!openedTarget && transcodeSucceeded.get() && targetFile.exists())) {
                         runCatching { raf?.close() }
+                        if (holdingPartRef) {
+                            activePartReaders.decrementAndGet()
+                            holdingPartRef = false
+                        }
                         val backing = if (transcodeSucceeded.get() && targetFile.exists()) {
                             openedTarget = true
                             targetFile
                         } else {
+                            activePartReaders.incrementAndGet()
+                            holdingPartRef = true
                             partFile
                         }
                         if (!backing.exists()) break
                         raf = RandomAccessFile(backing, "r")
                         raf.seek(cursor)
                     }
-                    val toRead = minOf(buffer.size.toLong(), available - cursor).toInt()
+                    val remainingInRange = clampedEnd?.let { it - cursor + 1L } ?: Long.MAX_VALUE
+                    val toRead = minOf(buffer.size.toLong(), available - cursor, remainingInRange).toInt()
+                    if (toRead <= 0) break
                     val read = raf.read(buffer, 0, toRead)
                     if (read > 0) {
                         output.write(buffer, 0, read)
@@ -335,6 +402,12 @@ internal class ProgressiveMp3StreamProxy(
             }
         } finally {
             runCatching { raf?.close() }
+            if (holdingPartRef) {
+                val remainingReaders = activePartReaders.decrementAndGet()
+                if (remainingReaders == 0 && (transcodeFinished.get() || closed.get())) {
+                    partFile.delete()
+                }
+            }
         }
     }
 
@@ -364,9 +437,11 @@ internal class ProgressiveMp3StreamProxy(
         val method = parts[0].uppercase()
         val path = parts[1].substringBefore('?')
         var startByte: Long? = null
+        var endByte: Long? = null
+        var invalidRange = false
         var headerCount = 0
         while (headerCount < 64) {
-            val line = readAsciiLine(input) ?: break
+            val line = readAsciiLine(input) ?: return null
             if (line.isEmpty()) break
             headerCount++
             val colon = line.indexOf(':')
@@ -374,29 +449,56 @@ internal class ProgressiveMp3StreamProxy(
             val name = line.substring(0, colon).trim()
             if (name.equals("Range", ignoreCase = true)) {
                 val value = line.substring(colon + 1).trim()
-                if (value.startsWith("bytes=", ignoreCase = true)) {
-                    startByte = value.substringAfter('=').substringBefore('-').trim().toLongOrNull()
+                if (!value.startsWith("bytes=", ignoreCase = true)) {
+                    invalidRange = true
+                    continue
+                }
+                val spec = value.substringAfter('=').substringBefore(',').trim()
+                val dash = spec.indexOf('-')
+                if (dash < 0) {
+                    invalidRange = true
+                    continue
+                }
+                val startPart = spec.substring(0, dash).trim()
+                val endPart = spec.substring(dash + 1).trim()
+                val parsedStart = startPart.toLongOrNull()
+                val parsedEnd = if (endPart.isEmpty()) null else endPart.toLongOrNull()
+                if (parsedStart == null || parsedStart < 0L || (endPart.isNotEmpty() && (parsedEnd == null || parsedEnd < parsedStart))) {
+                    invalidRange = true
+                } else {
+                    startByte = parsedStart
+                    endByte = parsedEnd
                 }
             }
         }
-        return ParsedHttpRequest(method = method, path = path, startByte = startByte)
+        return ParsedHttpRequest(
+            method = method,
+            path = path,
+            startByte = startByte,
+            endByte = endByte,
+            invalidRange = invalidRange,
+        )
     }
 
     private fun readAsciiLine(input: InputStream): String? {
         val bytes = ArrayList<Byte>(128)
-        while (bytes.size < MAX_HEADER_LINE_BYTES) {
+        while (true) {
             val next = input.read()
             if (next == -1) {
                 return if (bytes.isEmpty()) null else bytes.toByteArray().toString(Charsets.US_ASCII)
             }
             if (next == '\n'.code) break
-            if (next != '\r'.code) bytes.add(next.toByte())
+            if (next != '\r'.code) {
+                if (bytes.size >= MAX_HEADER_LINE_BYTES) return null
+                bytes.add(next.toByte())
+            }
         }
         return bytes.toByteArray().toString(Charsets.US_ASCII)
     }
 
     private fun writeStatusResponse(output: BufferedOutputStream, code: Int, message: String) {
-        val payload = "HTTP/1.1 $code $message\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        val cleanMsg = DesktopNetworkGuard.sanitizeHeaderValue(message)
+        val payload = "HTTP/1.1 $code $cleanMsg\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         output.write(payload.toByteArray(Charsets.US_ASCII))
         output.flush()
     }
@@ -405,6 +507,8 @@ internal class ProgressiveMp3StreamProxy(
         val method: String,
         val path: String,
         val startByte: Long?,
+        val endByte: Long?,
+        val invalidRange: Boolean,
     )
 
     private companion object {
@@ -416,5 +520,6 @@ internal class ProgressiveMp3StreamProxy(
         const val FFMPEG_FINISH_WAIT_SECONDS = 5L
         const val MIN_VALID_MP3_BYTES = 1_024L
         const val MAX_HEADER_LINE_BYTES = 8_192
+        const val MAX_CONCURRENT_SOCKETS = 16
     }
 }

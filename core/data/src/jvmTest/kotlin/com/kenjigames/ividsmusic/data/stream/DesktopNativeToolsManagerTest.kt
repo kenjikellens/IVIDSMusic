@@ -74,4 +74,39 @@ class DesktopNativeToolsManagerTest {
         assertEquals("GOOD_FFMPEG_BINARY", dest.readText())
         assertFalse(maliciousEscape.exists())
     }
+
+    /** Ensures `SHA2-256SUMS` manifest parsing and SHA-256 file verification detect valid and tampered binaries. */
+    @Test
+    fun parsesSha256SumsAndVerifiesExecutableHash() {
+        val dirs = AppStorageDirectories(
+            cacheDir = File(tempDir, "cache").absolutePath,
+            filesDir = File(tempDir, "data").absolutePath,
+            savedDir = File(tempDir, "saved").absolutePath,
+            bundledToolsDir = null
+        )
+        val dataStore = PreferenceDataStoreFactory.createWithPath(
+            produceFile = { File(tempDir, "prefs_hash.preferences_pb").absolutePath.toPath() }
+        )
+        val manager = DesktopNativeToolsManager(
+            directories = dirs,
+            preferencesRepository = DataStorePreferencesRepository(dataStore),
+            okHttpClient = OkHttpClient(),
+            json = Json { ignoreUnknownKeys = true }
+        )
+
+        val binary = File(tempDir, "yt-dlp.exe").apply { writeText("verified-yt-dlp-payload") }
+        val expectedHash = "a".repeat(64)
+        val manifest = """
+            $expectedHash  other-asset.tar.gz
+            e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  empty.txt
+        """.trimIndent()
+        assertEquals(expectedHash, manager.parseSha256SumForAsset(manifest, "other-asset.tar.gz"))
+        assertEquals(null, manager.parseSha256SumForAsset(manifest, "yt-dlp.exe"))
+        assertFalse(manager.verifySha256(binary, expectedHash))
+
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(binary.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        assertTrue(manager.verifySha256(binary, digest))
+    }
 }

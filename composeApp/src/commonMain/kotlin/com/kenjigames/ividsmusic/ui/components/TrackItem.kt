@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
@@ -32,10 +34,12 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -56,13 +60,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.ui.i18n.AppStrings
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -74,24 +77,49 @@ import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
  * Presentation variants for [TrackItem] encapsulating per-variant UI capabilities such as Like
- * button visibility, 3-dots menu availability, queue reorder controls, and duration display.
+ * button visibility, 3-dots menu availability, queue reorder controls, duration display, and Home selector options.
  */
 enum class TrackDisplayStyle {
     CARD,
     LIST,
+    GRID,
     QUEUE;
 
-    /** Returns `true` when this style renders a trailing Like heart toggle button. */
-    fun showsLikeButton(): Boolean = this == LIST
+    /** Returns `true` when this style renders a Like heart toggle button (`LIST` and `GRID`). */
+    fun showsLikeButton(): Boolean = this == LIST || this == GRID
 
     /** Returns `true` when this style exposes a 3-dots overflow / context action menu. */
-    fun showsOverflowMenu(): Boolean = this == CARD || this == LIST
+    fun showsOverflowMenu(): Boolean = this == CARD || this == LIST || this == GRID
 
     /** Returns `true` when this style renders queue move-up, move-down, and remove controls. */
     fun showsQueueControls(): Boolean = this == QUEUE
 
     /** Returns `true` when this style renders the track's formatted duration column. */
     fun showsDuration(): Boolean = this == LIST
+
+    /** Returns `true` when this style downloads and navigates to artists directly from its overflow menu. */
+    fun showsExtendedOverflowActions(): Boolean = this == LIST || this == GRID
+
+    /** Returns the localization key representing this display style in view-mode switchers. */
+    fun labelKey(): String = when (this) {
+        CARD -> "view_card"
+        GRID -> "view_grid"
+        LIST -> "view_list"
+        QUEUE -> "tab_queue"
+    }
+
+    /** Returns the Material Rounded [ImageVector] icon representing this display style. */
+    fun icon(): ImageVector = when (this) {
+        CARD -> Icons.Rounded.ViewCarousel
+        GRID -> Icons.Rounded.GridView
+        LIST -> Icons.AutoMirrored.Rounded.ViewList
+        QUEUE -> Icons.AutoMirrored.Rounded.QueueMusic
+    }
+
+    companion object {
+        /** Ordered presentation modes selectable on Home. */
+        fun homeStyles(): List<TrackDisplayStyle> = listOf(CARD, GRID, LIST)
+    }
 }
 
 /**
@@ -127,8 +155,8 @@ data class TrackItemActions(
 )
 
 /**
- * Shared borderless media artwork container rendering [artworkUrl] with a crisp icon fallback,
- * optional [shape], and optional overlay slot (badges, Play FAB, or hover indicator).
+ * Shared borderless media artwork container rendering [artworkUrl] via [IvidsArtworkImage]
+ * with centered vinyl loading feedback, optional [shape], and optional overlay slot.
  */
 @Composable
 fun MediaArtworkBox(
@@ -138,6 +166,7 @@ fun MediaArtworkBox(
     isCircular: Boolean = false,
     shape: Shape = if (isCircular) CircleShape else RoundedCornerShape(10.dp),
     placeholderIconSize: Dp = 24.dp,
+    loaderSize: Dp = (placeholderIconSize * 1.1f).coerceIn(20.dp, 42.dp),
     backgroundColor: Color = IvidsColorTokens.GlassSurface,
     overlay: @Composable BoxScope.() -> Unit = {}
 ) {
@@ -147,21 +176,14 @@ fun MediaArtworkBox(
             .background(backgroundColor),
         contentAlignment = Alignment.Center
     ) {
-        if (!artworkUrl.isNullOrBlank()) {
-            AsyncImage(
-                model = artworkUrl,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
-            )
-        } else {
-            Icon(
-                imageVector = if (isCircular) Icons.Rounded.Person else Icons.Rounded.MusicNote,
-                contentDescription = null,
-                tint = IvidsColorTokens.SlateMuted,
-                modifier = Modifier.size(placeholderIconSize)
-            )
-        }
+        IvidsArtworkImage(
+            artworkUrl = artworkUrl,
+            contentDescription = contentDescription,
+            loaderSize = loaderSize,
+            fallbackIcon = if (isCircular) Icons.Rounded.Person else Icons.Rounded.MusicNote,
+            fallbackIconSize = placeholderIconSize,
+            modifier = Modifier.fillMaxSize()
+        )
         overlay()
     }
 }
@@ -230,19 +252,19 @@ internal fun resolveOverflowMenuItems(
         add(CardContextMenuAction(strings["play_next"], actions.onPlayNext))
         add(CardContextMenuAction(strings["add_to_queue"], actions.onAddToQueue))
         actions.onAddToPlaylist?.let { add(CardContextMenuAction(strings["add_to_playlist"], it)) }
-        if (style == TrackDisplayStyle.LIST) {
+        if (style.showsExtendedOverflowActions()) {
             actions.onDownload?.let { add(CardContextMenuAction(strings["download_track"], it)) }
         }
         add(CardContextMenuAction(strings["more_info"], actions.onOpenDetails))
-        if (style == TrackDisplayStyle.LIST) {
+        if (style.showsExtendedOverflowActions()) {
             actions.onOpenArtist?.let { add(CardContextMenuAction(strings["view_artist"], it)) }
         }
     }
 }
 
 /**
- * Unified OOP track component dispatching cleanly between `CARD`, `LIST`, and `QUEUE` layouts
- * while sharing [MediaArtworkBox], hover illumination, and [TrackOverflowMenu].
+ * Unified OOP track component dispatching cleanly between `CARD`, `GRID`, `LIST`, and `QUEUE`
+ * layouts while sharing [MediaArtworkBox], hover illumination, Play, Like, and [TrackOverflowMenu].
  */
 @Composable
 fun TrackItem(
@@ -260,6 +282,11 @@ fun TrackItem(
             cardWidth = cardWidth,
             modifier = modifier
         )
+        TrackDisplayStyle.GRID -> TrackGridTilePresentation(
+            state = state,
+            actions = actions,
+            modifier = modifier
+        )
         TrackDisplayStyle.LIST, TrackDisplayStyle.QUEUE -> TrackRowPresentation(
             state = state,
             style = style,
@@ -267,6 +294,147 @@ fun TrackItem(
             trailingContent = trailingContent,
             modifier = modifier
         )
+    }
+}
+
+/**
+ * Renders a compact horizontal grid tile with artwork, title/artist, Play button, Like heart toggle,
+ * and 3-dots overflow menu on a borderless neutral charcoal surface.
+ */
+@Composable
+private fun TrackGridTilePresentation(
+    state: TrackItemState,
+    actions: TrackItemActions,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val metrics = LocalLayoutMetrics.current
+    val track = state.track
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    val effectiveHovered = isHovered && !metrics.isCompactMobile
+    val tileShape = RoundedCornerShape(10.dp)
+    val tileHoverColor = rememberArtworkHoverColor(
+        artworkUrl = track.coverUrl,
+        fallbackColor = IvidsColorTokens.HoverOverlay,
+        alpha = 0.24f
+    )
+    val delayedDetails = rememberDelayedOnClick(delayMs = 80L, onClick = actions.onOpenDetails)
+
+    Surface(
+        onClick = delayedDetails,
+        interactionSource = interactionSource,
+        shape = tileShape,
+        color = if (state.isCurrentlyPlaying) Color(0xFF222222) else Color(0xFF181818),
+        modifier = modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .clip(tileShape)
+            .onSecondaryClick { menuExpanded = true }
+            .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.975f)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .tvFocusable(shape = tileShape)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .ividsHoverZoom(
+                    hovered = effectiveHovered,
+                    shape = tileShape,
+                    hoverColor = tileHoverColor
+                ),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            MediaArtworkBox(
+                artworkUrl = track.coverUrl,
+                contentDescription = track.title,
+                shape = tileShape,
+                placeholderIconSize = 24.dp,
+                backgroundColor = IvidsColorTokens.GlassSurface,
+                modifier = Modifier.size(60.dp)
+            ) {
+                if (state.isCurrentlyPlaying) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0x88000000)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.GraphicEq,
+                            contentDescription = null,
+                            tint = IvidsColorTokens.PrimaryCyan,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 10.dp, end = 4.dp),
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    text = track.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (state.isCurrentlyPlaying) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (track.artist.isNotBlank()) {
+                    Text(
+                        text = track.artist,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                modifier = Modifier.padding(end = 6.dp)
+            ) {
+                IvidsPlayCircleButton(
+                    isPlaying = false,
+                    isBuffering = false,
+                    contentDescription = strings["play"],
+                    onClick = actions.onPlay,
+                    size = 30.dp,
+                    iconSize = 18.dp
+                )
+                if (TrackDisplayStyle.GRID.showsLikeButton() && actions.onToggleLike != null) {
+                    IconButton(
+                        onClick = actions.onToggleLike,
+                        modifier = Modifier
+                            .size(30.dp)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .tvFocusable(shape = CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = if (state.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            contentDescription = strings["like"],
+                            tint = if (state.isLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(17.dp)
+                        )
+                    }
+                }
+                TrackOverflowMenu(
+                    style = TrackDisplayStyle.GRID,
+                    actions = actions,
+                    expanded = menuExpanded,
+                    onExpandedChange = { menuExpanded = it },
+                    buttonSize = 30.dp,
+                    iconTint = if (effectiveHovered) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted
+                )
+            }
+        }
     }
 }
 
@@ -369,7 +537,7 @@ private fun TrackCardPresentation(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -484,8 +652,8 @@ private fun TrackRowPresentation(
                 .fillMaxWidth()
                 .ividsHoverZoom(hovered = effectiveHovered, shape = rowShape, hoverColor = trackHoverColor)
                 .padding(
-                    horizontal = if (isQueue) 10.dp else if (metrics.isCompactMobile) 16.dp else 12.dp,
-                    vertical = if (isQueue) 8.dp else if (metrics.isCompactMobile) 8.dp else 9.dp
+                    horizontal = if (isQueue) 10.dp else if (metrics.isCompactMobile) 16.dp else 14.dp,
+                    vertical = if (isQueue) 5.dp else if (metrics.isCompactMobile) 6.dp else 6.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (isQueue) 10.dp else if (metrics.isCompactMobile) 12.dp else 14.dp)

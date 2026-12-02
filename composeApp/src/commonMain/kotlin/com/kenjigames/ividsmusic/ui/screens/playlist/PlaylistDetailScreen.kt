@@ -133,7 +133,6 @@ fun PlaylistDetailScreen(
     }
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         AsyncContentHost(

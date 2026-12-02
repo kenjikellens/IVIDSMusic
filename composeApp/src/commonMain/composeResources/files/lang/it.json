@@ -301,5 +301,9 @@
     "artist_no_tracks": "Nessun brano trovato per questo artista.",
     "view_list": "Lista",
     "view_grid": "Griglia",
-    "discover_more": "Scopri di più"
+    "discover_more": "Scopri di più",
+    "clear_discovery_cache": "Svuota cache brani e ricerca",
+    "clear_discovery_cache_desc": "Aggiorna classifiche e ricerche in cache per mostrare nuovi brani.",
+    "discovery_cache_cleared": "Cache brani svuotata",
+    "view_card": "Scheda"
 }

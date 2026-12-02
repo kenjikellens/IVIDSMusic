@@ -131,12 +131,13 @@ actual class AppUpdateChecker(
                             assets.firstNotNullOfOrNull { element ->
                                 val obj = element.jsonObject
                                 val name = obj["name"]?.jsonPrimitive?.content?.lowercase().orEmpty()
-                                if (name.endsWith(".exe") || name.endsWith(".zip")) {
-                                    obj["browser_download_url"]?.jsonPrimitive?.content
+                                val url = obj["browser_download_url"]?.jsonPrimitive?.content
+                                if ((name.endsWith(".exe") || name.endsWith(".zip")) && url != null && isValidTrustedUpdateUrl(url)) {
+                                    url
                                 } else {
                                     null
                                 }
-                            } ?: htmlUrl
+                            } ?: htmlUrl.takeIf(::isValidTrustedUpdateUrl)
                         }
                     }
                 }
@@ -190,10 +191,15 @@ actual class AppUpdateChecker(
     private data class GithubHttpResponse(val statusCode: Int, val body: String)
 
     /**
-     * Opens the Windows executable download URL or release page in the default system browser.
+     * Opens the Windows executable download URL or release page in the default system browser after verifying
+     * it points to an HTTPS trusted GitHub host.
      */
     actual suspend fun downloadAndInstallUpdate() {
         val current = _state.value as? AppUpdateState.Available ?: return
+        if (!isValidTrustedUpdateUrl(current.downloadUrl)) {
+            _state.value = AppUpdateState.Error("Untrusted update download URL")
+            return
+        }
         platformBridge.openExternalUrl(current.downloadUrl)
         _state.value = AppUpdateState.ReadyToInstall("update_opened_browser")
     }

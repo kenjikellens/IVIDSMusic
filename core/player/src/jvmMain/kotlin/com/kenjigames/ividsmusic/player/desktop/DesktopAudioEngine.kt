@@ -148,7 +148,9 @@ class DesktopAudioEngine internal constructor(
                 return@withLock AppResult.Failure(DomainError.Cancelled("Playback superseded or engine released"))
             }
             createdHandle.setVolume(currentVolume)
-            if (stateMachine.snapshot.value.status == PlaybackStatus.PLAYING) {
+            if (stateMachine.snapshot.value.status == PlaybackStatus.PAUSED) {
+                createdHandle.pause()
+            } else if (stateMachine.snapshot.value.status == PlaybackStatus.PLAYING) {
                 startPolling(generation)
             }
             AppResult.Success(Unit)
@@ -396,7 +398,7 @@ class DesktopAudioEngine internal constructor(
                 while (isActive && !stateMachine.isReleased() && stateMachine.currentGeneration() == generation) {
                     delay(POSITION_POLL_INTERVAL_MS)
                     if (stateMachine.currentGeneration() != generation || stateMachine.isReleased()) break
-                    val handle = activeHandleSnapshot() ?: break
+                    val handle = activeHandleSnapshot() ?: continue
                     if (stateMachine.snapshot.value.status != PlaybackStatus.PLAYING) break
                     stateMachine.onProgress(
                         generation = generation,

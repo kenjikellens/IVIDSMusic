@@ -301,5 +301,9 @@
     "artist_no_tracks": "Aucun titre trouvé pour cet artiste.",
     "view_list": "Liste",
     "view_grid": "Grille",
-    "discover_more": "Découvrir plus"
+    "discover_more": "Découvrir plus",
+    "clear_discovery_cache": "Vider le cache des titres",
+    "clear_discovery_cache_desc": "Actualiser les classements et recherches en cache pour afficher de nouveaux titres.",
+    "discovery_cache_cleared": "Cache des titres vidé",
+    "view_card": "Carte"
 }

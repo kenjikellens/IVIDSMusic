@@ -12,10 +12,12 @@ import com.kenjigames.ividsmusic.domain.port.StreamResolver
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.contentLength
 import io.ktor.http.isSuccess
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -25,6 +27,44 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
+
+/**
+ * Platform-specific HTTP(S) URL validator blocking private, loopback, userinfo-bearing, and control-char URLs.
+ */
+internal expect fun validateExternalStreamUrl(rawUrl: String): String?
+
+/**
+ * Reads an HTTP response body up to [maxBytes] UTF-8 bytes so oversized or malicious responses cannot exhaust heap.
+ */
+internal suspend fun readBoundedResponseText(response: HttpResponse, maxBytes: Int = MAX_JSON_RESPONSE_BYTES): String {
+    val declared = response.contentLength()
+    if (declared != null && declared > maxBytes) {
+        throw IllegalStateException("Response payload exceeds $maxBytes bytes ($declared)")
+    }
+    val channel = response.bodyAsChannel()
+    val chunks = ArrayList<ByteArray>()
+    var total = 0
+    val buffer = ByteArray(16_384)
+    while (!channel.isClosedForRead) {
+        val read = channel.readAvailable(buffer, 0, buffer.size)
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        if (total > maxBytes) {
+            throw IllegalStateException("Response payload exceeds $maxBytes bytes")
+        }
+        chunks += buffer.copyOf(read)
+    }
+    val combined = ByteArray(total)
+    var offset = 0
+    for (chunk in chunks) {
+        chunk.copyInto(combined, offset)
+        offset += chunk.size
+    }
+    return combined.decodeToString()
+}
+
+private const val MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
 
 /**
  * Abstraction for an individual remote audio stream extraction strategy such as NewPipe, Invidious, or yt-dlp.
@@ -45,7 +85,7 @@ interface StreamTierResolver {
 }
 
 /**
- * Platform-specific final fallback resolver used after NewPipe and Invidious fail (desktop `yt-dlp.exe`, Android no-op).
+ * Platform-specific final fallback resolver used after NewPipe and Invidious fail (desktop `yt-dlp.exe`, Android Piped).
  */
 interface PlatformStreamFallback : StreamTierResolver
 
@@ -70,22 +110,25 @@ interface LocalAudioLocator {
 
 /**
  * Thread-safe bounded 30-minute TTL in-memory cache for resolved remote audio stream URLs.
- * Prevents redundant YouTube extractions across replays, downloads, and rapid seeks.
+ * Queues non-blocking invalidations reliably even when [mutex] is held so retries never serve stale URLs.
  */
 class InMemoryStreamTtlCache(
     private val clockMs: () -> Long = { System.currentTimeMillis() },
     private val ttlMs: Long = DEFAULT_TTL_MS
 ) {
     private val mutex = Mutex()
+    private val pendingInvalidationLock = Mutex()
+    private val pendingInvalidatedTrackIds = LinkedHashSet<String>()
     private val entries = object : LinkedHashMap<String, CachedStream>(MAX_ENTRIES + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedStream>?): Boolean =
             size > MAX_ENTRIES
     }
 
-    /** Returns a non-expired [StreamSource.RemoteUrl] for [cacheKey], evicting stale entries transparently. */
+    /** Returns a non-expired [StreamSource.RemoteUrl] for [cacheKey], flushing any queued invalidations first. */
     suspend fun get(cacheKey: String): StreamSource.RemoteUrl? {
         val now = clockMs()
         return mutex.withLock {
+            flushPendingInvalidationsLocked()
             val cached = entries[cacheKey] ?: return@withLock null
             if (now - cached.cachedAtMs >= ttlMs) {
                 entries.remove(cacheKey)
@@ -100,6 +143,7 @@ class InMemoryStreamTtlCache(
     suspend fun put(cacheKey: String, trackId: String, source: StreamSource.RemoteUrl) {
         val now = clockMs()
         mutex.withLock {
+            flushPendingInvalidationsLocked()
             entries[cacheKey] = CachedStream(
                 trackId = trackId,
                 source = source,
@@ -112,30 +156,29 @@ class InMemoryStreamTtlCache(
     suspend fun invalidateTrack(trackId: String) {
         if (trackId.isBlank()) return
         mutex.withLock {
-            val iterator = entries.entries.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                if (entry.value.trackId == trackId || entry.key.startsWith("track:$trackId:")) {
-                    iterator.remove()
-                }
-            }
+            evictTrackLocked(trackId)
         }
     }
 
-    /** Synchronously requests removal of entries keyed to [trackId] on the next cache cleanup or non-blocking lock. */
+    /**
+     * Removes entries keyed to [trackId] immediately if unlocked, or records [trackId] in [pendingInvalidatedTrackIds]
+     * so the next [get] or [put] evicts it deterministically instead of silently dropping the invalidation.
+     */
     fun invalidateTrackNonBlocking(trackId: String) {
         if (trackId.isBlank()) return
         if (mutex.tryLock()) {
             try {
-                val iterator = entries.entries.iterator()
-                while (iterator.hasNext()) {
-                    val entry = iterator.next()
-                    if (entry.value.trackId == trackId || entry.key.startsWith("track:$trackId:")) {
-                        iterator.remove()
-                    }
-                }
+                evictTrackLocked(trackId)
             } finally {
                 mutex.unlock()
+            }
+            return
+        }
+        if (pendingInvalidationLock.tryLock()) {
+            try {
+                pendingInvalidatedTrackIds.add(trackId)
+            } finally {
+                pendingInvalidationLock.unlock()
             }
         }
     }
@@ -144,6 +187,29 @@ class InMemoryStreamTtlCache(
     suspend fun clear() {
         mutex.withLock {
             entries.clear()
+        }
+    }
+
+    private fun flushPendingInvalidationsLocked() {
+        if (!pendingInvalidationLock.tryLock()) return
+        try {
+            if (pendingInvalidatedTrackIds.isEmpty()) return
+            for (trackId in pendingInvalidatedTrackIds) {
+                evictTrackLocked(trackId)
+            }
+            pendingInvalidatedTrackIds.clear()
+        } finally {
+            pendingInvalidationLock.unlock()
+        }
+    }
+
+    private fun evictTrackLocked(trackId: String) {
+        val iterator = entries.entries.iterator()
+        while (iterator.hasNext()) {
+            val entry = iterator.next()
+            if (entry.value.trackId == trackId || entry.key.startsWith("track:$trackId:")) {
+                iterator.remove()
+            }
         }
     }
 
@@ -161,7 +227,7 @@ class InMemoryStreamTtlCache(
 
 /**
  * Tier-4a [StreamTierResolver] racing public Invidious instances in parallel with a 3.5-second timeout.
- * Cancels slower instances immediately once any mirror yields a matching audio stream URL.
+ * Validates video IDs and outbound stream URLs against SSRF and enforces bounded JSON reads.
  */
 class InvidiousFallbackResolver(
     private val httpClient: HttpClient,
@@ -176,7 +242,7 @@ class InvidiousFallbackResolver(
         track: Track,
         preferredQuality: AudioQuality
     ): AppResult<StreamSource.RemoteUrl> {
-        val knownVideoId = track.videoId?.takeIf { it.isNotBlank() }
+        val knownVideoId = sanitizeSafeVideoId(track.videoId)
         if (knownVideoId != null) {
             return resolveVideoIdAcrossMirrors(knownVideoId, preferredQuality)
         }
@@ -186,6 +252,7 @@ class InvidiousFallbackResolver(
         }
         return raceMirrors { instance ->
             val videoId = searchVideoIdOnMirror(instance, searchQuery, track.durationSeconds)
+                ?.let(::sanitizeSafeVideoId)
                 ?: return@raceMirrors AppResult.Failure(
                     DomainError.StreamNotFound("No Invidious video match within tolerance on $instance")
                 )
@@ -261,9 +328,9 @@ class InvidiousFallbackResolver(
             parameter("type", "video")
         }
         if (!response.status.isSuccess()) return null
-        val items = json.decodeFromString<List<InvidiousSearchVideoDto>>(response.bodyAsText())
-        val validCandidates = items.filter { it.videoId.isNotBlank() && it.lengthSeconds > 0 }
-        if (validCandidates.isEmpty()) return items.firstOrNull { it.videoId.isNotBlank() }?.videoId
+        val items = json.decodeFromString<List<InvidiousSearchVideoDto>>(readBoundedResponseText(response))
+        val validCandidates = items.filter { sanitizeSafeVideoId(it.videoId) != null && it.lengthSeconds > 0 }
+        if (validCandidates.isEmpty()) return items.firstOrNull { sanitizeSafeVideoId(it.videoId) != null }?.videoId
 
         return validCandidates.firstOrNull {
             isDurationWithinTolerance(it.lengthSeconds, expectedDurationSeconds)
@@ -275,27 +342,28 @@ class InvidiousFallbackResolver(
         videoId: String,
         preferredQuality: AudioQuality
     ): AppResult<StreamSource.RemoteUrl> {
-        val response = httpClient.get("$instance/api/v1/videos/$videoId")
+        val safeVideoId = sanitizeSafeVideoId(videoId)
+            ?: return AppResult.Failure(DomainError.Validation("Invalid YouTube video ID"))
+        val response = httpClient.get("$instance/api/v1/videos/$safeVideoId")
         if (!response.status.isSuccess()) {
             return AppResult.Failure(
                 DomainError.Network("Invidious HTTP ${response.status.value} from $instance", response.status.value)
             )
         }
-        val details = json.decodeFromString<InvidiousVideoDetailsDto>(response.bodyAsText())
+        val details = json.decodeFromString<InvidiousVideoDetailsDto>(readBoundedResponseText(response))
         val selected = selectBestAdaptiveFormat(details.adaptiveFormats, preferredQuality)
             ?: return AppResult.Failure(DomainError.StreamNotFound("No audio stream in Invidious response on $instance"))
 
-        val streamUrl = selected.url.orEmpty().trim()
-        if (!streamUrl.startsWith("https://", ignoreCase = true) && !streamUrl.startsWith("http://", ignoreCase = true)) {
-            return AppResult.Failure(DomainError.StreamNotFound("Invalid stream URL from Invidious on $instance"))
-        }
+        val streamUrl = validateExternalStreamUrl(selected.url.orEmpty())
+            ?: return AppResult.Failure(DomainError.StreamNotFound("Blocked unsafe stream URL from Invidious on $instance"))
+
         val parsedKbps = parseInvidiousBitrateKbps(selected.bitrate) ?: preferredQuality.kbps
         val mime = selected.type?.substringBefore(';')?.trim()?.ifEmpty { "audio/mp4" } ?: "audio/mp4"
         return AppResult.Success(
             StreamSource.RemoteUrl(
                 url = streamUrl,
                 mimeType = mime,
-                videoId = videoId,
+                videoId = safeVideoId,
                 quality = AudioQuality.fromKbps(parsedKbps),
                 resolvedAtMs = clockMs()
             )
@@ -344,7 +412,7 @@ class InvidiousFallbackResolver(
  * 1) Existing local offline file in `saved/`,
  * 2) 30-minute in-memory TTL cache,
  * 3) Pure-JVM NewPipeExtractor (`audio/mp4` M4A within <= 15s duration tolerance),
- * 4) Parallel 3.5s Invidious race followed by Desktop `yt-dlp.exe` fallback (10s timeout).
+ * 4) Parallel 3.5s Invidious race followed by Desktop `yt-dlp.exe` or Android Piped fallback.
  */
 class CompositeStreamResolver(
     private val localAudioLocator: LocalAudioLocator,
@@ -362,55 +430,46 @@ class CompositeStreamResolver(
     override suspend fun resolve(
         track: Track,
         preferredQuality: AudioQuality
+    ): AppResult<StreamSource> = resolveInternal(
+        track = track,
+        preferredQuality = preferredQuality,
+        allowLocalFile = true
+    )
+
+    /** Resolves a remote audio stream for [track] bypassing local offline file shortcuts so quality re-downloads use remote tiers. */
+    override suspend fun resolveRemoteOnly(
+        track: Track,
+        preferredQuality: AudioQuality
+    ): AppResult<StreamSource> = resolveInternal(
+        track = track,
+        preferredQuality = preferredQuality,
+        allowLocalFile = false
+    )
+
+    private suspend fun resolveInternal(
+        track: Track,
+        preferredQuality: AudioQuality,
+        allowLocalFile: Boolean
     ): AppResult<StreamSource> {
         if (track.title.isBlank() && track.videoId.isNullOrBlank() && track.localFilePath.isNullOrBlank()) {
             return AppResult.Failure(DomainError.Validation("Track lacks title, videoId, and local file path"))
         }
 
-        // Tier 1: Existing local offline audio file
-        val localPath = localAudioLocator.findLocalAudioPath(track, savedDirectoryProvider())
-        if (localPath != null) {
-            val localQuality = AudioQuality.fromKbps(track.bitrateKbps ?: preferredQuality.kbps)
-            return AppResult.Success(StreamSource.LocalFile(filePath = localPath, quality = localQuality))
+        if (allowLocalFile) {
+            val localPath = localAudioLocator.findLocalAudioPath(track, savedDirectoryProvider())
+            if (localPath != null) {
+                val localQuality = AudioQuality.fromKbps(track.bitrateKbps ?: preferredQuality.kbps)
+                return AppResult.Success(StreamSource.LocalFile(filePath = localPath, quality = localQuality))
+            }
         }
 
-        // Tier 2: In-memory 30-minute TTL cache
         val cacheKey = "track:${track.id}:${preferredQuality.kbps}"
         streamTtlCache.get(cacheKey)?.let { cached ->
             return AppResult.Success(cached)
         }
 
-        var isOwner = false
-        val deferred = inFlightMutex.withLock {
-            inFlightResolves[cacheKey] ?: CompletableDeferred<AppResult<StreamSource>>().also { created ->
-                inFlightResolves[cacheKey] = created
-                isOwner = true
-            }
-        }
-
-        if (!isOwner) {
-            return deferred.await()
-        }
-
-        try {
-            val outcome = resolveRemoteTiers(cacheKey, track, preferredQuality)
-            deferred.complete(outcome)
-            return outcome
-        } catch (cancel: CancellationException) {
-            deferred.cancel(cancel)
-            throw cancel
-        } catch (error: Exception) {
-            val failure = AppResult.Failure(
-                DomainError.StreamNotFound(error.message ?: "Stream resolution failed for '${track.title}'")
-            )
-            deferred.complete(failure)
-            return failure
-        } finally {
-            inFlightMutex.withLock {
-                if (inFlightResolves[cacheKey] === deferred) {
-                    inFlightResolves.remove(cacheKey)
-                }
-            }
+        return singleflight(cacheKey) {
+            resolveRemoteTiers(cacheKey, track, preferredQuality)
         }
     }
 
@@ -447,7 +506,7 @@ class CompositeStreamResolver(
         return AppResult.Failure(DomainError.StreamNotFound(failureMessage))
     }
 
-    /** Resolves a direct YouTube watch URL or video ID using TTL cache, NewPipe, Invidious, and Desktop yt-dlp. */
+    /** Resolves a direct YouTube watch URL or video ID with singleflight deduplication across TTL cache and remote tiers. */
     override suspend fun resolveUrl(
         videoUrlOrId: String,
         preferredQuality: AudioQuality
@@ -460,32 +519,34 @@ class CompositeStreamResolver(
             return AppResult.Success(cached)
         }
 
-        val tier3 = primaryExtractor.resolveDirectUrl(videoId, preferredQuality)
-        if (tier3 is AppResult.Success) {
-            streamTtlCache.put(cacheKey, videoId, tier3.data)
-            return tier3
-        }
+        return singleflight(cacheKey) {
+            val tier3 = primaryExtractor.resolveDirectUrl(videoId, preferredQuality)
+            if (tier3 is AppResult.Success) {
+                streamTtlCache.put(cacheKey, videoId, tier3.data)
+                return@singleflight tier3
+            }
 
-        val tier4a = invidiousFallback.resolveDirectUrl(videoId, preferredQuality)
-        if (tier4a is AppResult.Success) {
-            streamTtlCache.put(cacheKey, videoId, tier4a.data)
-            return tier4a
-        }
+            val tier4a = invidiousFallback.resolveDirectUrl(videoId, preferredQuality)
+            if (tier4a is AppResult.Success) {
+                streamTtlCache.put(cacheKey, videoId, tier4a.data)
+                return@singleflight tier4a
+            }
 
-        val tier4b = platformFallback.resolveDirectUrl(videoId, preferredQuality)
-        if (tier4b is AppResult.Success) {
-            streamTtlCache.put(cacheKey, videoId, tier4b.data)
-            return tier4b
-        }
+            val tier4b = platformFallback.resolveDirectUrl(videoId, preferredQuality)
+            if (tier4b is AppResult.Success) {
+                streamTtlCache.put(cacheKey, videoId, tier4b.data)
+                return@singleflight tier4b
+            }
 
-        return AppResult.Failure(
-            DomainError.StreamNotFound(
-                "Could not resolve URL '$videoUrlOrId': ${(tier4b as AppResult.Failure).error.message}"
+            AppResult.Failure(
+                DomainError.StreamNotFound(
+                    "Could not resolve URL '$videoUrlOrId': ${(tier4b as AppResult.Failure).error.message}"
+                )
             )
-        )
+        }
     }
 
-    /** Invalidates cached stream entries for [trackId] so subsequent playback fetches fresh stream URLs. */
+    /** Invalidates cached and in-flight stream resolutions for [trackId] so retries fetch fresh URLs. */
     override fun invalidate(trackId: String) {
         streamTtlCache.invalidateTrackNonBlocking(trackId)
         if (inFlightMutex.tryLock()) {
@@ -495,11 +556,50 @@ class CompositeStreamResolver(
                 while (iterator.hasNext()) {
                     val entry = iterator.next()
                     if (entry.key.startsWith(prefix)) {
+                        entry.value.cancel(CancellationException("Stream invalidated for $trackId"))
                         iterator.remove()
                     }
                 }
             } finally {
                 inFlightMutex.unlock()
+            }
+        }
+    }
+
+    private suspend inline fun singleflight(
+        cacheKey: String,
+        crossinline block: suspend () -> AppResult<StreamSource>
+    ): AppResult<StreamSource> {
+        var isOwner = false
+        val deferred = inFlightMutex.withLock {
+            inFlightResolves[cacheKey] ?: CompletableDeferred<AppResult<StreamSource>>().also { created ->
+                inFlightResolves[cacheKey] = created
+                isOwner = true
+            }
+        }
+
+        if (!isOwner) {
+            return deferred.await()
+        }
+
+        try {
+            val outcome = block()
+            deferred.complete(outcome)
+            return outcome
+        } catch (cancel: CancellationException) {
+            deferred.cancel(cancel)
+            throw cancel
+        } catch (error: Exception) {
+            val failure = AppResult.Failure(
+                DomainError.StreamNotFound(error.message ?: "Stream resolution failed")
+            )
+            deferred.complete(failure)
+            return failure
+        } finally {
+            inFlightMutex.withLock {
+                if (inFlightResolves[cacheKey] === deferred) {
+                    inFlightResolves.remove(cacheKey)
+                }
             }
         }
     }
@@ -551,7 +651,17 @@ internal fun extractYouTubeVideoId(raw: String): String? {
     return null
 }
 
+/**
+ * Validates that [rawId] is an alphanumeric/underscore/hyphen video identifier (`3..32` chars) free of
+ * path, query, fragment, or CLI flag injection characters.
+ */
+internal fun sanitizeSafeVideoId(rawId: String?): String? {
+    val trimmed = rawId?.trim()?.takeIf { SAFE_VIDEO_ID_REGEX.matches(it) } ?: return null
+    return trimmed
+}
+
 private const val DURATION_TOLERANCE_SECONDS = 15
 private val VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{11}$")
+private val SAFE_VIDEO_ID_REGEX = Regex("^[A-Za-z0-9_-]{3,32}$")
 private val WATCH_V_REGEX = Regex("[?&]v=([A-Za-z0-9_-]{11})")
 private val SHORT_OR_SHORTS_REGEX = Regex("(?:youtu\\.be/|/shorts/|/embed/)([A-Za-z0-9_-]{11})")

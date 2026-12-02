@@ -194,7 +194,8 @@ class UiLogicTest {
     }
 
     /**
-     * Verifies [TrackDisplayStyle] capability methods and [TrackItemState] defaults across CARD, LIST, and QUEUE.
+     * Verifies [TrackDisplayStyle] capability methods and [TrackItemState] defaults across
+     * CARD, GRID, LIST, and QUEUE.
      */
     @Test
     fun trackDisplayStyleCapabilitiesAndStateDefaultsAreConsistent() {
@@ -202,16 +203,34 @@ class UiLogicTest {
         assertTrue(TrackDisplayStyle.CARD.showsOverflowMenu())
         assertFalse(TrackDisplayStyle.CARD.showsQueueControls())
         assertFalse(TrackDisplayStyle.CARD.showsDuration())
+        assertFalse(TrackDisplayStyle.CARD.showsExtendedOverflowActions())
+
+        assertTrue(TrackDisplayStyle.GRID.showsLikeButton())
+        assertTrue(TrackDisplayStyle.GRID.showsOverflowMenu())
+        assertFalse(TrackDisplayStyle.GRID.showsQueueControls())
+        assertFalse(TrackDisplayStyle.GRID.showsDuration())
+        assertTrue(TrackDisplayStyle.GRID.showsExtendedOverflowActions())
 
         assertTrue(TrackDisplayStyle.LIST.showsLikeButton())
         assertTrue(TrackDisplayStyle.LIST.showsOverflowMenu())
         assertFalse(TrackDisplayStyle.LIST.showsQueueControls())
         assertTrue(TrackDisplayStyle.LIST.showsDuration())
+        assertTrue(TrackDisplayStyle.LIST.showsExtendedOverflowActions())
 
         assertFalse(TrackDisplayStyle.QUEUE.showsLikeButton())
         assertFalse(TrackDisplayStyle.QUEUE.showsOverflowMenu())
         assertTrue(TrackDisplayStyle.QUEUE.showsQueueControls())
         assertFalse(TrackDisplayStyle.QUEUE.showsDuration())
+        assertFalse(TrackDisplayStyle.QUEUE.showsExtendedOverflowActions())
+
+        assertEquals(
+            listOf(TrackDisplayStyle.CARD, TrackDisplayStyle.GRID, TrackDisplayStyle.LIST),
+            TrackDisplayStyle.homeStyles()
+        )
+        assertEquals("view_card", TrackDisplayStyle.CARD.labelKey())
+        assertEquals("view_grid", TrackDisplayStyle.GRID.labelKey())
+        assertEquals("view_list", TrackDisplayStyle.LIST.labelKey())
+        assertEquals(3, TrackDisplayStyle.homeStyles().map { it.icon() }.distinct().size)
 
         val track = Track(id = "t1", title = "Song", artist = "Artist", isLiked = true, isDownloaded = true)
         val itemState = TrackItemState(track = track)

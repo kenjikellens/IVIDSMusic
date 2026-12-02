@@ -53,4 +53,22 @@ class NetworkSecurityGuardTest {
         assertEquals("_nul.txt", JvmLocalAudioLocator.sanitizeFilenamePart("nul.txt"))
         assertEquals("Artist", JvmLocalAudioLocator.sanitizeFilenamePart("Artist... "))
     }
+
+    /**
+     * Verifies fail-closed DNS behavior, `0.0.0.0/8` blocking, RFC 7230 header-name checks, and HTTPS allowlists.
+     */
+    @Test
+    fun failClosedDnsAndHttpsAllowlistAndHeaderChecks() {
+        assertNull(NetworkSecurityGuard.validateHttpUri("http://0.0.0.0:8080/"))
+        assertNull(NetworkSecurityGuard.validateHttpUri("http://2130706433/secret"))
+        assertNull(NetworkSecurityGuard.validateHttpUri("http://printer.local/admin"))
+        assertNull(NetworkSecurityGuard.validateHttpUri("http://metadata.google.internal/computeMetadata/v1/"))
+        assertNull(NetworkSecurityGuard.validateHttpsUri("http://github.com/kenjikellens/IVIDSMusic"))
+        assertNull(NetworkSecurityGuard.validateHttpsUri("https://evil.example.com/tool.exe", setOf("github.com")))
+        assertEquals("", NetworkSecurityGuard.sanitizeHeaderName("Bad Header\r\n"))
+        assertEquals("Range", NetworkSecurityGuard.sanitizeHeaderName(" Range "))
+        kotlin.test.assertTrue(NetworkSecurityGuard.isSensitiveCrossOriginHeader("Authorization"))
+        kotlin.test.assertTrue(NetworkSecurityGuard.isSensitiveCrossOriginHeader("Cookie"))
+        kotlin.test.assertFalse(NetworkSecurityGuard.isSensitiveCrossOriginHeader("Range"))
+    }
 }

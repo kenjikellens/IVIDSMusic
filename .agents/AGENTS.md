@@ -10,11 +10,13 @@ Switch the adaptive UI cleanly via `ShellMode`: render Mobile chrome (`< 600.dp`
 
 After every Desktop, Android, UI, or core edit turn, ALWAYS run `:core:domain:jvmTest`, `:core:data:jvmTest`, `:core:player:jvmTest`, `:composeApp:desktopTest`, `:composeApp:assembleRelease`, and `:composeApp:createDistributable` in a single command that creates the Android APK, moves `IVIDSMusic.apk` to root, packages standalone directly runnable `IVIDSMusic.exe` at workspace root via `.agents/scripts/package-standalone-exe.ps1`, and deletes `dist` plus ALL temporary build/output folders (`composeApp/build/compose/binaries`, `composeApp/build/outputs/apk`, `../ividsmusic_release_temp`) immediately afterwards. `run_pc.bat` must launch root `IVIDSMusic.exe` directly.
 
-## 2. Clean Kotlin Architecture & OOP Composition
+## 2. Clean Kotlin Architecture & Strict OOP Design
+
+Everything in the codebase must follow a logical, strict Object-Oriented Programming (OOP) design across all modules (`:core:domain`, `:core:data`, `:core:player`, `:composeApp`, ViewModels, Repositories, UseCases, and Compose UI components). Encapsulate state, invariants, and domain/loading behavior inside cohesive single-responsibility classes, interfaces, and typed state models rather than scattering ad-hoc top-level functions or duplicated logic.
 
 Maintain strict module boundaries: `:core:domain` contains pure Kotlin models, use cases, and repository/engine ports with zero UI or framework imports; `:core:data` implements SQLDelight, DataStore, Ktor, and stream extraction; `:core:player` encapsulates playback behind `AudioEngine` and `EngineStateMachine`; `:composeApp` holds Compose UI and ViewModels.
 
-Follow OOP Composition over Duplication in Compose UI. Keep semantic color tokens (`IvidsHoverStyle`, `resolveHoverColor`, `resolveRippleColor`) decoupled from behavior modifiers (`ividsHoverZoom`, `ividsTouchFeedback`, pointer `ividsPressRipple`), combine them once inside shared controls (`IvidsTonalPill`, `IvidsPrimaryButton`, `IvidsPlayCircleButton`, `IvidsIconButton`, `IvidsVinylLoader`, `MusicCard`, `TrackRowItem`), and reuse those components across all screens and player decks.
+Follow OOP Composition over Duplication in Compose UI. Keep semantic color tokens (`IvidsHoverStyle`, `resolveHoverColor`, `resolveRippleColor`) decoupled from behavior modifiers (`ividsHoverZoom`, `ividsTouchFeedback`, pointer `ividsPressRipple`), combine them once inside shared controls (`IvidsTonalPill`, `IvidsPrimaryButton`, `IvidsPlayCircleButton`, `IvidsIconButton`, `IvidsVinylLoader`, `IvidsArtworkImage`, `MusicCard`, `TrackRowItem`), and reuse those components across all screens and player decks.
 
 Keep functions and files focused with single responsibility. Split oversized UI files when needed and remove unused parameters, imports, and dead composables in the same change.
 

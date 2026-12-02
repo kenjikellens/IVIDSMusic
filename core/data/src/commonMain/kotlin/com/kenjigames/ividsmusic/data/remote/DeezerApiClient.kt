@@ -2,6 +2,7 @@ package com.kenjigames.ividsmusic.data.remote
 
 import com.kenjigames.ividsmusic.data.remote.dto.DeezerAlbumDto
 import com.kenjigames.ividsmusic.data.remote.dto.DeezerArtistDto
+import com.kenjigames.ividsmusic.data.remote.dto.DeezerGenreDto
 import com.kenjigames.ividsmusic.data.remote.dto.DeezerListResponse
 import com.kenjigames.ividsmusic.data.remote.dto.DeezerTrackDto
 import com.kenjigames.ividsmusic.domain.model.Album
@@ -11,17 +12,20 @@ import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.ArtistDetails
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.DomainError
+import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
+import com.kenjigames.ividsmusic.data.stream.readBoundedResponseText
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -34,6 +38,33 @@ class DeezerApiClient(
     private val json: Json,
     private val baseUrl: String = BASE_URL
 ) {
+    private val genreMutex = Mutex()
+    private val dynamicGenreIds = mutableMapOf<String, Long>()
+
+    /** Fetches all available music genres dynamically from Deezer's `/genre` endpoint. */
+    suspend fun getGenres(): AppResult<List<Genre>> = safeRequest {
+        val payload = getJson<DeezerListResponse<DeezerGenreDto>>("genre")
+        payload.error?.let { err ->
+            return@safeRequest AppResult.Failure(
+                DomainError.Network(err.message ?: "Deezer genres error", err.code)
+            )
+        }
+        val genres = payload.data
+            .filter { it.id > 0L && it.name.isNotBlank() }
+            .map { dto ->
+                Genre(
+                    id = dto.id.toString(),
+                    name = dto.name.trim(),
+                    coverUrl = dto.pictureBig ?: dto.pictureMedium.orEmpty()
+                )
+            }
+        genreMutex.withLock {
+            genres.forEach { genre ->
+                dynamicGenreIds[genre.name.lowercase()] = genre.id.toLong()
+            }
+        }
+        AppResult.Success(genres)
+    }
     /** Searches Deezer tracks matching [query] with optional [yearRange] filter and [offset] pagination. */
     suspend fun searchTracks(
         query: String,
@@ -159,8 +190,14 @@ class DeezerApiClient(
 
     /** Retrieves tracks from a single Deezer genre chart or genre search fallback up to [limit] items. */
     suspend fun getGenreTracks(genreName: String, limit: Int = 20): AppResult<List<Track>> = safeRequest {
-        val genreId = GENRE_IDS[genreName] ?: GENRE_IDS.entries
-            .firstOrNull { it.key.equals(genreName.trim(), ignoreCase = true) }?.value
+        val normalized = genreName.trim().lowercase()
+        var genreId = genreMutex.withLock { dynamicGenreIds[normalized] }
+            ?: GENRE_IDS.entries.firstOrNull { it.key.equals(normalized, ignoreCase = true) }?.value?.toLong()
+
+        if (genreId == null) {
+            getGenres()
+            genreId = genreMutex.withLock { dynamicGenreIds[normalized] }
+        }
 
         if (genreId != null) {
             val payload = getJson<DeezerListResponse<DeezerTrackDto>>("chart/$genreId/tracks") {
@@ -382,7 +419,7 @@ class DeezerApiClient(
         if (!response.status.isSuccess()) {
             throw DeezerHttpException(response.status.value, "HTTP ${response.status.value} from Deezer")
         }
-        val body = response.bodyAsText()
+        val body = readBoundedResponseText(response)
         return json.decodeFromString(body)
     }
 

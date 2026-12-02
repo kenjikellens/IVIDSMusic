@@ -45,6 +45,8 @@ import com.kenjigames.ividsmusic.ui.screens.artist.ArtistDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.artist.ArtistViewModel
 import com.kenjigames.ividsmusic.ui.screens.downloader.DownloaderScreen
 import com.kenjigames.ividsmusic.ui.screens.downloader.DownloaderViewModel
+import com.kenjigames.ividsmusic.ui.screens.genre.GenreDetailScreen
+import com.kenjigames.ividsmusic.ui.screens.genre.GenreViewModel
 import com.kenjigames.ividsmusic.ui.screens.home.HomeScreen
 import com.kenjigames.ividsmusic.ui.screens.home.HomeViewModel
 import com.kenjigames.ividsmusic.ui.screens.library.LibraryScreen
@@ -302,7 +304,8 @@ fun IvidsApp(
                                 libraryRepository = libraryRepository,
                                 toastController = toastController,
                                 onOpenPlaylist = { id -> navigator.navigateTo(AppRoute.PlaylistDetail(id)) },
-                                onOpenLikedSongs = { navigator.switchRootTab(AppRoute.Library) }
+                                onOpenLikedSongs = { navigator.switchRootTab(AppRoute.Library) },
+                                onOpenGenre = { genre -> navigator.navigateTo(AppRoute.GenreDetail(genre)) }
                             )
 
                             is AppRoute.Search -> SearchScreen(
@@ -417,6 +420,25 @@ fun IvidsApp(
                                     onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
                                     onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
                                     onNavigateBack = { navigator.navigateBack() }
+                                )
+                            }
+
+                            is AppRoute.GenreDetail -> {
+                                val vm = remember(activeRoute.genreName) {
+                                    koin.get<GenreViewModel> { parametersOf(activeRoute.genreName) }
+                                }
+                                DisposableEffect(vm) { onDispose { vm.dispose() } }
+                                GenreDetailScreen(
+                                    viewModel = vm,
+                                    playerState = playerState,
+                                    playerViewModel = playerViewModel,
+                                    playlists = playlists,
+                                    likedIds = likedIds,
+                                    downloadedIds = downloadedIds,
+                                    libraryRepository = libraryRepository,
+                                    toastController = toastController,
+                                    onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
+                                    onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) }
                                 )
                             }
 

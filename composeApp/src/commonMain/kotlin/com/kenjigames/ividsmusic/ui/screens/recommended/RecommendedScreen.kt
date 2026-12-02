@@ -34,6 +34,7 @@ import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
@@ -85,7 +86,6 @@ fun RecommendedScreen(
     )
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -193,7 +193,7 @@ fun RecommendedScreen(
                         ) {
                             Text(title, style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
                         }
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)) {
+                        IvidsCarouselRow(horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 6.dp else 8.dp)) {
                             items(tracks, key = { "rt_${title}_${it.id}" }) { track ->
                                 TrackItem(
                                     state = TrackItemState(track = track),

@@ -173,4 +173,41 @@ class LocalHeaderProxyTest {
             upstreamThread.join(1_000L)
         }
     }
+
+    /**
+     * Verifies private target hosts are blocked with 502 by default and malformed Range headers return 416.
+     */
+    @Test
+    fun blocksPrivateTargetByDefaultAndRejectsInvalidRanges() {
+        val blockedProxy = LocalHeaderProxy(
+            targetUrl = "http://127.0.0.1:65432/private.m4a",
+            headers = emptyMap(),
+            allowPrivateTargetHosts = false,
+        )
+        try {
+            val conn = (URI(blockedProxy.localUrl).toURL().openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+            }
+            assertEquals(502, conn.responseCode)
+            conn.disconnect()
+        } finally {
+            blockedProxy.close()
+        }
+
+        val allowedProxy = LocalHeaderProxy(
+            targetUrl = "http://127.0.0.1:65432/allowed.m4a",
+            headers = emptyMap(),
+            allowPrivateTargetHosts = true,
+        )
+        try {
+            val badRangeConn = (URI(allowedProxy.localUrl).toURL().openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                setRequestProperty("Range", "bytes=200-100")
+            }
+            assertEquals(416, badRangeConn.responseCode)
+            badRangeConn.disconnect()
+        } finally {
+            allowedProxy.close()
+        }
+    }
 }

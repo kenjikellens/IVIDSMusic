@@ -301,5 +301,9 @@
     "artist_no_tracks": "Keine Titel für diesen Künstler gefunden.",
     "view_list": "Liste",
     "view_grid": "Raster",
-    "discover_more": "Mehr entdecken"
+    "discover_more": "Mehr entdecken",
+    "clear_discovery_cache": "Titel- & Suchcache leeren",
+    "clear_discovery_cache_desc": "Zwischengespeicherte Charts und Suchergebnisse zurücksetzen, um neue Titel zu laden.",
+    "discovery_cache_cleared": "Titel- & Suchcache geleert",
+    "view_card": "Kachel"
 }

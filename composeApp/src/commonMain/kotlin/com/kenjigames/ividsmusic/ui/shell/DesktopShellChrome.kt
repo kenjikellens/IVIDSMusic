@@ -3,7 +3,6 @@ package com.kenjigames.ividsmusic.ui.shell
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.hoverable
@@ -64,17 +63,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +77,7 @@ import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.resources.Res
 import com.kenjigames.ividsmusic.resources.ic_ivids_brand
+import com.kenjigames.ividsmusic.ui.components.IvidsExpandChevronsIcon
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.ividsHoverZoom
@@ -311,10 +305,12 @@ private fun SidebarPlaylistRow(
                         tint = IvidsColorTokens.DangerCoral,
                         modifier = Modifier.size(16.dp)
                     )
-                    !artworkUrl.isNullOrBlank() -> AsyncImage(
-                        model = artworkUrl,
+                    !artworkUrl.isNullOrBlank() -> com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                        artworkUrl = artworkUrl,
                         contentDescription = title,
-                        contentScale = ContentScale.Crop,
+                        loaderSize = 18.dp,
+                        fallbackIcon = Icons.Rounded.MusicNote,
+                        fallbackIconSize = 16.dp,
                         modifier = Modifier.fillMaxSize()
                     )
                     else -> Icon(
@@ -438,8 +434,8 @@ private fun SidebarNavButton(
 }
 
 /**
- * Frameless Desktop & TV header anchoring back navigation on the far left, keeping the 440dp
- * search pill centered, and placing the profile shortcut on the far right.
+ * Frameless Desktop & TV header anchoring back navigation on the far left and keeping the 440dp
+ * search pill centered via [onBack], [onSearchQueryChange], and [onSearchSubmit].
  */
 @Composable
 internal fun DesktopTopBar(
@@ -448,8 +444,7 @@ internal fun DesktopTopBar(
     syncedQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
     onBack: () -> Unit,
-    onSearchSubmit: (String) -> Unit,
-    onOpenProfile: () -> Unit
+    onSearchSubmit: (String) -> Unit
 ) {
     val strings = LocalStrings.current
     var query by remember { mutableStateOf(syncedQuery) }
@@ -587,34 +582,6 @@ internal fun DesktopTopBar(
                 }
             }
         }
-
-        val profileHoverSource = remember { MutableInteractionSource() }
-        val profileHovered by profileHoverSource.collectIsHoveredAsState()
-        Surface(
-            onClick = onOpenProfile,
-            shape = CircleShape,
-            color = IvidsColorTokens.GlassSurface,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .size(40.dp)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .hoverable(profileHoverSource)
-                .tvFocusable(shape = CircleShape)
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .ividsHoverZoom(hovered = profileHovered, shape = CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Person,
-                    contentDescription = strings["you"],
-                    tint = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
     }
 }
 
@@ -699,90 +666,5 @@ internal fun DesktopSubpageSideSheet(
                 }
             }
         }
-    }
-}
-
-/**
- * Floating top-right pill bar displayed when a Desktop subpage is expanded to full width,
- * allowing one-click collapse back into [DesktopSubpageSideSheet] or full dismissal.
- */
-@Composable
-internal fun DesktopExpandedSubpageBar(
-    onCollapse: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalStrings.current
-    Surface(
-        shape = CircleShape,
-        color = IvidsColorTokens.VinylSurface.copy(alpha = 0.92f),
-        modifier = modifier
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IvidsIconButton(onClick = onCollapse, size = 40.dp) {
-                IvidsExpandChevronsIcon(
-                    expanded = true,
-                    tint = IvidsColorTokens.ChalkInk,
-                    contentDescription = strings["collapse"],
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            IvidsIconButton(onClick = onClose, size = 40.dp) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = strings["close"],
-                    tint = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.size(21.dp)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Draws two pure 90-degree corner chevrons pointing outward when collapsed ([expanded] = false)
- * and inward when expanded ([expanded] = true).
- */
-@Composable
-internal fun IvidsExpandChevronsIcon(
-    expanded: Boolean,
-    tint: Color,
-    contentDescription: String,
-    modifier: Modifier = Modifier
-) {
-    Canvas(
-        modifier = modifier.semantics {
-            this.contentDescription = contentDescription
-        }
-    ) {
-        val w = size.width
-        val h = size.height
-        val stroke = Stroke(
-            width = (size.minDimension * 0.11f).coerceAtLeast(1.8.dp.toPx()),
-            cap = StrokeCap.Round,
-            join = StrokeJoin.Round
-        )
-        val path = Path().apply {
-            if (expanded) {
-                moveTo(w * 0.56f, h * 0.14f)
-                lineTo(w * 0.56f, h * 0.44f)
-                lineTo(w * 0.86f, h * 0.44f)
-                moveTo(w * 0.14f, h * 0.56f)
-                lineTo(w * 0.44f, h * 0.56f)
-                lineTo(w * 0.44f, h * 0.86f)
-            } else {
-                moveTo(w * 0.48f, h * 0.16f)
-                lineTo(w * 0.84f, h * 0.16f)
-                lineTo(w * 0.84f, h * 0.52f)
-                moveTo(w * 0.16f, h * 0.48f)
-                lineTo(w * 0.16f, h * 0.84f)
-                lineTo(w * 0.52f, h * 0.84f)
-            }
-        }
-        drawPath(path = path, color = tint, style = stroke)
     }
 }

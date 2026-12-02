@@ -2,6 +2,7 @@ package com.kenjigames.ividsmusic.player.android
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.os.Bundle
 import android.os.Process
 import androidx.annotation.OptIn
@@ -43,11 +44,7 @@ class AndroidPlaybackService : MediaSessionService() {
      */
     override fun onCreate() {
         super.onCreate()
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15L, TimeUnit.SECONDS)
-            .readTimeout(30L, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .build()
+        val client = AndroidNetworkGuard.buildSafeStreamingClient(readTimeoutSeconds = 30L)
         okHttpClient = client
 
         val cache = AudioCacheProvider.getCache(applicationContext)
@@ -84,7 +81,7 @@ class AndroidPlaybackService : MediaSessionService() {
             ),
         )
         val sessionBuilder = MediaSession.Builder(this, sessionPlayer)
-            .setCallback(IvidsMediaSessionCallback())
+            .setCallback(IvidsMediaSessionCallback(packageName))
             .setBitmapLoader(bitmapLoader)
         createLaunchActivityPendingIntent()?.let { pendingIntent ->
             sessionBuilder.setSessionActivity(pendingIntent)
@@ -100,17 +97,28 @@ class AndroidPlaybackService : MediaSessionService() {
     }
 
     /**
-     * Returns the active [MediaSession] for trusted system UI, Bluetooth, Android Auto, WearOS, and
-     * in-app [MediaController] connections; returns null for untrusted external callers.
+     * Returns the active [MediaSession] for in-app callers, Media3-trusted controllers, or verified
+     * system-installed Bluetooth/Auto/SystemUI packages; returns null for untrusted external callers.
      */
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? {
         val pkg = controllerInfo.packageName
-        val isTrusted = pkg == packageName ||
-            pkg == "android" ||
-            pkg in TRUSTED_MEDIA_PACKAGES ||
-            controllerInfo.uid == Process.SYSTEM_UID
+        if (pkg == packageName || controllerInfo.uid == Process.myUid() || controllerInfo.uid == Process.SYSTEM_UID) {
+            return mediaSession
+        }
+        val isAllowedPkg = pkg == "android" || pkg in TRUSTED_MEDIA_PACKAGES
+        if (!isAllowedPkg) return null
+        val isTrusted = controllerInfo.isTrusted || isSystemInstalledPackage(pkg)
         return if (isTrusted) mediaSession else null
     }
+
+    /**
+     * Verifies that [pkg] is installed on the Android system/updated-system partition so sideloaded
+     * packages cannot impersonate trusted system media controllers.
+     */
+    private fun isSystemInstalledPackage(pkg: String): Boolean = runCatching {
+        val appInfo = packageManager.getApplicationInfo(pkg, 0)
+        (appInfo.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+    }.getOrDefault(false)
 
     /**
      * Stops this foreground service when the user dismisses the app task while playback is paused or empty.
@@ -167,22 +175,33 @@ class AndroidPlaybackService : MediaSessionService() {
      * Reconstructs playable URIs, MIME types, and HTTP header mappings for MediaItems arriving over IPC.
      * Preserves custom request headers inside [StreamHeaderRegistry] prior to ExoPlayer data-source opening.
      */
-    private class IvidsMediaSessionCallback : MediaSession.Callback {
+    private class IvidsMediaSessionCallback(
+        private val hostPackageName: String,
+    ) : MediaSession.Callback {
 
         /**
-         * Rebuilds [mediaItems] with resolved request URIs and registers custom HTTP headers in [StreamHeaderRegistry].
-         * Returns an immediate [ListenableFuture] so Media3 accepts IPC items without stripping stream configuration.
+         * Rebuilds [mediaItems] with resolved request URIs and registers custom HTTP headers in [StreamHeaderRegistry]
+         * strictly for in-app callers, blocking external controllers from injecting arbitrary URIs or headers.
          */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: MutableList<MediaItem>,
         ): ListenableFuture<MutableList<MediaItem>> {
+            val isSelfController = controller.packageName == hostPackageName || controller.uid == Process.myUid()
+            if (!isSelfController) {
+                return ImmediateListenableFuture(mutableListOf())
+            }
             val resolved = mediaItems.mapNotNull { item ->
                 val uri = item.requestMetadata.mediaUri ?: item.localConfiguration?.uri
                 val scheme = uri?.scheme?.lowercase()
                 if (scheme != null && scheme !in setOf("http", "https", "content", "file")) {
                     return@mapNotNull null
+                }
+                if (scheme == "http" || scheme == "https") {
+                    if (AndroidNetworkGuard.validatePublicHttpUri(uri.toString()) == null) {
+                        return@mapNotNull null
+                    }
                 }
                 val extras = item.mediaMetadata.extras
                 val mimeType = extras?.getString(StreamHeaderRegistry.EXTRA_MIME_TYPE)

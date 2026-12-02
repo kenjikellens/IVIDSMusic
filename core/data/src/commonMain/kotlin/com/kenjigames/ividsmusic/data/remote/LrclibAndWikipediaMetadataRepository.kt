@@ -7,10 +7,10 @@ import com.kenjigames.ividsmusic.domain.model.MetadataEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.TrackLyrics
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
+import com.kenjigames.ividsmusic.data.stream.readBoundedResponseText
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.encodeURLPathPart
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
@@ -107,7 +107,8 @@ class LrclibAndWikipediaMetadataRepository(
     ): AppResult<String?> {
         val cleanTitle = cleanTrackTitle(title)
         if (cleanTitle.isBlank()) return AppResult.Success(null)
-        val cleanLang = languageCode.trim().lowercase().ifBlank { "en" }
+        val cleanLang = languageCode.trim().lowercase()
+            .takeIf { WIKIPEDIA_LANG_REGEX.matches(it) } ?: "en"
         val key = "${entityType.name}|$cleanLang|${cleanTitle.lowercase()}|${artistHint.trim().lowercase()}"
         getCachedValue(descriptionCache, key)?.let { return AppResult.Success(it.value) }
 
@@ -150,7 +151,7 @@ class LrclibAndWikipediaMetadataRepository(
         }.getOrNull()
 
         if (directResp != null && directResp.status.isSuccess()) {
-            val dto = runCatching { json.decodeFromString<LrclibEntryDto>(directResp.bodyAsText()) }.getOrNull()
+            val dto = runCatching { json.decodeFromString<LrclibEntryDto>(readBoundedResponseText(directResp)) }.getOrNull()
             mapLyricsDto(dto)?.let { return it }
         }
 
@@ -162,7 +163,7 @@ class LrclibAndWikipediaMetadataRepository(
         }.getOrNull() ?: return null
 
         if (!searchResp.status.isSuccess()) return null
-        val list = runCatching { json.decodeFromString<List<LrclibEntryDto>>(searchResp.bodyAsText()) }
+        val list = runCatching { json.decodeFromString<List<LrclibEntryDto>>(readBoundedResponseText(searchResp)) }
             .getOrNull()
             .orEmpty()
         val best = if (durationSeconds > 0) {
@@ -223,12 +224,13 @@ class LrclibAndWikipediaMetadataRepository(
      * Executes a single Wikipedia REST v1 summary GET request for [pageTitle] on `[lang].wikipedia.org`.
      */
     private suspend fun queryWikipediaPage(lang: String, pageTitle: String): WikipediaSummaryDto? {
+        val safeLang = lang.trim().lowercase().takeIf { WIKIPEDIA_LANG_REGEX.matches(it) } ?: return null
         val encoded = pageTitle.replace(' ', '_').encodeURLPathPart()
         val response = runCatching {
-            httpClient.get("https://$lang.wikipedia.org/api/rest_v1/page/summary/$encoded")
+            httpClient.get("https://$safeLang.wikipedia.org/api/rest_v1/page/summary/$encoded")
         }.getOrNull() ?: return null
         if (!response.status.isSuccess()) return null
-        return runCatching { json.decodeFromString<WikipediaSummaryDto>(response.bodyAsText()) }.getOrNull()
+        return runCatching { json.decodeFromString<WikipediaSummaryDto>(readBoundedResponseText(response)) }.getOrNull()
     }
 
     /**
@@ -328,6 +330,7 @@ class LrclibAndWikipediaMetadataRepository(
         private const val REQUEST_TIMEOUT_MS = 4_500L
         private const val MAX_CACHE_ENTRIES = 150
         private val WHITESPACE_REGEX = Regex("\\s+")
+        private val WIKIPEDIA_LANG_REGEX = Regex("^[a-z]{2,3}(?:-[a-z0-9]{2,4})?$")
         private val FEATURE_SUFFIX_REGEX = Regex("\\s*[\\[(](?:feat\\.|ft\\.|remaster|radio edit|live)[^\\])]*[\\])]", RegexOption.IGNORE_CASE)
         private val LRC_LINE_REGEX = Regex("^\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?](.*)$")
 

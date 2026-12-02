@@ -102,6 +102,15 @@ data class AlbumDetails(
 )
 
 /**
+ * Music genre descriptor fetched dynamically from the remote catalog API.
+ */
+data class Genre(
+    val id: String,
+    val name: String,
+    val coverUrl: String = ""
+)
+
+/**
  * Named horizontal shelf of tracks for a specific music genre or chart category on Home and Recommended screens.
  * Populated by [com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository.getGenreCharts].
  */

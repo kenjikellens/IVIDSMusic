@@ -163,14 +163,18 @@ class AndroidAudioEngine(
         }
 
         /**
-         * Clears stale [MediaController] references when the remote service disconnects unexpectedly.
-         * Allows subsequent [play] calls to reconnect cleanly to [AndroidPlaybackService].
+         * Clears stale [MediaController] references when the remote service disconnects unexpectedly
+         * and transitions [stateMachine] out of active playback/buffering so UI controls never get stuck.
          */
         override fun onDisconnected(controller: MediaController) {
             stopPolling()
             if (this@AndroidAudioEngine.controller === controller) {
                 this@AndroidAudioEngine.controller = null
                 this@AndroidAudioEngine.controllerFuture = null
+                val status = stateMachine.snapshot.value.status
+                if (status == PlaybackStatus.PLAYING || status == PlaybackStatus.BUFFERING) {
+                    stateMachine.onPaused(stateMachine.currentGeneration())
+                }
             }
         }
     }
@@ -189,7 +193,7 @@ class AndroidAudioEngine(
             return AppResult.Failure(validationError)
         }
 
-        val resolvedUri = resolvePlayableUri(source, track.id)
+        val resolvedUri = withContext(Dispatchers.IO) { resolvePlayableUri(source, track.id) }
         if (resolvedUri is AppResult.Failure) {
             stateMachine.onError(null, resolvedUri.error)
             return resolvedUri

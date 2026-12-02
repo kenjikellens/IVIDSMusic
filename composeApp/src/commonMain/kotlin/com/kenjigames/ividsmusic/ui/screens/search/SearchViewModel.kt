@@ -14,8 +14,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -73,7 +73,23 @@ class SearchViewModel(
     }
 
     /**
-     * Loads real chart trending tracks, chart albums, and chart artists concurrently.
+     * Clears cached discovery lists and reloads fresh chart tracks, albums, and artists.
+     */
+    fun refreshDiscovery() {
+        _uiState.update {
+            it.copy(
+                trendingTracks = emptyList(),
+                discoveryAlbums = emptyList(),
+                discoveryArtists = emptyList(),
+                isDiscoveryLoading = false
+            )
+        }
+        loadDiscoveryIfNeeded()
+    }
+
+    /**
+     * Loads chart trending tracks, chart albums, and chart artists concurrently, updating [uiState]
+     * progressively as each shelf arrives so items appear immediately without blocking on slower calls.
      */
     fun loadDiscoveryIfNeeded() {
         val current = _uiState.value
@@ -82,55 +98,94 @@ class SearchViewModel(
         }
         scope.launch {
             _uiState.update { it.copy(isDiscoveryLoading = true) }
-            val tracksJob = async { discoveryRepository.getChartTracks(limit = 40) }
-            val albumsJob = async { discoveryRepository.getChartAlbums(limit = 30) }
-            val artistsJob = async { discoveryRepository.getChartArtists(limit = 30) }
+            var chartTracks: List<Track> = emptyList()
 
-            val chartTracks = tracksJob.await().getOrNull().orEmpty()
-            val chartAlbums = albumsJob.await().getOrNull().orEmpty()
-            val chartArtists = artistsJob.await().getOrNull().orEmpty()
-
-            val albums = chartAlbums.ifEmpty {
-                chartTracks.asSequence()
-                    .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
-                    .distinctBy { it.albumId }
-                    .take(30)
-                    .map { t ->
-                        Album(
-                            id = t.albumId,
-                            title = t.album,
-                            artist = t.artist,
-                            artistId = t.artistId,
-                            coverUrl = t.coverUrl.orEmpty(),
-                            releaseYear = t.releaseYear
+            val tracksJob = launch {
+                chartTracks = discoveryRepository.getChartTracks(limit = 40).getOrNull().orEmpty()
+                if (chartTracks.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            trendingTracks = chartTracks.take(40),
+                            discoveryAlbums = state.discoveryAlbums.ifEmpty { deriveAlbumsFromTracks(chartTracks) },
+                            discoveryArtists = state.discoveryArtists.ifEmpty { deriveArtistsFromTracks(chartTracks) },
+                            isDiscoveryLoading = false
                         )
                     }
-                    .toList()
+                }
             }
-            val artists = chartArtists.ifEmpty {
-                chartTracks.asSequence()
-                    .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
-                    .distinctBy { it.artistId }
-                    .take(30)
-                    .map { t ->
-                        Artist(
-                            id = t.artistId,
-                            name = t.artist,
-                            coverUrl = t.coverUrl.orEmpty()
+
+            val albumsJob = launch {
+                val chartAlbums = discoveryRepository.getChartAlbums(limit = 30).getOrNull().orEmpty()
+                if (chartAlbums.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            discoveryAlbums = chartAlbums,
+                            isDiscoveryLoading = false
                         )
                     }
-                    .toList()
+                }
             }
-            _uiState.update {
-                it.copy(
-                    trendingTracks = chartTracks.take(40),
-                    discoveryAlbums = albums,
-                    discoveryArtists = artists,
+
+            val artistsJob = launch {
+                val chartArtists = discoveryRepository.getChartArtists(limit = 30).getOrNull().orEmpty()
+                if (chartArtists.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            discoveryArtists = chartArtists,
+                            isDiscoveryLoading = false
+                        )
+                    }
+                }
+            }
+
+            listOf(tracksJob, albumsJob, artistsJob).forEach { it.join() }
+
+            _uiState.update { state ->
+                state.copy(
+                    discoveryAlbums = state.discoveryAlbums.ifEmpty { deriveAlbumsFromTracks(chartTracks) },
+                    discoveryArtists = state.discoveryArtists.ifEmpty { deriveArtistsFromTracks(chartTracks) },
                     isDiscoveryLoading = false
                 )
             }
         }
     }
+
+    /**
+     * Derives fallback discovery [Album] cards from chart [tracks] when the album chart is empty.
+     */
+    private fun deriveAlbumsFromTracks(tracks: List<Track>): List<Album> =
+        tracks.asSequence()
+            .filter { it.albumId.isNotBlank() && it.album.isNotBlank() }
+            .distinctBy { it.albumId }
+            .take(30)
+            .map { t ->
+                Album(
+                    id = t.albumId,
+                    title = t.album,
+                    artist = t.artist,
+                    artistId = t.artistId,
+                    coverUrl = t.coverUrl.orEmpty(),
+                    releaseYear = t.releaseYear
+                )
+            }
+            .toList()
+
+    /**
+     * Derives fallback discovery [Artist] cards from chart [tracks] when the artist chart is empty.
+     */
+    private fun deriveArtistsFromTracks(tracks: List<Track>): List<Artist> =
+        tracks.asSequence()
+            .filter { it.artistId.isNotBlank() && it.artist.isNotBlank() }
+            .distinctBy { it.artistId }
+            .take(30)
+            .map { t ->
+                Artist(
+                    id = t.artistId,
+                    name = t.artist,
+                    coverUrl = t.coverUrl.orEmpty()
+                )
+            }
+            .toList()
 
     /**
      * Switches the Popular Songs and Song Search results layout between List and Grid cards.
@@ -276,32 +331,73 @@ class SearchViewModel(
 
         if (!append) {
             currentOffset = 0
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            _uiState.update {
+                it.copy(
+                    artists = emptyList(),
+                    songs = emptyList(),
+                    albums = emptyList(),
+                    isLoading = true,
+                    errorMessage = null
+                )
+            }
         } else {
             _uiState.update { it.copy(isLoadingMore = true, errorMessage = null) }
         }
 
         when (state.filterType) {
             SearchFilterType.ALL -> {
-                when (val res = discoveryRepository.searchOverview(trimmed, limitPerSection = 12, yearRange = yearRange)) {
-                    is AppResult.Success -> {
-                        if (res.data.artists.isNotEmpty() || res.data.songs.isNotEmpty() || res.data.albums.isNotEmpty()) {
-                            preferencesRepository?.addRecentSearch(trimmed)
-                        }
-                        _uiState.update {
-                            it.copy(
-                                artists = res.data.artists,
-                                songs = res.data.songs,
-                                albums = res.data.albums,
-                                isLoading = false,
-                                isLoadingMore = false,
-                                canLoadMore = false,
-                                errorMessage = null
-                            )
+                coroutineScope {
+                    var firstError: String? = null
+                    val artistsJob = launch {
+                        when (val res = discoveryRepository.searchArtists(trimmed, limit = 12, offset = 0)) {
+                            is AppResult.Success -> _uiState.update { s ->
+                                s.copy(
+                                    artists = res.data,
+                                    isLoading = if (res.data.isNotEmpty()) false else s.isLoading
+                                )
+                            }
+                            is AppResult.Failure -> if (firstError == null) firstError = res.error.message
                         }
                     }
-                    is AppResult.Failure -> _uiState.update {
-                        it.copy(isLoading = false, isLoadingMore = false, errorMessage = res.error.message)
+                    val songsJob = launch {
+                        when (val res = discoveryRepository.searchTracks(trimmed, limit = 12, offset = 0, yearRange = yearRange)) {
+                            is AppResult.Success -> _uiState.update { s ->
+                                s.copy(
+                                    songs = res.data,
+                                    isLoading = if (res.data.isNotEmpty()) false else s.isLoading
+                                )
+                            }
+                            is AppResult.Failure -> if (firstError == null) firstError = res.error.message
+                        }
+                    }
+                    val albumsJob = launch {
+                        when (val res = discoveryRepository.searchAlbums(trimmed, limit = 12, offset = 0, yearRange = yearRange)) {
+                            is AppResult.Success -> _uiState.update { s ->
+                                s.copy(
+                                    albums = res.data,
+                                    isLoading = if (res.data.isNotEmpty()) false else s.isLoading
+                                )
+                            }
+                            is AppResult.Failure -> if (firstError == null) firstError = res.error.message
+                        }
+                    }
+
+                    listOf(artistsJob, songsJob, albumsJob).forEach { it.join() }
+
+                    val finalState = _uiState.value
+                    val hasResults = finalState.artists.isNotEmpty() ||
+                        finalState.songs.isNotEmpty() ||
+                        finalState.albums.isNotEmpty()
+                    if (hasResults) {
+                        preferencesRepository?.addRecentSearch(trimmed)
+                    }
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            canLoadMore = false,
+                            errorMessage = if (!hasResults) firstError else null
+                        )
                     }
                 }
             }

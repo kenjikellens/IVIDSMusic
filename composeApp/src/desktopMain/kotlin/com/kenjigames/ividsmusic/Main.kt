@@ -300,12 +300,11 @@ private fun resolveDesktopDirectories(): AppStorageDirectories {
     val devResourcesDir = File("composeApp/resources/windows")
         .takeIf { it.exists() }
         ?.absolutePath
-    val rootDir = File(".").takeIf { File(it, "yt-dlp.exe").exists() }?.absolutePath
 
     return AppStorageDirectories(
         cacheDir = cacheDir.absolutePath,
         filesDir = filesDir.absolutePath,
         savedDir = savedDir.absolutePath,
-        bundledToolsDir = composeResourcesDir ?: devResourcesDir ?: rootDir
+        bundledToolsDir = composeResourcesDir ?: devResourcesDir
     )
 }

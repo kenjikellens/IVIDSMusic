@@ -6,14 +6,16 @@ import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
+import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,10 +31,12 @@ import kotlinx.coroutines.launch
 @Immutable
 data class HomeUiState(
     val heroTrack: Track? = null,
+    val genres: List<Genre> = emptyList(),
     val continueListening: List<Track> = emptyList(),
     val genreSections: List<CategoryRow> = emptyList(),
     val topArtists: List<Artist> = emptyList(),
     val topAlbums: List<Album> = emptyList(),
+    val trackDisplayStyle: TrackDisplayStyle = TrackDisplayStyle.CARD,
     val isLoading: Boolean = true,
     val isHeroDismissed: Boolean = false,
     val errorMessage: String? = null
@@ -48,6 +52,7 @@ class HomeViewModel(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(HomeUiState())
+    private var refreshJob: Job? = null
 
     /** Observable Home discovery state consumed by [HomeScreen]. */
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -58,57 +63,102 @@ class HomeViewModel(
     }
 
     /**
-     * Fetches curated genre charts and global chart tracks concurrently, deriving real featured
-     * artists and albums directly from chart metadata.
+     * Fetches chart tracks, artists, albums, and genre shelves concurrently, updating [uiState]
+     * progressively as each section arrives so text and metadata appear without waiting for all requests.
      */
     fun refresh() {
-        scope.launch {
+        refreshJob?.cancel()
+        refreshJob = scope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            val chartsJob = async { discoveryRepository.getGenreCharts() }
-            val chartTracksJob = async { discoveryRepository.getChartTracks(limit = 30) }
-            val chartArtistsJob = async { discoveryRepository.getChartArtists(limit = 12) }
-            val chartAlbumsJob = async { discoveryRepository.getChartAlbums(limit = 12) }
 
-            val chartsResult = chartsJob.await()
-            val chartTracks = chartTracksJob.await().getOrNull().orEmpty()
-            val chartArtists = chartArtistsJob.await().getOrNull().orEmpty()
-            val chartAlbums = chartAlbumsJob.await().getOrNull().orEmpty()
+            var latestChartTracks: List<Track> = emptyList()
+            var chartsErrorMessage: String? = null
 
-            when (chartsResult) {
-                is AppResult.Success -> {
-                    val rows = chartsResult.data.filter { it.tracks.isNotEmpty() }
-                    val sourceTracks = chartTracks + rows.flatMap { it.tracks }
-                    val artists = chartArtists.ifEmpty { extractTopArtists(sourceTracks) }
-                    val albums = chartAlbums.ifEmpty {
-                        val derived = extractTopAlbums(sourceTracks)
-                        if (derived.size >= 4) derived
-                        else discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
-                    }
-                    val featured = chartTracks.firstOrNull() ?: rows.firstOrNull()?.tracks?.firstOrNull()
-                    _uiState.update {
-                        it.copy(
-                            heroTrack = featured,
-                            genreSections = rows,
-                            topArtists = artists,
-                            topAlbums = albums,
+            val genresJob = launch {
+                val genres = discoveryRepository.getGenres().getOrNull().orEmpty()
+                if (genres.isNotEmpty()) {
+                    _uiState.update { state -> state.copy(genres = genres) }
+                }
+            }
+
+            val chartTracksJob = launch {
+                val tracks = discoveryRepository.getChartTracks(limit = 30).getOrNull().orEmpty()
+                latestChartTracks = tracks
+                if (tracks.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            heroTrack = state.heroTrack ?: tracks.firstOrNull(),
+                            topArtists = state.topArtists.ifEmpty { extractTopArtists(tracks) },
+                            topAlbums = state.topAlbums.ifEmpty { extractTopAlbums(tracks) },
                             isLoading = false,
                             errorMessage = null
                         )
                     }
                 }
-                is AppResult.Failure -> {
-                    val artists = extractTopArtists(chartTracks)
-                    val albums = extractTopAlbums(chartTracks)
-                    _uiState.update {
-                        it.copy(
-                            heroTrack = chartTracks.firstOrNull(),
+            }
+
+            val chartArtistsJob = launch {
+                val artists = discoveryRepository.getChartArtists(limit = 12).getOrNull().orEmpty()
+                if (artists.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
                             topArtists = artists,
-                            topAlbums = albums,
                             isLoading = false,
-                            errorMessage = chartsResult.error.message
+                            errorMessage = null
                         )
                     }
                 }
+            }
+
+            val chartAlbumsJob = launch {
+                val chartAlbums = discoveryRepository.getChartAlbums(limit = 12).getOrNull().orEmpty()
+                val resolvedAlbums = chartAlbums.ifEmpty {
+                    discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
+                }
+                if (resolvedAlbums.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            topAlbums = resolvedAlbums,
+                            isLoading = false,
+                            errorMessage = null
+                        )
+                    }
+                }
+            }
+
+            val chartsJob = launch {
+                when (val chartsResult = discoveryRepository.getGenreCharts()) {
+                    is AppResult.Success -> {
+                        val rows = chartsResult.data.filter { it.tracks.isNotEmpty() }
+                        val rowTracks = rows.flatMap { it.tracks }
+                        _uiState.update { state ->
+                            state.copy(
+                                heroTrack = state.heroTrack ?: rowTracks.firstOrNull(),
+                                genreSections = rows,
+                                topArtists = state.topArtists.ifEmpty { extractTopArtists(rowTracks) },
+                                topAlbums = state.topAlbums.ifEmpty { extractTopAlbums(rowTracks) },
+                                isLoading = false,
+                                errorMessage = null
+                            )
+                        }
+                    }
+                    is AppResult.Failure -> {
+                        chartsErrorMessage = chartsResult.error.message
+                    }
+                }
+            }
+
+            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob).forEach { it.join() }
+
+            _uiState.update { state ->
+                val hasContent = state.genreSections.isNotEmpty() ||
+                    state.topArtists.isNotEmpty() ||
+                    state.topAlbums.isNotEmpty() ||
+                    latestChartTracks.isNotEmpty()
+                state.copy(
+                    isLoading = false,
+                    errorMessage = if (!hasContent) chartsErrorMessage else null
+                )
             }
         }
     }
@@ -157,6 +207,15 @@ class HomeViewModel(
      */
     fun dismissHero() {
         _uiState.update { it.copy(isHeroDismissed = true) }
+    }
+
+    /**
+     * Switches the active Home track layout between [TrackDisplayStyle.CARD],
+     * [TrackDisplayStyle.GRID], and [TrackDisplayStyle.LIST].
+     */
+    fun setTrackDisplayStyle(style: TrackDisplayStyle) {
+        if (style == TrackDisplayStyle.QUEUE) return
+        _uiState.update { it.copy(trackDisplayStyle = style) }
     }
 
     /**

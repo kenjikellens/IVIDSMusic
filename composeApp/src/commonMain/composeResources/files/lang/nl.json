@@ -301,5 +301,9 @@
     "artist_no_tracks": "Geen nummers gevonden voor deze artiest.",
     "view_list": "Lijst",
     "view_grid": "Raster",
-    "discover_more": "Ontdek meer"
+    "discover_more": "Ontdek meer",
+    "clear_discovery_cache": "Nummers- & zoekcache wissen",
+    "clear_discovery_cache_desc": "Wis gecachete hitlijsten en zoekresultaten zodat nieuwe nummers worden geladen.",
+    "discovery_cache_cleared": "Nummers- & zoekcache gewist",
+    "view_card": "Kaart"
 }

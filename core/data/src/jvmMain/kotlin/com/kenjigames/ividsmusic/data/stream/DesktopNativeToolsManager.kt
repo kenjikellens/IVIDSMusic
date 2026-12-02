@@ -12,16 +12,18 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
 
 /**
- * Manages user-writable `yt-dlp.exe` updates (weekly check) and portable `ffmpeg.exe` provisioning on Windows.
- * Writes tools atomically under `%LOCALAPPDATA%\IVIDSMusic\tools\` so Program Files permissions never block updates.
+ * Manages user-writable `yt-dlp.exe` updates (weekly check with SHA-256 verification) and portable
+ * `ffmpeg.exe` provisioning on Windows under `%LOCALAPPDATA%\IVIDSMusic\tools\`.
  */
 class DesktopNativeToolsManager(
     private val directories: AppStorageDirectories,
@@ -82,40 +84,93 @@ class DesktopNativeToolsManager(
         if (!ytDlpMissing && now - lastCheck < YTDLP_CHECK_INTERVAL_MS) {
             return@withContext
         }
-        val updated = runCatching { checkAndUpdateYtDlp(toolsDir, ytDlpCurrentPath) }.isSuccess
-        if (updated) {
+        val checkSucceeded = runCatching { checkAndUpdateYtDlp(toolsDir, ytDlpCurrentPath) }.getOrDefault(false)
+        if (checkSucceeded) {
             preferencesRepository.setLastYtDlpCheckMs(now)
         }
     }
 
     /**
-     * Queries GitHub's latest `yt-dlp` release and atomically downloads `yt-dlp.exe` when local version lags behind.
+     * Queries GitHub's latest `yt-dlp` release, verifies `SHA2-256SUMS`, and atomically promotes `yt-dlp.exe`.
+     * Returns `true` only when the remote check succeeded (up to date or verified download), `false` on error.
      */
-    private suspend fun checkAndUpdateYtDlp(toolsDir: File, currentPath: String?) {
+    private suspend fun checkAndUpdateYtDlp(toolsDir: File, currentPath: String?): Boolean {
         val currentVersion = currentPath?.let(::readToolVersionLine).orEmpty()
-        val releaseJson = executeValidatedGetText(YTDLP_LATEST_RELEASE_API) ?: return
-        val release = runCatching { json.decodeFromString<GitHubReleaseDto>(releaseJson) }.getOrNull() ?: return
+        val releaseJson = executeValidatedGetText(YTDLP_LATEST_RELEASE_API) ?: return false
+        val release = runCatching { json.decodeFromString<GitHubReleaseDto>(releaseJson) }.getOrNull() ?: return false
         val latestTag = release.tag_name.trim()
-        if (latestTag.isEmpty() || latestTag == currentVersion) return
+        if (latestTag.isEmpty()) return false
+        if (latestTag == currentVersion) return true
+
         val assetUrl = release.assets
             .firstOrNull { it.name.equals("yt-dlp.exe", ignoreCase = true) }
-            ?.browser_download_url ?: return
-        if (NetworkSecurityGuard.validateHttpUri(assetUrl, allowPrivateHosts = false) == null) return
+            ?.browser_download_url ?: return false
+        val checksumUrl = release.assets
+            .firstOrNull { it.name.equals("SHA2-256SUMS", ignoreCase = true) }
+            ?.browser_download_url ?: return false
+
+        if (NetworkSecurityGuard.validateHttpsUri(assetUrl, GITHUB_ALLOWED_HOSTS) == null ||
+            NetworkSecurityGuard.validateHttpsUri(checksumUrl, GITHUB_ALLOWED_HOSTS) == null
+        ) {
+            return false
+        }
+
+        val sumsText = executeValidatedGetText(checksumUrl) ?: return false
+        val expectedSha256 = parseSha256SumForAsset(sumsText, "yt-dlp.exe") ?: return false
 
         val targetExe = File(toolsDir, "yt-dlp.exe")
         val partExe = File(toolsDir, "yt-dlp.exe.part")
-        if (downloadToFile(assetUrl, partExe) && partExe.length() > MIN_EXECUTABLE_BYTES) {
+        return if (downloadToFile(assetUrl, partExe) &&
+            partExe.length() > MIN_EXECUTABLE_BYTES &&
+            verifySha256(partExe, expectedSha256)
+        ) {
             moveAtomically(partExe, targetExe)
+            true
         } else {
             partExe.delete()
+            false
         }
+    }
+
+    /**
+     * Parses a standard `SHA2-256SUMS` manifest line for [assetName] and returns the lowercase 64-char hex digest.
+     */
+    internal fun parseSha256SumForAsset(sumsText: String, assetName: String): String? {
+        for (line in sumsText.lineSequence()) {
+            val parts = line.trim().split(Regex("\\s+"), limit = 2)
+            if (parts.size != 2) continue
+            val hash = parts[0].trim().lowercase()
+            val fileName = parts[1].trim().removePrefix("*").substringAfterLast('/')
+            if (fileName.equals(assetName, ignoreCase = true) && SHA256_HEX_REGEX.matches(hash)) {
+                return hash
+            }
+        }
+        return null
+    }
+
+    /**
+     * Computes SHA-256 of [file] and returns `true` only when it matches [expectedHex] (case-insensitive).
+     */
+    internal fun verifySha256(file: File, expectedHex: String): Boolean {
+        if (!file.isFile || !SHA256_HEX_REGEX.matches(expectedHex)) return false
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16_384)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val actual = digest.digest().joinToString("") { "%02x".format(it) }
+        return actual.equals(expectedHex, ignoreCase = true)
     }
 
     /**
      * Downloads an official portable Windows `ffmpeg.exe` archive and safely extracts only `ffmpeg.exe`.
      */
     private suspend fun provisionPortableFfmpeg(toolsDir: File) {
-        if (NetworkSecurityGuard.validateHttpUri(PORTABLE_FFMPEG_ZIP_URL, allowPrivateHosts = false) == null) return
+        if (NetworkSecurityGuard.validateHttpsUri(PORTABLE_FFMPEG_ZIP_URL, GITHUB_ALLOWED_HOSTS) == null) return
         val zipPart = File(toolsDir, "ffmpeg-portable.zip.part")
         val exeTarget = File(toolsDir, "ffmpeg.exe")
         try {
@@ -130,8 +185,8 @@ class DesktopNativeToolsManager(
     }
 
     /**
-     * Extracts exclusively the single `ffmpeg.exe` binary from [zipFile] into [destExecutable] without Zip Slip risk.
-     * Never writes arbitrary zip directory trees; writes via a `.part` staging file and verifies non-empty output.
+     * Extracts exclusively the single `ffmpeg.exe` binary from [zipFile] into [destExecutable] without Zip Slip
+     * or zip-bomb risk, enforcing [MAX_TOOL_DOWNLOAD_BYTES] uncompressed output cap.
      */
     internal fun extractFfmpegFromZip(zipFile: File, destExecutable: File): Boolean {
         if (!zipFile.exists() || !zipFile.isFile) return false
@@ -147,11 +202,16 @@ class DesktopNativeToolsManager(
                         (entryName.equals("ffmpeg.exe", ignoreCase = true) ||
                             entryName.endsWith("/ffmpeg.exe", ignoreCase = true))
                     ) {
+                        var extractedBytes = 0L
                         FileOutputStream(stagingFile, false).use { out ->
                             val buffer = ByteArray(16_384)
                             while (true) {
                                 val read = zis.read(buffer)
                                 if (read < 0) break
+                                extractedBytes += read
+                                if (extractedBytes > MAX_TOOL_DOWNLOAD_BYTES) {
+                                    throw IllegalStateException("Extracted ffmpeg.exe exceeds maximum size")
+                                }
                                 out.write(buffer, 0, read)
                             }
                             out.flush()
@@ -174,11 +234,27 @@ class DesktopNativeToolsManager(
         }
     }
 
+    /**
+     * Downloads a UTF-8 API/checksum response body capped strictly to [MAX_API_RESPONSE_BYTES] even for chunked encoding.
+     */
     private fun executeValidatedGetText(url: String): String? {
         return executeValidatedRequest(url) { resp ->
-            val len = resp.body?.contentLength() ?: -1L
-            if (len > MAX_API_RESPONSE_BYTES) return@executeValidatedRequest null
-            resp.body?.string()?.takeIf { it.length <= MAX_API_RESPONSE_BYTES }
+            val body = resp.body ?: return@executeValidatedRequest null
+            val declaredLen = body.contentLength()
+            if (declaredLen > MAX_API_RESPONSE_BYTES) return@executeValidatedRequest null
+            val buffer = ByteArray(16_384)
+            val out = ByteArrayOutputStream()
+            var total = 0L
+            body.byteStream().use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_API_RESPONSE_BYTES) return@executeValidatedRequest null
+                    out.write(buffer, 0, read)
+                }
+            }
+            out.toByteArray().decodeToString()
         }
     }
 
@@ -212,7 +288,7 @@ class DesktopNativeToolsManager(
     }
 
     /**
-     * Executes an HTTP(S) `GET` manually validating every redirect hop via [NetworkSecurityGuard] to block SSRF.
+     * Executes an HTTPS `GET` pinned to [GITHUB_ALLOWED_HOSTS] and validates every redirect hop against SSRF.
      */
     private inline fun <T> executeValidatedRequest(
         startUrl: String,
@@ -220,7 +296,7 @@ class DesktopNativeToolsManager(
     ): T? {
         var currentUrl = startUrl
         repeat(MAX_REDIRECTS + 1) { hop ->
-            if (NetworkSecurityGuard.validateHttpUri(currentUrl, allowPrivateHosts = false) == null) return null
+            if (NetworkSecurityGuard.validateHttpsUri(currentUrl, GITHUB_ALLOWED_HOSTS) == null) return null
             val req = Request.Builder()
                 .url(currentUrl)
                 .header("User-Agent", "IVIDSMusic-Desktop")
@@ -229,7 +305,9 @@ class DesktopNativeToolsManager(
                 if (resp.code in REDIRECT_CODES && hop < MAX_REDIRECTS) {
                     val loc = resp.header("Location") ?: return null
                     val next = NetworkSecurityGuard.validateRedirectTarget(currentUrl, loc) ?: return null
-                    if (!next.scheme.equals("https", ignoreCase = true)) return null
+                    if (NetworkSecurityGuard.validateHttpsUri(next.toString(), GITHUB_ALLOWED_HOSTS) == null) {
+                        return null
+                    }
                     currentUrl = next.toString()
                     return@repeat
                 }
@@ -297,5 +375,13 @@ class DesktopNativeToolsManager(
         private const val MAX_API_RESPONSE_BYTES = 2L * 1024L * 1024L
         private const val MAX_REDIRECTS = 5
         private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
+        private val SHA256_HEX_REGEX = Regex("^[a-f0-9]{64}$")
+        private val GITHUB_ALLOWED_HOSTS = setOf(
+            "api.github.com",
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "codeload.github.com"
+        )
     }
 }

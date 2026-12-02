@@ -302,7 +302,8 @@ fun rememberArtworkHoverColor(
 
 /**
  * Draws a hover fill resolved from [style] (or optional [hoverColor] override) that zooms smoothly
- * outward from `0%` at the container's center to `100%` of [shape] without re-layouting children.
+ * outward from `75%` at the container's center to `100%` of [shape] while fading in from fully
+ * transparent to [hoverColor], without re-layouting children.
  * Automatically suppresses pointer hover overlays on compact mobile touch viewports.
  */
 fun Modifier.ividsHoverZoom(
@@ -321,11 +322,12 @@ fun Modifier.ividsHoverZoom(
     )
     if (progress <= 0.005f) return@composed this
     val p = progress.coerceIn(0f, 1f)
+    val fillScale = 0.75f + (0.25f * p)
     this.drawBehind {
         val outline = shape.createOutline(size, layoutDirection, this)
         val boundsPath = Path().apply { addOutline(outline) }
         clipPath(boundsPath) {
-            scale(scaleX = p, scaleY = p, pivot = Offset(size.width / 2f, size.height / 2f)) {
+            scale(scaleX = fillScale, scaleY = fillScale, pivot = Offset(size.width / 2f, size.height / 2f)) {
                 drawOutline(
                     outline = outline,
                     color = resolvedColor.copy(alpha = resolvedColor.alpha * p)

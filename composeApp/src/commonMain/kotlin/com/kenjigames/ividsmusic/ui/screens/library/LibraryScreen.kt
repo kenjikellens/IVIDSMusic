@@ -116,13 +116,12 @@ fun LibraryScreen(
     }
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = ividsListScreenPadding(top = if (metrics.isCompactMobile) 12.dp else 22.dp),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 16.dp else 20.dp)
+            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 10.dp else 14.dp)
         ) {
             if (!metrics.isCompactMobile) {
                 item(key = "library_desktop_header") {
@@ -310,8 +309,8 @@ fun LibraryScreen(
                         item(key = "albums_grid") {
                             FlowRow(
                                 modifier = Modifier.padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 state.filteredSavedAlbums.forEach { album ->
                                     MusicCard(
@@ -341,8 +340,8 @@ fun LibraryScreen(
                         item(key = "playlists_grid") {
                             FlowRow(
                                 modifier = Modifier.padding(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 state.filteredPlaylists.forEach { playlist ->
                                     val subtitle = if (playlist.tracks.size == 1) {

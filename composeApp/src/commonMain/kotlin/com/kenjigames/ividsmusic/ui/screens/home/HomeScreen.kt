@@ -1,6 +1,8 @@
 package com.kenjigames.ividsmusic.ui.screens.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,11 +10,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,12 +36,16 @@ import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
+import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
+import com.kenjigames.ividsmusic.ui.components.IvidsSegmentIconChip
+import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
@@ -131,9 +137,11 @@ fun HomeScreen(
     libraryRepository: LibraryRepository? = null,
     toastController: ToastController? = null,
     onOpenPlaylist: (Long) -> Unit = {},
-    onOpenLikedSongs: () -> Unit = {}
+    onOpenLikedSongs: () -> Unit = {},
+    onOpenGenre: (String) -> Unit = {}
 ) {
     val state by viewModel.uiState.collectAsState()
+    val currentTrackId = playerViewModel?.uiState?.collectAsState()?.value?.currentTrack?.id
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
     val sidePad = metrics.screenHorizontalPadding
@@ -165,7 +173,6 @@ fun HomeScreen(
     }
 
     FramedScreenContainer(
-        maxWidth = 1360.dp,
         modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
@@ -174,7 +181,7 @@ fun HomeScreen(
                 top = if (metrics.isCompactMobile) 14.dp else 18.dp,
                 bottom = metrics.contentBottomClearance
             ),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 18.dp else 22.dp)
+            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 18.dp else 24.dp)
         ) {
             if (!state.isHeroDismissed) {
                 item(key = "hero") {
@@ -232,6 +239,17 @@ fun HomeScreen(
                 }
             }
 
+            item(key = "home_controls") {
+                HomeTopControlsBar(
+                    genres = state.genres,
+                    isLoading = state.isLoading,
+                    selectedStyle = state.trackDisplayStyle,
+                    sidePad = sidePad,
+                    onOpenGenre = onOpenGenre,
+                    onSelectStyle = viewModel::setTrackDisplayStyle
+                )
+            }
+
             if (state.errorMessage != null && state.genreSections.isEmpty()) {
                 item(key = "error") {
                     Surface(
@@ -258,41 +276,44 @@ fun HomeScreen(
                 }
             }
 
+            val itemSpacing = if (metrics.isCompactMobile) 8.dp else 10.dp
+            val buildTrackActions: (Track, List<Track>) -> TrackItemActions = { track, queueTracks ->
+                trackActionsFactory?.forTrack(track, queueTracks)
+                    ?: TrackItemActions(
+                        onPlay = { onPlayTrack(track, queueTracks) },
+                        onOpenDetails = { onOpenTrack(track) },
+                        onToggleLike = playerViewModel?.let { pv -> { pv.toggleTrackLike(track) } },
+                        onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
+                    )
+            }
+
             if (recentTracks.isNotEmpty()) {
                 item(key = "recent_history") {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
                             text = strings["recently_listened"],
                             style = MaterialTheme.typography.headlineSmall,
                             color = IvidsColorTokens.ChalkInk,
                             modifier = Modifier.padding(horizontal = sidePad)
                         )
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = sidePad),
-                            horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 12.dp else 16.dp)
-                        ) {
-                            items(recentTracks, key = { "recent_${it.id}" }) { track ->
-                                TrackItem(
-                                    state = TrackItemState(
-                                        track = track,
-                                        isLiked = track.id in likedIds || track.isLiked
-                                    ),
-                                    style = TrackDisplayStyle.CARD,
-                                    actions = trackActionsFactory?.forTrack(track, recentTracks)
-                                        ?: TrackItemActions(
-                                            onPlay = { onPlayTrack(track, recentTracks) },
-                                            onOpenDetails = { onOpenTrack(track) },
-                                            onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
-                                        )
-                                )
-                            }
-                        }
+                        HomeTrackCollection(
+                            sectionId = "recent",
+                            tracks = recentTracks,
+                            style = state.trackDisplayStyle,
+                            sidePad = sidePad,
+                            itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
+                            likedIds = likedIds,
+                            currentTrackId = currentTrackId,
+                            buildActions = buildTrackActions
+                        )
                     }
                 }
             }
 
-            val itemSpacing = if (metrics.isCompactMobile) 12.dp else 16.dp
-            if (state.isLoading && state.genreSections.isEmpty()) {
+            val hasAnyDiscoveryContent = state.genreSections.isNotEmpty() ||
+                state.topArtists.isNotEmpty() ||
+                state.topAlbums.isNotEmpty()
+            if (state.isLoading && !hasAnyDiscoveryContent) {
                 item(key = "home_loading") {
                     IvidsVinylLoadingBox(
                         label = strings["loading"],
@@ -300,62 +321,274 @@ fun HomeScreen(
                     )
                 }
             } else {
-                state.genreSections.forEachIndexed { index, section ->
-                    item(key = "genre_${section.id}") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = sidePad),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = section.title,
-                                    style = MaterialTheme.typography.headlineSmall,
-                                    color = IvidsColorTokens.ChalkInk
-                                )
-                                TextButton(onClick = { onPlayTrack(section.tracks.first(), section.tracks) }) {
-                                    Text(strings["play_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.SlateMuted)
-                                }
-                            }
-                            LazyRow(
-                                contentPadding = PaddingValues(horizontal = sidePad),
-                                horizontalArrangement = Arrangement.spacedBy(itemSpacing)
-                            ) {
-                                items(section.tracks, key = { "${section.id}_${it.id}" }) { track ->
-                                    TrackItem(
-                                        state = TrackItemState(
-                                            track = track,
-                                            isLiked = track.id in likedIds || track.isLiked
-                                        ),
-                                        style = TrackDisplayStyle.CARD,
-                                        actions = trackActionsFactory?.forTrack(track, section.tracks)
-                                            ?: TrackItemActions(
-                                                onPlay = { onPlayTrack(track, section.tracks) },
-                                                onOpenDetails = { onOpenTrack(track) },
-                                                onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
-                                            )
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (index == 0 && state.topArtists.isNotEmpty()) {
+                if (state.genreSections.isEmpty()) {
+                    if (state.topArtists.isNotEmpty()) {
                         topArtistsShelf(state.topArtists, sidePad, itemSpacing, onOpenArtist)
                     }
-                    if (index == 1 && state.topAlbums.isNotEmpty()) {
+                    if (state.topAlbums.isNotEmpty()) {
+                        topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
+                    }
+                } else {
+                    state.genreSections.forEachIndexed { index, section ->
+                        item(key = "genre_${section.id}") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = sidePad),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = section.title,
+                                        style = MaterialTheme.typography.headlineSmall,
+                                        color = IvidsColorTokens.ChalkInk
+                                    )
+                                    TextButton(onClick = { onOpenGenre(section.title) }) {
+                                        Text(
+                                            text = strings["more"].replaceFirstChar { it.uppercase() },
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = IvidsColorTokens.SlateMuted
+                                        )
+                                    }
+                                }
+                                HomeTrackCollection(
+                                    sectionId = section.id,
+                                    tracks = section.tracks,
+                                    style = state.trackDisplayStyle,
+                                    sidePad = sidePad,
+                                    itemSpacing = itemSpacing,
+                                    likedIds = likedIds,
+                                    currentTrackId = currentTrackId,
+                                    buildActions = buildTrackActions
+                                )
+                            }
+                        }
+                        if (index == 0 && state.topArtists.isNotEmpty()) {
+                            topArtistsShelf(state.topArtists, sidePad, itemSpacing, onOpenArtist)
+                        }
+                        if (index == 1 && state.topAlbums.isNotEmpty()) {
+                            topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
+                        }
+                    }
+                    if (state.genreSections.size == 1 && state.topAlbums.isNotEmpty()) {
                         topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
                     }
                 }
             }
 
-            if (state.genreSections.isEmpty() && state.topArtists.isNotEmpty()) {
-                topArtistsShelf(state.topArtists, sidePad, itemSpacing, onOpenArtist)
-            }
-            if (state.genreSections.size < 2 && state.topAlbums.isNotEmpty()) {
-                topAlbumsShelf(state.topAlbums, sidePad, itemSpacing, onOpenAlbum)
-            }
-
             item(key = "bottom_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
+        }
+    }
+}
+
+/**
+ * Top Home controls stacking the full-width [GenrePillCarousel] above the icon-only
+ * `Card / Grid / List` [TrackDisplayStyle] switcher while locking genre row height to avoid shifts.
+ */
+@Composable
+private fun HomeTopControlsBar(
+    genres: List<Genre>,
+    isLoading: Boolean,
+    selectedStyle: TrackDisplayStyle,
+    sidePad: Dp,
+    onOpenGenre: (String) -> Unit,
+    onSelectStyle: (TrackDisplayStyle) -> Unit
+) {
+    val strings = LocalStrings.current
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (genres.isNotEmpty() || isLoading) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 36.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                if (genres.isNotEmpty()) {
+                    GenrePillCarousel(
+                        genres = genres,
+                        sidePad = sidePad,
+                        onOpenGenre = onOpenGenre
+                    )
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = sidePad),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            HomeViewModeIconBar(
+                selectedStyle = selectedStyle,
+                onSelectStyle = onSelectStyle,
+                contentDescriptionProvider = { strings[it.labelKey()] }
+            )
+        }
+    }
+}
+
+/**
+ * Icon-only segmented button bar letting the user switch Home between [TrackDisplayStyle.CARD],
+ * [TrackDisplayStyle.GRID], and [TrackDisplayStyle.LIST].
+ */
+@Composable
+private fun HomeViewModeIconBar(
+    selectedStyle: TrackDisplayStyle,
+    onSelectStyle: (TrackDisplayStyle) -> Unit,
+    contentDescriptionProvider: (TrackDisplayStyle) -> String,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TrackDisplayStyle.homeStyles().forEach { style ->
+            IvidsSegmentIconChip(
+                icon = style.icon(),
+                contentDescription = contentDescriptionProvider(style),
+                selected = style == selectedStyle,
+                onClick = { onSelectStyle(style) }
+            )
+        }
+    }
+}
+
+/**
+ * Renders a horizontal pill bar of all dynamically fetched API [genres], navigating directly to
+ * [GenreDetailScreen] on click with compact scroll chevrons that never alter vertical height.
+ */
+@Composable
+private fun GenrePillCarousel(
+    genres: List<Genre>,
+    sidePad: Dp,
+    onOpenGenre: (String) -> Unit
+) {
+    IvidsCarouselRow(
+        contentPadding = PaddingValues(horizontal = sidePad),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        arrowSize = 30.dp
+    ) {
+        items(genres, key = { "genre_pill_${it.id}" }) { genre ->
+            IvidsTonalPill(
+                onClick = { onOpenGenre(genre.name) },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+            ) {
+                Text(
+                    text = genre.name,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = IvidsColorTokens.ChalkInk,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Renders [tracks] for a Home section using [TrackItem] in the user-selected [TrackDisplayStyle]
+ * (`CARD` horizontal carousel, responsive 1/2/3-column `GRID`, or `LIST` rows).
+ */
+@Composable
+private fun HomeTrackCollection(
+    sectionId: String,
+    tracks: List<Track>,
+    style: TrackDisplayStyle,
+    sidePad: Dp,
+    itemSpacing: Dp,
+    likedIds: Set<String>,
+    currentTrackId: String?,
+    buildActions: (Track, List<Track>) -> TrackItemActions
+) {
+    val metrics = LocalLayoutMetrics.current
+    when (style) {
+        TrackDisplayStyle.CARD -> {
+            IvidsCarouselRow(
+                contentPadding = PaddingValues(horizontal = sidePad),
+                horizontalArrangement = Arrangement.spacedBy(itemSpacing)
+            ) {
+                items(tracks, key = { "${sectionId}_${it.id}" }) { track ->
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            isCurrentlyPlaying = currentTrackId == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = track.isDownloaded
+                        ),
+                        style = TrackDisplayStyle.CARD,
+                        actions = buildActions(track, tracks)
+                    )
+                }
+            }
+        }
+        TrackDisplayStyle.GRID -> {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = sidePad)
+            ) {
+                val columns = when {
+                    maxWidth >= 1040.dp -> 3
+                    maxWidth >= 560.dp -> 2
+                    else -> 1
+                }
+                val visibleTracks = tracks.take(if (columns == 1) 4 else 6)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    visibleTracks.chunked(columns).forEach { rowTracks ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            rowTracks.forEach { track ->
+                                TrackItem(
+                                    state = TrackItemState(
+                                        track = track,
+                                        isCurrentlyPlaying = currentTrackId == track.id,
+                                        isLiked = track.id in likedIds || track.isLiked,
+                                        isDownloaded = track.isDownloaded
+                                    ),
+                                    style = TrackDisplayStyle.GRID,
+                                    actions = buildActions(track, tracks),
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            repeat(columns - rowTracks.size) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        TrackDisplayStyle.LIST, TrackDisplayStyle.QUEUE -> {
+            val listHorizontalPad = if (metrics.isCompactMobile) {
+                0.dp
+            } else {
+                (sidePad - 14.dp).coerceAtLeast(0.dp)
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = listHorizontalPad),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                tracks.take(5).forEachIndexed { idx, track ->
+                    TrackItem(
+                        state = TrackItemState(
+                            track = track,
+                            index = idx + 1,
+                            isCurrentlyPlaying = currentTrackId == track.id,
+                            isLiked = track.id in likedIds || track.isLiked,
+                            isDownloaded = track.isDownloaded
+                        ),
+                        style = TrackDisplayStyle.LIST,
+                        actions = buildActions(track, tracks)
+                    )
+                }
+            }
         }
     }
 }
@@ -378,7 +611,7 @@ private fun LazyListScope.topArtistsShelf(
                 color = IvidsColorTokens.ChalkInk,
                 modifier = Modifier.padding(horizontal = sidePad)
             )
-            LazyRow(
+            IvidsCarouselRow(
                 contentPadding = PaddingValues(horizontal = sidePad),
                 horizontalArrangement = Arrangement.spacedBy(itemSpacing)
             ) {
@@ -414,7 +647,7 @@ private fun LazyListScope.topAlbumsShelf(
                 color = IvidsColorTokens.ChalkInk,
                 modifier = Modifier.padding(horizontal = sidePad)
             )
-            LazyRow(
+            IvidsCarouselRow(
                 contentPadding = PaddingValues(horizontal = sidePad),
                 horizontalArrangement = Arrangement.spacedBy(itemSpacing)
             ) {

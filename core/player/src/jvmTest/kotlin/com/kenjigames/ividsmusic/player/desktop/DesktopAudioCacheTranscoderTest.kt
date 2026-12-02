@@ -146,6 +146,7 @@ class DesktopAudioCacheTranscoderTest {
                     sink = sink,
                     chunkSizeBytes = 262_144L,
                     maxBytes = maxBudget,
+                    allowPrivateHosts = true,
                 )
                 sink.flush()
             }

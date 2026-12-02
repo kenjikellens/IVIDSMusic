@@ -36,6 +36,8 @@ sealed interface AppRoute {
     data class SongDetail(val trackId: String) : AppRoute
     /** Custom user playlist detail supporting inline rename, reordering, removal, and deletion. */
     data class PlaylistDetail(val playlistId: Long) : AppRoute
+    /** Dedicated genre page listing top tracks for [genreName]. */
+    data class GenreDetail(val genreName: String) : AppRoute
     /** Active playback queue subpage supporting reorder, jump, autoplay radio, and clear actions. */
     data object Queue : AppRoute
 }

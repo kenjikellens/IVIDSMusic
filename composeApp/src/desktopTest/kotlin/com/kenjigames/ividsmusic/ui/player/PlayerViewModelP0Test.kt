@@ -316,6 +316,71 @@ class PlayerViewModelP0Test {
         vm.dispose()
     }
 
+    /** Verifies clearQueue clears ghost currentTrack, previous on index 0 seeks cleanly, and unlike reverses score. */
+    @Test
+    fun clearQueueClearsCurrentTrackAndUnlikeReversesScore() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val engine = FakeAudioEngine()
+        val scoreRepo = object : ScoreRepository {
+            private val map = linkedMapOf<String, InterestScore>()
+            override fun observeAllScores(): Flow<List<InterestScore>> = emptyFlow()
+            override suspend fun getAllScores(): List<InterestScore> = map.values.toList()
+            override suspend fun getScore(entityKey: String): InterestScore? = map[entityKey]
+            override suspend fun upsertScore(score: InterestScore): AppResult<Unit> {
+                map[score.entityKey] = score
+                return AppResult.Success(Unit)
+            }
+            override suspend fun clearAllScores() = AppResult.Success(Unit)
+        }
+        val library = object : LibraryRepository by FakeLibraryRepository() {
+            var liked = false
+            override suspend fun getTrack(trackId: String): Track? = trackOne.copy(isLiked = liked)
+            override suspend fun setTrackLiked(track: Track, liked: Boolean): AppResult<Unit> {
+                this.liked = liked
+                return AppResult.Success(Unit)
+            }
+        }
+        val vm = PlayerViewModel(
+            audioEngine = engine,
+            queueController = PlaybackQueueController(),
+            resolveStream = ResolveTrackStreamUseCase(library, FakeStreamResolver()),
+            libraryRepository = library,
+            recommendationEngine = RecommendationEngine(scoreRepo, FakeDiscoveryRepository()) { 1_000L },
+            preferencesRepository = FakePreferencesRepository(UserPreferences(volume = 0.2f)),
+            offlineDownloadManager = FakeDownloadManager(),
+            toastController = ToastController()
+        )
+
+        vm.playTrack(trackOne, listOf(trackOne))
+        runCurrent()
+        assertEquals(1, engine.playCalls)
+
+        // Pressing previous on track 0 at <3.5s should seek to 0 without re-resolving or calling play again.
+        vm.previous()
+        runCurrent()
+        assertEquals(1, engine.playCalls)
+        assertEquals(0L, engine.lastSeekMs)
+
+        // Mute/unmute should preserve 0.2f volume instead of jumping to 0.5f.
+        vm.toggleMute()
+        assertEquals(0f, vm.uiState.value.volume, 0.01f)
+        vm.toggleMute()
+        assertEquals(0.2f, vm.uiState.value.volume, 0.01f)
+
+        // Like then unlike should not inflate score.
+        vm.toggleTrackLike(trackOne)
+        runCurrent()
+        assertEquals(4, scoreRepo.getScore("track:t1")?.score)
+        vm.toggleTrackLike(trackOne)
+        runCurrent()
+        assertEquals(1, scoreRepo.getScore("track:t1")?.score)
+
+        vm.clearQueue()
+        runCurrent()
+        assertEquals(null, vm.uiState.value.currentTrack)
+        vm.dispose()
+    }
+
     private class FakeAudioEngine : AudioEngine {
         private val _snapshot = MutableStateFlow(EngineSnapshot())
         override val snapshot: StateFlow<EngineSnapshot> = _snapshot.asStateFlow()

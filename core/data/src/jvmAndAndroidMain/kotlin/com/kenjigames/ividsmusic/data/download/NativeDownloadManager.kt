@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -120,10 +121,22 @@ class NativeDownloadManager(
 
     /**
      * Enqueues [track] for offline download at [quality] and starts asynchronous `.part` streaming.
+     * Deduplicates concurrent active/queued downloads for the same `track.id` and returns the existing ID.
      */
     override suspend fun enqueue(track: Track, quality: AudioQuality): AppResult<String> {
         if (track.id.isBlank() || track.title.isBlank()) {
             return AppResult.Failure(DomainError.Validation("Track must have non-blank id and title"))
+        }
+        val existingActive = _downloads.value.firstOrNull { item ->
+            item.track.id == track.id && (
+                item.state is DownloadState.Queued ||
+                    item.state is DownloadState.Resolving ||
+                    item.state is DownloadState.Downloading ||
+                    item.state is DownloadState.Transcoding
+                )
+        }
+        if (existingActive != null) {
+            return AppResult.Success(existingActive.id)
         }
         val itemId = UUID.randomUUID().toString()
         val item = DownloadItem(
@@ -171,15 +184,20 @@ class NativeDownloadManager(
     }
 
     /**
-     * Removes an offline audio file on disk for [trackId] and clears its downloaded state in SQLite.
+     * Removes an offline audio file on disk for [trackId] after verifying it lies inside the active saved
+     * directory and uses a supported audio extension, then clears its downloaded state in SQLite.
      */
     override suspend fun deleteOfflineFile(trackId: String): AppResult<Unit> = withContext(ioDispatcher) {
         try {
             val persisted = libraryRepository.getTrack(trackId)
             val path = persisted?.localFilePath
             if (!path.isNullOrBlank()) {
-                val file = File(path)
-                if (file.exists() && file.isFile) {
+                val savedCanonical = runCatching { resolveActiveSavedDir().canonicalFile }.getOrNull()
+                val file = runCatching { File(path).canonicalFile }.getOrNull()
+                val insideSavedDir = savedCanonical != null &&
+                    file != null &&
+                    file.path.startsWith(savedCanonical.path + File.separator)
+                if (insideSavedDir && file!!.exists() && file.isFile && isSupportedAudioFile(file.name)) {
                     file.delete()
                 }
             }
@@ -200,6 +218,7 @@ class NativeDownloadManager(
             if (!savedDir.exists()) {
                 savedDir.mkdirs()
             }
+            cleanupStalePartFiles(savedDir)
 
             val persistedDownloads = libraryRepository.observeDownloadedTracks().first()
             for (existing in persistedDownloads) {
@@ -331,6 +350,17 @@ class NativeDownloadManager(
     }
 
     /**
+     * Cancels active download coroutines and HTTP calls cleanly on application shutdown.
+     */
+    fun shutdown() {
+        activeCalls.values.forEach { runCatching { it.cancel() } }
+        activeCalls.clear()
+        activeJobs.values.forEach { it.cancel() }
+        activeJobs.clear()
+        scope.cancel()
+    }
+
+    /**
      * Returns the current offline saved directory path synchronously.
      */
     override fun getSavedDirectoryPath(): String = saveDirectoryHolder.current()
@@ -352,7 +382,7 @@ class NativeDownloadManager(
             try {
                 updateItemState(downloadId, DownloadState.Resolving(track, requestedQuality))
                 val remoteOnlyTrack = track.copy(localFilePath = null, isDownloaded = false)
-                val resolvedResult = streamResolver.resolve(remoteOnlyTrack, requestedQuality)
+                val resolvedResult = streamResolver.resolveRemoteOnly(remoteOnlyTrack, requestedQuality)
                 if (resolvedResult is AppResult.Failure) {
                     updateItemState(downloadId, DownloadState.Failed(resolvedResult.error))
                     return@launch
@@ -370,13 +400,7 @@ class NativeDownloadManager(
                     }
                 }
 
-                val sourceExtension = if (remoteSource.mimeType.contains("mpeg", ignoreCase = true) ||
-                    remoteSource.mimeType.contains("mp3", ignoreCase = true)
-                ) {
-                    "mp3"
-                } else {
-                    "m4a"
-                }
+                val sourceExtension = resolveContainerExtension(remoteSource.mimeType)
 
                 streamToPartFile(downloadId, remoteSource, partFile)
 
@@ -384,7 +408,9 @@ class NativeDownloadManager(
                 var effectiveQuality = remoteSource.quality
                 var candidateOutputFile = partFile
 
-                if (audioTranscoder.isAvailable() && remoteSource.quality != requestedQuality) {
+                if (audioTranscoder.isAvailable() &&
+                    (remoteSource.quality != requestedQuality || sourceExtension !in setOf("m4a", "mp3"))
+                ) {
                     updateItemState(downloadId, DownloadState.Transcoding(track, requestedQuality))
                     val transcoded = audioTranscoder.transcodeIfNeeded(
                         sourcePartFile = partFile,
@@ -400,7 +426,7 @@ class NativeDownloadManager(
                     }
                 }
 
-                val finalFile = File(savedDir, "$baseName.$finalExtension")
+                val finalFile = resolveTargetAudioFile(savedDir, baseName, finalExtension, track.id)
                 moveAtomically(candidateOutputFile, finalFile)
                 if (candidateOutputFile != partFile && partFile.exists()) {
                     partFile.delete()
@@ -449,18 +475,21 @@ class NativeDownloadManager(
             .followRedirects(false)
             .followSslRedirects(false)
             .build()
-        var currentUrl = NetworkSecurityGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateStreamHosts)?.toString()
+        var currentUri = NetworkSecurityGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateStreamHosts)
             ?: throw IllegalArgumentException("Invalid download URL scheme or host")
+        val initialHost = currentUri.host?.lowercase().orEmpty()
         repeat(MAX_REDIRECTS + 1) { hop ->
+            val currentUrl = currentUri.toString()
+            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
             val reqBuilder = Request.Builder().url(currentUrl)
             for ((k, v) in headers) {
-                val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
-                if (cleanName.isNotEmpty()) {
+                val cleanName = NetworkSecurityGuard.sanitizeHeaderName(k)
+                if (cleanName.isNotEmpty() && (sameOrigin || !NetworkSecurityGuard.isSensitiveCrossOriginHeader(cleanName))) {
                     reqBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
                 }
             }
             for ((k, v) in extraHeaders) {
-                val cleanName = NetworkSecurityGuard.sanitizeHeaderValue(k).trim()
+                val cleanName = NetworkSecurityGuard.sanitizeHeaderName(k)
                 if (cleanName.isNotEmpty()) {
                     reqBuilder.header(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
                 }
@@ -476,7 +505,7 @@ class NativeDownloadManager(
                 }
                 val nextUri = NetworkSecurityGuard.validateRedirectTarget(currentUrl, location)
                     ?: throw IllegalArgumentException("Blocked unsafe download redirect target")
-                currentUrl = nextUri.toString()
+                currentUri = nextUri
                 return@repeat
             }
             return response
@@ -501,10 +530,11 @@ class NativeDownloadManager(
             return@withContext
         }
 
+        var fallbackToChunked = false
         executeWithValidatedRedirects(downloadId, safeUrl, source.headers).use { response ->
             if (response.code == 403) {
-                streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
-                return@withContext
+                fallbackToChunked = true
+                return@use
             }
             if (!response.isSuccessful) {
                 throw DownloadHttpException(response.code, "HTTP ${response.code} downloading audio stream")
@@ -560,6 +590,9 @@ class NativeDownloadManager(
                 throw IllegalStateException("Downloaded audio file is empty")
             }
         }
+        if (fallbackToChunked) {
+            streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
+        }
     }
 
     /**
@@ -587,10 +620,12 @@ class NativeDownloadManager(
                     "Range" to "bytes=$cursor-$chunkEnd"
                 )
                 var chunkReadBytes = 0L
+                var isFullResponse = false
                 executeWithValidatedRedirects(downloadId, source.url, source.headers, rangeHeaders).use { response ->
                     if (!response.isSuccessful) {
                         throw DownloadHttpException(response.code, "HTTP ${response.code} downloading audio chunk")
                     }
+                    isFullResponse = (response.code == 200)
                     if (totalBytes == null) {
                         val contentRange = response.header("Content-Range")
                         val parsedTotal = contentRange
@@ -598,7 +633,11 @@ class NativeDownloadManager(
                             ?.trim()
                             ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
                             ?.toLongOrNull()
-                        totalBytes = parsedTotal ?: response.body?.contentLength()?.takeIf { it > 0L }
+                        totalBytes = parsedTotal ?: if (isFullResponse) {
+                            response.body?.contentLength()?.takeIf { it > 0L }
+                        } else {
+                            null
+                        }
                     }
                     val body = response.body ?: throw IllegalStateException("Empty HTTP chunk body")
                     body.byteStream().use { input ->
@@ -639,7 +678,7 @@ class NativeDownloadManager(
                         }
                     }
                 }
-                if (chunkReadBytes <= 0L) break
+                if (chunkReadBytes <= 0L || isFullResponse) break
                 if (totalBytes == null && chunkReadBytes < RANGE_CHUNK_BYTES) break
             }
             output.flush()
@@ -702,20 +741,79 @@ class NativeDownloadManager(
     }
 
     /**
-     * Checks whether [dir] points to a protected Windows or Unix OS directory.
+     * Maps upstream audio MIME type onto an accurate container extension for local `.part` staging and transcoding.
+     */
+    private fun resolveContainerExtension(mimeType: String): String {
+        val lower = mimeType.lowercase()
+        return when {
+            lower.contains("mpeg") || lower.contains("mp3") -> "mp3"
+            lower.contains("webm") -> "webm"
+            lower.contains("ogg") || lower.contains("opus") -> "ogg"
+            else -> "m4a"
+        }
+    }
+
+    /**
+     * Resolves a target offline audio file in [savedDir] without overwriting another track that shares the same title/artist.
+     */
+    private suspend fun resolveTargetAudioFile(
+        savedDir: File,
+        baseName: String,
+        extension: String,
+        trackId: String
+    ): File {
+        val candidate = File(savedDir, "$baseName.$extension")
+        if (!candidate.exists()) return candidate
+        val owner = libraryRepository.getTrack(trackId)
+        if (owner?.localFilePath == candidate.absolutePath) return candidate
+        val existingOwnerMatches = libraryRepository.observeDownloadedTracks().first()
+            .firstOrNull { it.localFilePath == candidate.absolutePath }
+        if (existingOwnerMatches == null || existingOwnerMatches.id == trackId) return candidate
+        return File(savedDir, "$baseName [${sha256Short(trackId)}].$extension")
+    }
+
+    /**
+     * Removes orphaned `.part` staging files inside [savedDir] that have no active in-flight download job.
+     */
+    private fun cleanupStalePartFiles(savedDir: File) {
+        val activeIds = activeJobs.keys.toSet()
+        savedDir.listFiles { file ->
+            file.isFile && file.name.endsWith(".part", ignoreCase = true)
+        }?.forEach { stale ->
+            val referencedByActive = activeIds.any { id -> stale.name.contains(".$id.part") }
+            if (!referencedByActive) {
+                stale.delete()
+            }
+        }
+    }
+
+    /**
+     * Checks whether [dir] points to a protected Windows, Unix, or internal app storage root directory.
      */
     private fun isProtectedSystemDirectory(dir: File): Boolean {
         val normalized = dir.absolutePath.trimEnd('\\', '/').lowercase()
         val winDir = System.getenv("WINDIR")?.trimEnd('\\', '/')?.lowercase()
         val programFiles = System.getenv("ProgramFiles")?.trimEnd('\\', '/')?.lowercase()
         val programFilesX86 = System.getenv("ProgramFiles(x86)")?.trimEnd('\\', '/')?.lowercase()
+        val appData = System.getenv("APPDATA")?.trimEnd('\\', '/')?.lowercase()
+        val localAppData = System.getenv("LOCALAPPDATA")?.trimEnd('\\', '/')?.lowercase()
+        val userHome = System.getProperty("user.home")?.trimEnd('\\', '/')?.lowercase()
+        val appFiles = runCatching { File(directories.filesDir).canonicalPath.trimEnd('\\', '/').lowercase() }.getOrNull()
+        val appCache = runCatching { File(directories.cacheDir).canonicalPath.trimEnd('\\', '/').lowercase() }.getOrNull()
         return normalized == "/" ||
-            normalized in setOf("/system", "/etc", "/usr", "/bin", "/sbin", "/lib") ||
+            normalized in setOf("/system", "/etc", "/usr", "/bin", "/sbin", "/lib", "/var", "/proc", "/dev", "/library") ||
             normalized.startsWith("/system/") ||
             normalized.startsWith("/etc/") ||
+            normalized.startsWith("/proc/") ||
+            normalized.startsWith("/dev/") ||
             (winDir != null && (normalized == winDir || normalized.startsWith("$winDir\\"))) ||
             (programFiles != null && (normalized == programFiles || normalized.startsWith("$programFiles\\"))) ||
-            (programFilesX86 != null && (normalized == programFilesX86 || normalized.startsWith("$programFilesX86\\")))
+            (programFilesX86 != null && (normalized == programFilesX86 || normalized.startsWith("$programFilesX86\\"))) ||
+            (appData != null && normalized == appData) ||
+            (localAppData != null && normalized == localAppData) ||
+            (userHome != null && normalized == userHome) ||
+            (appFiles != null && (normalized == appFiles || normalized.startsWith("$appFiles\\") || normalized.startsWith("$appFiles/"))) ||
+            (appCache != null && (normalized == appCache || normalized.startsWith("$appCache\\") || normalized.startsWith("$appCache/")))
     }
 
     private fun deleteRecursivelySafe(target: File) {

@@ -108,10 +108,12 @@ internal fun DesktopPlayerDeck(
                     contentAlignment = Alignment.Center
                 ) {
                     if (track != null && track.coverUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = track.coverUrl,
+                        com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
+                            artworkUrl = track.coverUrl,
                             contentDescription = track.title,
-                            contentScale = ContentScale.Crop,
+                            loaderSize = 24.dp,
+                            fallbackIcon = Icons.Rounded.MusicNote,
+                            fallbackIconSize = 22.dp,
                             modifier = Modifier.fillMaxSize()
                         )
                     } else {

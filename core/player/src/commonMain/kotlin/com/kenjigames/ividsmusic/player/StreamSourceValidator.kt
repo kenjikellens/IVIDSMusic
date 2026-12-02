@@ -54,7 +54,7 @@ internal object StreamSourceValidator {
     }
 
     /**
-     * Checks that a remote stream URL is non-blank, uses HTTP or HTTPS, and contains no whitespace or control characters.
+     * Checks that a remote stream URL is non-blank, uses HTTP or HTTPS without userinfo, and contains no whitespace or control characters.
      * Returns a [DomainError.Validation] when malformed without opening network connections.
      */
     private fun validateRemoteUrl(url: String): DomainError.Validation? {
@@ -68,6 +68,10 @@ internal object StreamSourceValidator {
         val hasSupportedScheme = lower.startsWith("http://") || lower.startsWith("https://")
         if (!hasSupportedScheme) {
             return DomainError.Validation("Remote stream URL must use http:// or https:// scheme")
+        }
+        val authority = lower.substringAfter("://").substringBefore('/')
+        if (authority.contains('@')) {
+            return DomainError.Validation("Remote stream URL must not contain userinfo credentials")
         }
         return null
     }

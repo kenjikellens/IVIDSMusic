@@ -7,6 +7,7 @@ import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
+import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
@@ -46,6 +47,7 @@ data class SettingsUiState(
     val appVersion: String = "0.2.5",
     val updateState: AppUpdateState = AppUpdateState.Idle,
     val showClearCacheConfirm: Boolean = false,
+    val showClearDiscoveryCacheConfirm: Boolean = false,
     val showClearHistoryConfirm: Boolean = false,
     val showResetScoresConfirm: Boolean = false,
     val showResetDefaultsConfirm: Boolean = false
@@ -64,7 +66,9 @@ class SettingsViewModel(
     private val appUpdateChecker: AppUpdateChecker,
     private val platformBridge: PlatformBridge,
     private val toastController: ToastController,
-    private val libraryRepository: LibraryRepository? = null
+    private val libraryRepository: LibraryRepository? = null,
+    private val discoveryRepository: MusicDiscoveryRepository? = null,
+    private val onDiscoveryCacheCleared: (() -> Unit)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(
@@ -182,18 +186,39 @@ class SettingsViewModel(
     }
 
     /**
-     * Clears cached streaming audio files, refreshes the displayed cache byte counter, and notifies user.
+     * Clears cached streaming audio files and discovery cache, refreshes the displayed cache byte counter, and notifies user.
      */
     fun clearAudioCache() {
         _uiState.update { it.copy(showClearCacheConfirm = false) }
         scope.launch {
             when (val res = offlineDownloadManager.clearAudioCache()) {
                 is AppResult.Success -> {
+                    discoveryRepository?.clearCache()
+                    onDiscoveryCacheCleared?.invoke()
                     refreshAudioCacheSize()
                     toastController.show(localizationManager.strings.value["cache_cleared"])
                 }
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
+        }
+    }
+
+    /**
+     * Controls visibility of the destructive discovery-cache confirmation modal.
+     */
+    fun setClearDiscoveryCacheConfirmOpen(open: Boolean) {
+        _uiState.update { it.copy(showClearDiscoveryCacheConfirm = open) }
+    }
+
+    /**
+     * Clears cached charts and search results in [MusicDiscoveryRepository] and triggers fresh discovery loads.
+     */
+    fun clearDiscoveryCache() {
+        _uiState.update { it.copy(showClearDiscoveryCacheConfirm = false) }
+        scope.launch {
+            discoveryRepository?.clearCache()
+            onDiscoveryCacheCleared?.invoke()
+            toastController.show(localizationManager.strings.value["discovery_cache_cleared"])
         }
     }
 
