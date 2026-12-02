@@ -38,9 +38,13 @@ import com.kenjigames.ividsmusic.domain.port.StreamResolver
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
+import com.kenjigames.ividsmusic.ui.components.IvidsBrandMark
+import com.kenjigames.ividsmusic.ui.components.IvidsBrandSize
 import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
 import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
+import com.kenjigames.ividsmusic.ui.components.IvidsSplashOverlay
+import com.kenjigames.ividsmusic.ui.components.SplashState
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.i18n.AppStrings
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -56,7 +60,9 @@ import com.kenjigames.ividsmusic.ui.player.TransportBarStyle
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel
 import com.kenjigames.ividsmusic.ui.shell.AdaptiveAppShell
+import com.kenjigames.ividsmusic.ui.shell.ContextualSidebarCoordinator
 import com.kenjigames.ividsmusic.ui.shell.ShellMode
+import com.kenjigames.ividsmusic.ui.shell.resolveShellMode
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
@@ -301,6 +307,70 @@ class DesktopUiBehaviorTest {
         try {
             val img = scene.render(nanoTime = 1_000_000_000L)
             assertTrue(img.width == 480 && img.height == 320)
+        } finally {
+            scene.close()
+        }
+    }
+
+    /**
+     * Verifies Desktop Frame-0 [resolveShellMode], the [ContextualSidebarCoordinator] Song -> Artist -> Album -> Song
+     * loop transitions, and clean rendering of [IvidsBrandMark] and [IvidsSplashOverlay].
+     */
+    @Test
+    fun desktopStartupShellSplashWordmarkAndSidebarLoopWorkCleanly() {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        assertEquals(
+            ShellMode.DESKTOP,
+            resolveShellMode(
+                layoutMode = LayoutMode.AUTO,
+                isTvDevice = false,
+                widthDp = androidx.compose.ui.unit.Dp(0f),
+                heightDp = androidx.compose.ui.unit.Dp(0f),
+                isDesktopPlatform = true
+            )
+        )
+
+        val coordinator = ContextualSidebarCoordinator()
+        val songRoute = AppRoute.SongDetail("t1")
+        coordinator.syncOwnerRoute(songRoute)
+        coordinator.publishCompanionMatching(
+            predicate = { it is AppRoute.SongDetail && it.trackId == "t1" },
+            companion = AppRoute.ArtistDetail("a1", "M83")
+        )
+        assertEquals(AppRoute.ArtistDetail("a1", "M83"), coordinator.companionTarget.value?.route)
+
+        val artistRoute = AppRoute.ArtistDetail("a1", "M83")
+        coordinator.syncOwnerRoute(artistRoute)
+        coordinator.publishCompanionMatching(
+            predicate = { it is AppRoute.ArtistDetail && it.artistId == "a1" },
+            companion = AppRoute.AlbumDetail("al1")
+        )
+        assertEquals(AppRoute.AlbumDetail("al1"), coordinator.companionTarget.value?.route)
+
+        val albumRoute = AppRoute.AlbumDetail("al1")
+        coordinator.syncOwnerRoute(albumRoute)
+        coordinator.openTrackInAlbumSidebar(
+            predicate = { it is AppRoute.AlbumDetail && it.albumId == "al1" },
+            trackId = "t2"
+        )
+        assertEquals(AppRoute.SongDetail("t2", preferSidebarOnDesktop = true), coordinator.companionTarget.value?.route)
+
+        val scene = ImageComposeScene(
+            width = 800,
+            height = 600,
+            density = Density(1f),
+            content = {
+                IvidsTheme(dynamicTintEnabled = false) {
+                    Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
+                        IvidsBrandMark(size = IvidsBrandSize.COMPACT)
+                        IvidsSplashOverlay(state = SplashState.Visible)
+                    }
+                }
+            }
+        )
+        try {
+            val img = scene.render(nanoTime = 1_000_000_000L)
+            assertTrue(img.width == 800 && img.height == 600)
         } finally {
             scene.close()
         }

@@ -33,7 +33,10 @@ sealed interface AppRoute {
     /** Album cover, metadata, batch actions, and ordered tracklist screen. */
     data class AlbumDetail(val albumId: String) : AppRoute
     /** Detailed track view with queue/playlist/download actions and similar tracks. */
-    data class SongDetail(val trackId: String) : AppRoute
+    data class SongDetail(
+        val trackId: String,
+        val preferSidebarOnDesktop: Boolean = false
+    ) : AppRoute
     /** Custom user playlist detail supporting inline rename, reordering, removal, and deletion. */
     data class PlaylistDetail(val playlistId: Long) : AppRoute
     /** Dedicated genre page listing top tracks for [genreName]. */

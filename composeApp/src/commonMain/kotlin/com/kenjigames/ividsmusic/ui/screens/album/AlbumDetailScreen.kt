@@ -69,13 +69,36 @@ fun AlbumDetailScreen(
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val gutter = ividsContentHorizontalPadding()
+    val coordinator = com.kenjigames.ividsmusic.ui.shell.LocalContextualSidebarCoordinator.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     val trackActions = rememberTrackActionsFactory(
         playerViewModel = playerViewModel,
         playlistModal = playlistModal,
-        onOpenSongDetail = onOpenSongDetail,
+        onOpenSongDetail = { id ->
+            val albumId = state.album?.id
+            if (coordinator != null && !isCompactMobile && albumId != null) {
+                coordinator.openTrackInAlbumSidebar(
+                    predicate = { it is com.kenjigames.ividsmusic.ui.navigation.AppRoute.AlbumDetail && it.albumId == albumId },
+                    trackId = id
+                )
+            } else {
+                onOpenSongDetail(id)
+            }
+        },
         onOpenArtist = onOpenArtist
     )
+
+    LaunchedEffect(state.album?.id, state.tracks.firstOrNull()?.id, coordinator) {
+        val album = state.album ?: return@LaunchedEffect
+        val leadTrack = state.tracks.firstOrNull() ?: return@LaunchedEffect
+        coordinator?.publishCompanionMatching(
+            predicate = { it is com.kenjigames.ividsmusic.ui.navigation.AppRoute.AlbumDetail && it.albumId == album.id },
+            companion = com.kenjigames.ividsmusic.ui.navigation.AppRoute.SongDetail(
+                trackId = leadTrack.id,
+                preferSidebarOnDesktop = true
+            )
+        )
+    }
 
     LaunchedEffect(state.tracks.firstOrNull()?.id) {
         state.tracks.firstOrNull()?.let { playerViewModel.prewarmTrack(it) }

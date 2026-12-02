@@ -77,6 +77,8 @@ import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.resources.Res
 import com.kenjigames.ividsmusic.resources.ic_ivids_brand
+import com.kenjigames.ividsmusic.ui.components.IvidsBrandMark
+import com.kenjigames.ividsmusic.ui.components.IvidsBrandSize
 import com.kenjigames.ividsmusic.ui.components.IvidsExpandChevronsIcon
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
@@ -136,34 +138,12 @@ internal fun SidebarNavigationRail(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Image(
-                    painter = painterResource(Res.drawable.ic_ivids_brand),
-                    contentDescription = "IVIDS Music",
-                    modifier = Modifier.size(32.dp).clip(RoundedCornerShape(8.dp))
-                )
-                if (expanded) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Text(
-                            text = "IVIDS",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
-                            color = IvidsColorTokens.PrimaryCyan
-                        )
-                        Text(
-                            text = if (isTv) "TV" else "MUSIC",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = IvidsColorTokens.ChalkInk
-                        )
-                    }
-                }
-            }
+            IvidsBrandMark(
+                size = IvidsBrandSize.COMPACT,
+                isTv = isTv,
+                showWordmark = expanded,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
+            )
 
             Spacer(modifier = Modifier.height(6.dp))
 

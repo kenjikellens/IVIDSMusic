@@ -35,6 +35,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -114,14 +115,15 @@ enum class ShellMode {
 }
 
 /**
- * Resolves the active [ShellMode] from user [layoutMode] preference, device Leanback status, and
- * unscaled viewport [widthDp] and [heightDp] (keeping landscape phones in [ShellMode.MOBILE]).
+ * Resolves the active [ShellMode] from user [layoutMode] preference, device Leanback status, [isDesktopPlatform],
+ * and unscaled viewport [widthDp] / [heightDp], keeping unmeasured Frame-0 Desktop passes in [ShellMode.DESKTOP].
  */
 fun resolveShellMode(
     layoutMode: LayoutMode,
     isTvDevice: Boolean,
     widthDp: Dp,
-    heightDp: Dp = 900.dp
+    heightDp: Dp = 900.dp,
+    isDesktopPlatform: Boolean = false
 ): ShellMode =
     when (layoutMode) {
         LayoutMode.MOBILE -> ShellMode.MOBILE
@@ -129,6 +131,7 @@ fun resolveShellMode(
         LayoutMode.TV -> ShellMode.TV
         LayoutMode.AUTO -> when {
             isTvDevice -> ShellMode.TV
+            isDesktopPlatform && (widthDp <= 0.dp || heightDp <= 0.dp) -> ShellMode.DESKTOP
             widthDp < 600.dp || heightDp < 500.dp -> ShellMode.MOBILE
             else -> ShellMode.DESKTOP
         }
@@ -253,13 +256,16 @@ fun AdaptiveAppShell(
                     val navigationSeq by navigator.navigationSeq.collectAsState()
                     val activeSubpage = currentRoute.takeIf { it.isSubpage }
                     val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
+                    val companionCoordinator = remember { ContextualSidebarCoordinator() }
+                    SideEffect { companionCoordinator.syncOwnerRoute(currentRoute) }
+                    val companionTarget by companionCoordinator.companionTarget.collectAsState()
                     var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
                     var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
                     val subpageExpanded = when {
                         activeSubpage == null -> false
                         userExpandedSeq == navigationSeq -> true
                         userCollapsedSeq == navigationSeq -> false
-                        else -> activeSubpage is AppRoute.SongDetail
+                        else -> activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop
                     }
 
                     BoxWithConstraints(
@@ -273,6 +279,11 @@ fun AdaptiveAppShell(
                         val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
                         val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)
                         val showDockedSubpage = activeSubpage != null && !subpageExpanded
+                        val showLoopCompanion = activeSubpage != null &&
+                            subpageExpanded &&
+                            maxWidth >= 1000.dp &&
+                            companionTarget != null &&
+                            subpagePreviewContent != null
 
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -312,9 +323,35 @@ fun AdaptiveAppShell(
                                                     LocalExpandedSubpageCollapse provides {
                                                         userCollapsedSeq = navigationSeq
                                                         userExpandedSeq = null
-                                                    }
+                                                    },
+                                                    LocalContextualSidebarCoordinator provides companionCoordinator
                                                 ) {
-                                                    content(activeSubpage, shellMode)
+                                                    if (showLoopCompanion) {
+                                                        Row(modifier = Modifier.fillMaxSize()) {
+                                                            Box(modifier = Modifier.weight(1f).fillMaxHeight().clipToBounds()) {
+                                                                content(activeSubpage, shellMode)
+                                                            }
+                                                            companionTarget?.let { target ->
+                                                                subpagePreviewContent?.invoke(
+                                                                    target.route,
+                                                                    subpageSheetWidth,
+                                                                    { navigator.navigateBack() },
+                                                                    {
+                                                                        val nextRoute = when (val r = target.route) {
+                                                                            is AppRoute.SongDetail -> r.copy(preferSidebarOnDesktop = false)
+                                                                            else -> r
+                                                                        }
+                                                                        userCollapsedSeq = null
+                                                                        userExpandedSeq = navigationSeq + 1L
+                                                                        navigator.navigateTo(nextRoute)
+                                                                    },
+                                                                    { companionCoordinator.dismiss() }
+                                                                )
+                                                            }
+                                                        }
+                                                    } else {
+                                                        content(activeSubpage, shellMode)
+                                                    }
                                                 }
                                             } else {
                                                 content(baseRoute, shellMode)
@@ -396,7 +433,7 @@ fun AdaptiveAppShell(
                                 onOpenSongDetail = { id ->
                                     userCollapsedSeq = null
                                     userExpandedSeq = null
-                                    navigator.navigateTo(AppRoute.SongDetail(id))
+                                    navigator.navigateTo(AppRoute.SongDetail(id, preferSidebarOnDesktop = true))
                                 }
                             )
                         }

@@ -73,6 +73,7 @@ import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
+import com.kenjigames.ividsmusic.ui.shell.LocalContextualSidebarCoordinator
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
@@ -105,6 +106,7 @@ fun SongDetailScreen(
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val gutter = ividsContentHorizontalPadding()
+    val coordinator = LocalContextualSidebarCoordinator.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     val trackActions = rememberTrackActionsFactory(
         playerViewModel = playerViewModel,
@@ -112,6 +114,18 @@ fun SongDetailScreen(
         onOpenSongDetail = onOpenSongDetail,
         onOpenArtist = onOpenArtist
     )
+
+    androidx.compose.runtime.LaunchedEffect(state.track?.id, state.artist?.id, state.artist?.name, coordinator) {
+        val track = state.track ?: return@LaunchedEffect
+        val artistId = state.artist?.id?.ifBlank { track.artistId } ?: track.artistId
+        val artistName = state.artist?.name?.ifBlank { track.artist } ?: track.artist
+        if (artistId.isNotBlank() || artistName.isNotBlank()) {
+            coordinator?.publishCompanionMatching(
+                predicate = { it is com.kenjigames.ividsmusic.ui.navigation.AppRoute.SongDetail && it.trackId == track.id },
+                companion = com.kenjigames.ividsmusic.ui.navigation.AppRoute.ArtistDetail(artistId, artistName)
+            )
+        }
+    }
 
     FramedScreenContainer(
         modifier = modifier.fillMaxSize()

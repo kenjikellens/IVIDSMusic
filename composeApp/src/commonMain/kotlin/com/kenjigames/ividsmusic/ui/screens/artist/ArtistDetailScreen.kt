@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -77,6 +78,7 @@ fun ArtistDetailScreen(
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     val gutter = ividsContentHorizontalPadding()
+    val coordinator = com.kenjigames.ividsmusic.ui.shell.LocalContextualSidebarCoordinator.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     val trackActions = rememberTrackActionsFactory(
         playerViewModel = playerViewModel,
@@ -84,6 +86,15 @@ fun ArtistDetailScreen(
         onOpenSongDetail = onOpenSongDetail,
         onOpenArtist = onOpenArtist
     )
+
+    LaunchedEffect(state.artist?.id, state.albums.firstOrNull()?.id, coordinator) {
+        val artist = state.artist ?: return@LaunchedEffect
+        val topAlbum = state.albums.firstOrNull() ?: return@LaunchedEffect
+        coordinator?.publishCompanionMatching(
+            predicate = { it is com.kenjigames.ividsmusic.ui.navigation.AppRoute.ArtistDetail && it.artistId == artist.id },
+            companion = com.kenjigames.ividsmusic.ui.navigation.AppRoute.AlbumDetail(topAlbum.id)
+        )
+    }
 
     FramedScreenContainer(
         modifier = modifier.fillMaxSize()

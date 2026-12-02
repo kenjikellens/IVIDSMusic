@@ -1,6 +1,7 @@
 package com.kenjigames.ividsmusic
 
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -106,8 +107,8 @@ private fun saveWindowBounds(file: File, widthDp: Dp, heightDp: Dp, position: Wi
 }
 
 /**
- * Configures JVM and Skiko rendering system properties before AWT/Swing initializes so Windows
- * fractional HiDPI displays (e.g., 125%/150%) render crisp typography and VSync-paced frames.
+ * Configures JVM and Skiko rendering properties and Swing dark `#090909` surface defaults before AWT
+ * initializes so Windows fractional HiDPI displays render crisply without an initial white flash.
  */
 private fun configureDesktopRenderingHints() {
     System.setProperty("sun.java2d.dpiaware", "true")
@@ -115,6 +116,10 @@ private fun configureDesktopRenderingHints() {
     System.setProperty("awt.useSystemAAFontSettings", "lcd")
     System.setProperty("swing.aatext", "true")
     System.setProperty("skiko.vsync.enabled", "true")
+    val obsidian = java.awt.Color(9, 9, 9)
+    javax.swing.UIManager.put("Panel.background", obsidian)
+    javax.swing.UIManager.put("RootPane.background", obsidian)
+    javax.swing.UIManager.put("Viewport.background", obsidian)
 }
 
 /**
@@ -279,10 +284,16 @@ fun main() {
                 }
             }
         ) {
-            LaunchedEffect(window) {
+            SideEffect {
                 val obsidianAwt = java.awt.Color(9, 9, 9)
-                window.background = obsidianAwt
-                window.contentPane.background = obsidianAwt
+                if (window.background != obsidianAwt) {
+                    window.background = obsidianAwt
+                }
+                if (window.contentPane.background != obsidianAwt) {
+                    window.contentPane.background = obsidianAwt
+                }
+            }
+            LaunchedEffect(window) {
                 applyWindowsDarkTitleBar(window)
             }
             KoinContext(context = koin) {

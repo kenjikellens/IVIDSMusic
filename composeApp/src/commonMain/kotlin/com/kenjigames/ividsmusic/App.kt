@@ -28,8 +28,13 @@ import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.platform.PlatformBridge
 import com.kenjigames.ividsmusic.ui.components.ConfirmationDialog
 import com.kenjigames.ividsmusic.ui.components.CreatePlaylistDialog
+import com.kenjigames.ividsmusic.ui.components.IvidsSplashOverlay
+import com.kenjigames.ividsmusic.ui.components.SplashState
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.ToastHost
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
@@ -134,10 +139,19 @@ fun IvidsApp(
     var showCreatePlaylistModal by remember { mutableStateOf(false) }
     var startupUpdateChecked by remember { mutableStateOf(false) }
     var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
+    var splashState by remember { mutableStateOf<SplashState>(SplashState.Visible) }
     val updateState by updateChecker.state.collectAsState()
 
     LaunchedEffect(Unit) {
         offlineDownloadManager.scanSavedDirectory()
+    }
+
+    LaunchedEffect(preferencesRepository) {
+        withTimeoutOrNull(450L) {
+            preferencesRepository.preferences.first()
+        }
+        delay(450L)
+        splashState = SplashState.Dismissed
     }
 
     LaunchedEffect(preferences.updateMode) {
@@ -166,7 +180,8 @@ fun IvidsApp(
             layoutMode = preferences.layoutMode,
             isTvDevice = platformBridge.isTvDevice,
             widthDp = maxWidth,
-            heightDp = maxHeight
+            heightDp = maxHeight,
+            isDesktopPlatform = platformBridge.isDesktop
         )
         val layoutDirection = if (strings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -512,6 +527,10 @@ fun IvidsApp(
                     }
 
                     ToastHost(controller = toastController)
+                    IvidsSplashOverlay(
+                        state = splashState,
+                        isTv = shellMode == ShellMode.TV
+                    )
                 }
                 }
             }
