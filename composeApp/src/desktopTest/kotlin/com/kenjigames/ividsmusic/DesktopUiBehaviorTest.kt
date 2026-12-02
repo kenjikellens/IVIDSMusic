@@ -38,6 +38,9 @@ import com.kenjigames.ividsmusic.domain.port.StreamResolver
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.i18n.AppStrings
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -54,6 +57,8 @@ import com.kenjigames.ividsmusic.ui.screens.song.SongDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel
 import com.kenjigames.ividsmusic.ui.shell.AdaptiveAppShell
 import com.kenjigames.ividsmusic.ui.shell.ShellMode
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTheme
 import kotlinx.coroutines.Dispatchers
@@ -251,6 +256,51 @@ class DesktopUiBehaviorTest {
         try {
             val img = scene.render(nanoTime = 1_000_000_000L)
             assertTrue(img.width == 600 && img.height == 120)
+        } finally {
+            scene.close()
+        }
+    }
+
+    /**
+     * Verifies [AsyncFieldLoader] transitions and confirms both [IvidsLoaderStyle.Vinyl] and
+     * [IvidsLoaderStyle.Spinner] render cleanly across centered and inline [IvidsLoadingIndicator] layouts.
+     */
+    @Test
+    fun dualLoadersAndAsyncFieldStateWorkCleanly() = runBlocking {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        val ready = AsyncFieldLoader.loadText { "  Album notes  " }
+        assertTrue(ready is AsyncFieldState.Ready && ready.value == "Album notes")
+        val blank = AsyncFieldLoader.loadText { "   " }
+        assertTrue(blank is AsyncFieldState.Empty)
+        val failed = AsyncFieldLoader.loadText { error("network timeout") }
+        assertTrue(failed is AsyncFieldState.Empty)
+
+        val scene = ImageComposeScene(
+            width = 480,
+            height = 320,
+            density = Density(1f),
+            content = {
+                IvidsTheme(dynamicTintEnabled = false) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)
+                    ) {
+                        IvidsLoadingIndicator(
+                            style = IvidsLoaderStyle.Spinner(),
+                            layout = IvidsLoaderLayout.CENTERED_BLOCK,
+                            label = "Loading"
+                        )
+                        IvidsLoadingIndicator(
+                            style = IvidsLoaderStyle.Vinyl(),
+                            layout = IvidsLoaderLayout.INLINE_ROW,
+                            label = "Buffering"
+                        )
+                    }
+                }
+            }
+        )
+        try {
+            val img = scene.render(nanoTime = 1_000_000_000L)
+            assertTrue(img.width == 480 && img.height == 320)
         } finally {
             scene.close()
         }

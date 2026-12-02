@@ -11,6 +11,8 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +32,7 @@ data class SongDetailUiState(
     val track: Track? = null,
     val artist: Artist? = null,
     val album: Album? = null,
-    val description: String? = null,
+    val descriptionState: AsyncFieldState<String> = AsyncFieldState.Empty,
     val artistAlbums: List<Album> = emptyList(),
     val similarTracks: List<Track> = emptyList(),
     val isLoading: Boolean = true,
@@ -120,13 +122,17 @@ class SongDetailViewModel(
                 }
             }
             launch {
-                val description = richMetadataRepository?.getDescription(
-                    title = resolvedTrack.title,
-                    artistHint = resolvedTrack.artist,
-                    entityType = MetadataEntityType.SONG,
-                    languageCode = languageCode
-                )?.getOrNull()
-                _uiState.update { it.copy(description = description) }
+                val repo = richMetadataRepository ?: return@launch
+                _uiState.update { it.copy(descriptionState = AsyncFieldState.Loading) }
+                val resolvedState = AsyncFieldLoader.loadText {
+                    repo.getDescription(
+                        title = resolvedTrack.title,
+                        artistHint = resolvedTrack.artist,
+                        entityType = MetadataEntityType.SONG,
+                        languageCode = languageCode
+                    ).getOrNull()
+                }
+                _uiState.update { it.copy(descriptionState = resolvedState) }
             }
         }
     }

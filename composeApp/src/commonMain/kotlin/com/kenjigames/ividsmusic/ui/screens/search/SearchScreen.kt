@@ -70,13 +70,15 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.CardContextMenuAction
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentChip
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentedBar
 import com.kenjigames.ividsmusic.ui.components.IvidsSwitch
 import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.MediaArtworkBox
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -196,7 +198,11 @@ fun SearchScreen(
 
                 if (state.isDiscoveryLoading && discoveryEmpty) {
                     item(key = "discovery_loading") {
-                        IvidsVinylLoadingBox(
+                        IvidsLoadingIndicator(
+                            style = IvidsLoaderStyle.Spinner(
+                                size = 36.dp,
+                                color = IvidsColorTokens.PrimaryCyan
+                            ),
                             label = strings["loading"],
                             modifier = Modifier.padding(horizontal = gutter)
                         )
@@ -290,7 +296,11 @@ fun SearchScreen(
                 }
             } else if (state.isLoading) {
                 item(key = "search_loading") {
-                    IvidsVinylLoadingBox(
+                    IvidsLoadingIndicator(
+                        style = IvidsLoaderStyle.Spinner(
+                            size = 36.dp,
+                            color = IvidsColorTokens.PrimaryCyan
+                        ),
                         label = strings["loading"],
                         modifier = Modifier.padding(horizontal = gutter)
                     )
@@ -424,11 +434,20 @@ fun SearchScreen(
                                 hoverColor = IvidsColorTokens.GlassHover,
                                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp)
                             ) {
-                                Text(
-                                    text = if (state.isLoadingMore) strings["loading"] else strings["load_more"],
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = IvidsColorTokens.ChalkInk
-                                )
+                                if (state.isLoadingMore) {
+                                    IvidsLoadingIndicator(
+                                        style = IvidsLoaderStyle.Spinner(size = 15.dp),
+                                        layout = IvidsLoaderLayout.INLINE_ROW,
+                                        label = strings["loading"],
+                                        labelColor = IvidsColorTokens.ChalkInk
+                                    )
+                                } else {
+                                    Text(
+                                        text = strings["load_more"],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IvidsColorTokens.ChalkInk
+                                    )
+                                }
                             }
                         }
                     }

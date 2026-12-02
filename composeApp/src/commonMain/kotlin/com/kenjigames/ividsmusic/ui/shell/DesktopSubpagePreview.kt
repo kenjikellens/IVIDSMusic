@@ -82,9 +82,11 @@ import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
 import com.kenjigames.ividsmusic.ui.components.IvidsExpandChevronsIcon
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -94,6 +96,8 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.screens.queue.QueueContentPanel
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
@@ -331,10 +335,9 @@ private data class MediaPreviewSpec(
     val onSubtitleClick: (() -> Unit)? = null,
     val onMetadataClick: (() -> Unit)? = null,
     val actions: List<IvidsActionItem> = emptyList(),
-    val description: String? = null,
+    val descriptionState: AsyncFieldState<String> = AsyncFieldState.Empty,
     val showLyricsSection: Boolean = false,
-    val lyricsPreview: TrackLyrics? = null,
-    val isLyricsLoading: Boolean = false,
+    val lyricsState: AsyncFieldState<TrackLyrics> = AsyncFieldState.Empty,
     val activeLyricsPositionMs: Long? = null,
     val onSeekLyrics: ((Long) -> Unit)? = null,
     val onExpand: () -> Unit
@@ -387,7 +390,13 @@ private sealed interface PreviewLoadResult {
 private fun MediaPreviewSlot(result: PreviewLoadResult) {
     val strings = LocalStrings.current
     when (result) {
-        PreviewLoadResult.Loading -> IvidsVinylLoadingBox(label = strings["loading"])
+        PreviewLoadResult.Loading -> IvidsLoadingIndicator(
+            style = IvidsLoaderStyle.Spinner(
+                size = 36.dp,
+                color = IvidsColorTokens.PrimaryCyan
+            ),
+            label = strings["loading"]
+        )
         is PreviewLoadResult.Empty -> {
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Text(result.message, color = IvidsColorTokens.SlateMuted)
@@ -421,14 +430,14 @@ private fun rememberSongPreviewSpec(
     val strings = LocalStrings.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     var track by remember(trackId) { mutableStateOf<Track?>(null) }
-    var description by remember(trackId) { mutableStateOf<String?>(null) }
-    var lyrics by remember(trackId) { mutableStateOf<TrackLyrics?>(null) }
+    var descriptionState by remember(trackId) { mutableStateOf<AsyncFieldState<String>>(AsyncFieldState.Empty) }
+    var lyricsState by remember(trackId) { mutableStateOf<AsyncFieldState<TrackLyrics>>(AsyncFieldState.Loading) }
     var isLoadingTrack by remember(trackId) { mutableStateOf(true) }
-    var isLoadingLyrics by remember(trackId) { mutableStateOf(true) }
 
     LaunchedEffect(trackId, languageCode) {
         isLoadingTrack = true
-        isLoadingLyrics = true
+        lyricsState = AsyncFieldState.Loading
+        descriptionState = AsyncFieldState.Loading
         onArtworkResolved(null)
 
         val local = libraryRepository.getTrack(trackId)
@@ -444,22 +453,26 @@ private fun rememberSongPreviewSpec(
         isLoadingTrack = false
 
         if (resolved == null) {
-            isLoadingLyrics = false
+            lyricsState = AsyncFieldState.Empty
+            descriptionState = AsyncFieldState.Empty
             return@LaunchedEffect
         }
 
-        val lyricsDeferred = async { richMetadataRepository.getLyrics(resolved).getOrNull() }
-        val descDeferred = async {
-            richMetadataRepository.getDescription(
-                title = resolved.title,
-                artistHint = resolved.artist,
-                entityType = MetadataEntityType.SONG,
-                languageCode = languageCode
-            ).getOrNull()
+        val lyricsDeferred = async {
+            AsyncFieldLoader.loadValue { richMetadataRepository.getLyrics(resolved).getOrNull() }
         }
-        lyrics = lyricsDeferred.await()
-        isLoadingLyrics = false
-        description = descDeferred.await()
+        val descDeferred = async {
+            AsyncFieldLoader.loadText {
+                richMetadataRepository.getDescription(
+                    title = resolved.title,
+                    artistHint = resolved.artist,
+                    entityType = MetadataEntityType.SONG,
+                    languageCode = languageCode
+                ).getOrNull()
+            }
+        }
+        lyricsState = lyricsDeferred.await()
+        descriptionState = descDeferred.await()
     }
 
     if (isLoadingTrack) return PreviewLoadResult.Loading
@@ -518,10 +531,9 @@ private fun rememberSongPreviewSpec(
                     onClick = { playerViewModel.downloadTrack(item) }
                 )
             ),
-            description = description,
+            descriptionState = descriptionState,
             showLyricsSection = true,
-            lyricsPreview = lyrics,
-            isLyricsLoading = isLoadingLyrics,
+            lyricsState = lyricsState,
             activeLyricsPositionMs = if (isActivelyPlaying) playerState.positionMs else null,
             onSeekLyrics = if (isActivelyPlaying) playerViewModel::seekTo else null,
             onExpand = onExpand
@@ -549,13 +561,14 @@ private fun rememberAlbumPreviewSpec(
     val scope = rememberCoroutineScope()
     var album by remember(albumId) { mutableStateOf<Album?>(null) }
     var tracks by remember(albumId) { mutableStateOf<List<Track>>(emptyList()) }
-    var description by remember(albumId) { mutableStateOf<String?>(null) }
+    var descriptionState by remember(albumId) { mutableStateOf<AsyncFieldState<String>>(AsyncFieldState.Empty) }
     var isLoading by remember(albumId) { mutableStateOf(true) }
     val savedAlbums by libraryRepository.observeSavedAlbums().collectAsState(initial = emptyList())
     val isSaved = savedAlbums.any { it.id == albumId }
 
     LaunchedEffect(albumId, languageCode) {
         isLoading = true
+        descriptionState = AsyncFieldState.Loading
         onArtworkResolved(null)
         val details = discoveryRepository.getAlbumDetails(albumId).getOrNull()
         album = details?.album
@@ -564,13 +577,18 @@ private fun rememberAlbumPreviewSpec(
         tracks.firstOrNull()?.let { playerViewModel.prewarmTrack(it) }
         isLoading = false
 
-        val loadedAlbum = details?.album ?: return@LaunchedEffect
-        description = richMetadataRepository.getDescription(
-            title = loadedAlbum.title,
-            artistHint = loadedAlbum.artist,
-            entityType = MetadataEntityType.ALBUM,
-            languageCode = languageCode
-        ).getOrNull()
+        val loadedAlbum = details?.album ?: run {
+            descriptionState = AsyncFieldState.Empty
+            return@LaunchedEffect
+        }
+        descriptionState = AsyncFieldLoader.loadText {
+            richMetadataRepository.getDescription(
+                title = loadedAlbum.title,
+                artistHint = loadedAlbum.artist,
+                entityType = MetadataEntityType.ALBUM,
+                languageCode = languageCode
+            ).getOrNull()
+        }
     }
 
     if (isLoading) return PreviewLoadResult.Loading
@@ -606,7 +624,7 @@ private fun rememberAlbumPreviewSpec(
                     onClick = { scope.launch { libraryRepository.setAlbumSaved(item, !isSaved) } }
                 )
             ),
-            description = description,
+            descriptionState = descriptionState,
             onExpand = onExpand
         )
     )
@@ -631,11 +649,12 @@ private fun rememberArtistPreviewSpec(
     var artist by remember(artistId, artistName) { mutableStateOf<Artist?>(null) }
     var topTracks by remember(artistId, artistName) { mutableStateOf<List<Track>>(emptyList()) }
     var albumCount by remember(artistId, artistName) { mutableStateOf(0) }
-    var description by remember(artistId, artistName) { mutableStateOf<String?>(null) }
+    var descriptionState by remember(artistId, artistName) { mutableStateOf<AsyncFieldState<String>>(AsyncFieldState.Empty) }
     var isLoading by remember(artistId, artistName) { mutableStateOf(true) }
 
     LaunchedEffect(artistId, artistName, languageCode) {
         isLoading = true
+        descriptionState = AsyncFieldState.Loading
         onArtworkResolved(null)
         val details = discoveryRepository.getArtistDetails(artistId, artistName).getOrNull()
         artist = details?.artist
@@ -645,11 +664,13 @@ private fun rememberArtistPreviewSpec(
         isLoading = false
 
         val queryName = details?.artist?.name?.ifBlank { artistName } ?: artistName
-        description = richMetadataRepository.getDescription(
-            title = queryName,
-            entityType = MetadataEntityType.ARTIST,
-            languageCode = languageCode
-        ).getOrNull()
+        descriptionState = AsyncFieldLoader.loadText {
+            richMetadataRepository.getDescription(
+                title = queryName,
+                entityType = MetadataEntityType.ARTIST,
+                languageCode = languageCode
+            ).getOrNull()
+        }
     }
 
     if (isLoading) return PreviewLoadResult.Loading
@@ -677,7 +698,7 @@ private fun rememberArtistPreviewSpec(
                     onClick = { if (topTracks.isNotEmpty()) playerViewModel.playQueue(topTracks, shuffled = true) }
                 )
             ),
-            description = description,
+            descriptionState = descriptionState,
             onExpand = onExpand
         )
     )
@@ -726,7 +747,7 @@ private fun rememberPlaylistPreviewSpec(
                     onClick = { if (item.tracks.isNotEmpty()) playerViewModel.playQueue(item.tracks, shuffled = true) }
                 )
             ),
-            description = item.description.takeIf { it.isNotBlank() },
+            descriptionState = item.description.takeIf { it.isNotBlank() }?.let { AsyncFieldState.Ready(it) } ?: AsyncFieldState.Empty,
             onExpand = onExpand
         )
     )
@@ -765,17 +786,16 @@ private fun MediaSidePreview(spec: MediaPreviewSpec) {
             )
         }
 
-        if (!spec.description.isNullOrBlank()) {
+        if (spec.descriptionState !is AsyncFieldState.Empty) {
             PreviewTextSection(
                 title = strings["description"],
-                body = spec.description
+                descriptionState = spec.descriptionState
             )
         }
 
         if (spec.showLyricsSection) {
             LyricsPreviewSection(
-                lyrics = spec.lyricsPreview,
-                isLoading = spec.isLyricsLoading,
+                lyricsState = spec.lyricsState,
                 activePositionMs = spec.activeLyricsPositionMs,
                 onSeek = spec.onSeekLyrics
             )
@@ -909,32 +929,40 @@ private fun PreviewArtworkHeader(
 }
 
 /**
- * Renders a concise editorial description section inside the floating side card.
+ * Renders an editorial description section inside the floating side card using [descriptionState].
  */
 @Composable
-private fun PreviewTextSection(title: String, body: String) {
+private fun PreviewTextSection(title: String, descriptionState: AsyncFieldState<String>) {
+    val strings = LocalStrings.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             color = IvidsColorTokens.ChalkInk
         )
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = IvidsColorTokens.SlateMuted
-        )
+        when (descriptionState) {
+            AsyncFieldState.Loading -> IvidsLoadingIndicator(
+                style = IvidsLoaderStyle.Spinner(size = 15.dp),
+                layout = IvidsLoaderLayout.INLINE_ROW,
+                label = strings["loading"]
+            )
+            is AsyncFieldState.Ready -> Text(
+                text = descriptionState.value,
+                style = MaterialTheme.typography.bodyMedium,
+                color = IvidsColorTokens.SlateMuted
+            )
+            AsyncFieldState.Empty -> Unit
+        }
     }
 }
 
 /**
- * Renders plain or time-synced lyrics inside the Song side card with live active-line highlighting
- * and click-to-seek when [onSeek] is provided.
+ * Renders plain or time-synced lyrics inside the Song side card from [lyricsState] with live
+ * active-line highlighting and click-to-seek when [onSeek] is provided.
  */
 @Composable
 private fun LyricsPreviewSection(
-    lyrics: TrackLyrics?,
-    isLoading: Boolean,
+    lyricsState: AsyncFieldState<TrackLyrics>,
     activePositionMs: Long?,
     onSeek: ((Long) -> Unit)?
 ) {
@@ -952,57 +980,62 @@ private fun LyricsPreviewSection(
             )
         }
 
-        when {
-            isLoading -> Text(
-                text = strings["lyrics_loading"],
-                style = MaterialTheme.typography.bodyMedium,
-                color = IvidsColorTokens.SlateMuted
+        when (lyricsState) {
+            AsyncFieldState.Loading -> IvidsLoadingIndicator(
+                style = IvidsLoaderStyle.Spinner(size = 15.dp),
+                layout = IvidsLoaderLayout.INLINE_ROW,
+                label = strings["lyrics_loading"]
             )
-            lyrics == null -> Text(
+            AsyncFieldState.Empty -> Text(
                 text = strings["lyrics_unavailable"],
                 style = MaterialTheme.typography.bodyMedium,
                 color = IvidsColorTokens.SlateSubtle
             )
-            lyrics.isInstrumental -> Text(
-                text = strings["lyrics_instrumental"],
-                style = MaterialTheme.typography.bodyMedium,
-                color = IvidsColorTokens.SlateMuted
-            )
-            lyrics.syncedLines.isNotEmpty() -> {
-                val activeIdx = if (activePositionMs != null) {
-                    lyrics.syncedLines.indexOfLast { it.timeMs <= activePositionMs }
-                } else {
-                    -1
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    lyrics.syncedLines.forEachIndexed { idx, line ->
-                        val isActive = idx == activeIdx
-                        Text(
-                            text = line.text,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
-                            ),
-                            color = if (isActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk.copy(alpha = 0.85f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
-                                .then(
-                                    if (onSeek != null) {
-                                        Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSeek(line.timeMs) }
-                                    } else {
-                                        Modifier
-                                    }
+            is AsyncFieldState.Ready -> {
+                val lyrics = lyricsState.value
+                when {
+                    lyrics.isInstrumental -> Text(
+                        text = strings["lyrics_instrumental"],
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = IvidsColorTokens.SlateMuted
+                    )
+                    lyrics.syncedLines.isNotEmpty() -> {
+                        val activeIdx = if (activePositionMs != null) {
+                            lyrics.syncedLines.indexOfLast { it.timeMs <= activePositionMs }
+                        } else {
+                            -1
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            lyrics.syncedLines.forEachIndexed { idx, line ->
+                                val isActive = idx == activeIdx
+                                Text(
+                                    text = line.text,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal
+                                    ),
+                                    color = if (isActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk.copy(alpha = 0.85f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .then(
+                                            if (onSeek != null) {
+                                                Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onSeek(line.timeMs) }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(vertical = 2.dp)
                                 )
-                                .padding(vertical = 2.dp)
-                        )
+                            }
+                        }
                     }
+                    else -> Text(
+                        text = lyrics.plainText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = IvidsColorTokens.ChalkInk.copy(alpha = 0.88f)
+                    )
                 }
             }
-            else -> Text(
-                text = lyrics.plainText,
-                style = MaterialTheme.typography.bodyMedium,
-                color = IvidsColorTokens.ChalkInk.copy(alpha = 0.88f)
-            )
         }
     }
 }

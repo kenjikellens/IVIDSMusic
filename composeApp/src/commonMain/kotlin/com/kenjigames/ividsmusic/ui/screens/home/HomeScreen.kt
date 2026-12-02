@@ -43,10 +43,11 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsSegmentIconChip
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -316,7 +317,11 @@ fun HomeScreen(
                 state.topAlbums.isNotEmpty()
             if (state.isLoading && !hasAnyDiscoveryContent) {
                 item(key = "home_loading") {
-                    IvidsVinylLoadingBox(
+                    IvidsLoadingIndicator(
+                        style = IvidsLoaderStyle.Spinner(
+                            size = 36.dp,
+                            color = IvidsColorTokens.PrimaryCyan
+                        ),
                         label = strings["loading"],
                         modifier = Modifier.padding(horizontal = sidePad)
                     )

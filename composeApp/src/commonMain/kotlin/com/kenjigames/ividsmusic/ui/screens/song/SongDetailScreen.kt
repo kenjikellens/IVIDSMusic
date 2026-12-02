@@ -57,8 +57,10 @@ import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
 import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
 import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.MusicCard
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -71,6 +73,7 @@ import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.ividsContentHorizontalPadding
@@ -119,7 +122,16 @@ fun SongDetailScreen(
             verticalArrangement = Arrangement.spacedBy(22.dp)
         ) {
             if (state.isLoading) {
-                item(key = "song_loading") { IvidsVinylLoadingBox(label = strings["loading"], modifier = Modifier.padding(horizontal = gutter)) }
+                item(key = "song_loading") {
+                    IvidsLoadingIndicator(
+                        style = IvidsLoaderStyle.Spinner(
+                            size = 36.dp,
+                            color = IvidsColorTokens.PrimaryCyan
+                        ),
+                        label = strings["loading"],
+                        modifier = Modifier.padding(horizontal = gutter)
+                    )
+                }
             } else if (state.track == null) {
                 item(key = "song_empty") {
                     Surface(
@@ -225,11 +237,11 @@ fun SongDetailScreen(
                     }
                 }
 
-                if (!state.description.isNullOrBlank() || track.releaseYear != null) {
+                if (state.descriptionState !is AsyncFieldState.Empty || track.releaseYear != null) {
                     item(key = "song_description") {
                         SongDescriptionSection(
                             track = track,
-                            description = state.description,
+                            descriptionState = state.descriptionState,
                             isCompactMobile = isCompactMobile,
                             modifier = Modifier.padding(horizontal = gutter)
                         )
@@ -304,12 +316,12 @@ fun SongDetailScreen(
 }
 
 /**
- * Renders the track's editorial description and release year/duration summary below the hero.
+ * Renders the track's editorial [descriptionState] (spinner while loading, expandable text when ready) and release year below the hero.
  */
 @Composable
 private fun SongDescriptionSection(
     track: Track,
-    description: String?,
+    descriptionState: AsyncFieldState<String>,
     isCompactMobile: Boolean,
     modifier: Modifier = Modifier
 ) {
@@ -341,22 +353,31 @@ private fun SongDescriptionSection(
                     )
                 }
             }
-            if (!description.isNullOrBlank()) {
-                if (isCompactMobile) {
-                    ExpandableOverflowText(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = IvidsColorTokens.SlateMuted,
-                        moreLabel = strings["more"],
-                        collapsedMaxLines = 3
-                    )
-                } else {
-                    Text(
-                        text = description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = IvidsColorTokens.SlateMuted
-                    )
+            when (descriptionState) {
+                AsyncFieldState.Loading -> IvidsLoadingIndicator(
+                    style = IvidsLoaderStyle.Spinner(size = 16.dp),
+                    layout = IvidsLoaderLayout.INLINE_ROW,
+                    label = strings["loading"]
+                )
+                is AsyncFieldState.Ready -> {
+                    val description = descriptionState.value
+                    if (isCompactMobile) {
+                        ExpandableOverflowText(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IvidsColorTokens.SlateMuted,
+                            moreLabel = strings["more"],
+                            collapsedMaxLines = 3
+                        )
+                    } else {
+                        Text(
+                            text = description,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IvidsColorTokens.SlateMuted
+                        )
+                    }
                 }
+                AsyncFieldState.Empty -> Unit
             }
         }
     }

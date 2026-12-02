@@ -935,8 +935,8 @@ fun formatDurationMillis(durationMs: Long): String {
 }
 
 /**
- * Centralizes async loading ([IvidsVinylLoadingBox]), error retry ([IvidsColorTokens.DangerCoral]
- * banner), and loaded [content] rendering for detail and discovery screens.
+ * Centralizes async loading ([IvidsLoadingIndicator] with [IvidsLoaderStyle.Spinner]), error retry
+ * ([IvidsColorTokens.DangerCoral] banner), and loaded [content] rendering for detail and discovery screens.
  */
 @Composable
 fun <T> AsyncContentHost(
@@ -956,7 +956,13 @@ fun <T> AsyncContentHost(
                     .fillMaxWidth()
                     .padding(horizontal = horizontalPadding, vertical = 22.dp)
             ) {
-                IvidsVinylLoadingBox(label = loadingLabel)
+                IvidsLoadingIndicator(
+                    style = IvidsLoaderStyle.Spinner(
+                        size = 36.dp,
+                        color = IvidsColorTokens.PrimaryCyan
+                    ),
+                    label = loadingLabel
+                )
             }
         }
         errorMessage != null && data == null -> {

@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -163,25 +165,152 @@ fun IvidsVinylLoader(
 }
 
 /**
- * Centered full-width loading state displaying [IvidsVinylLoader] with an optional localized label.
+ * Polymorphic visual strategy selecting between the media-only [Vinyl] record loader and the general [Spinner] arc loader.
+ * Encapsulates rendering inside [Render] so [IvidsLoadingIndicator] and callers stay free of loader type branching.
+ */
+@Immutable
+sealed interface IvidsLoaderStyle {
+
+    /**
+     * Renders this loader style inside Compose using the given [modifier].
+     */
+    @Composable
+    fun Render(modifier: Modifier)
+
+    /**
+     * Spinning vinyl record loader reserved strictly for artwork loading and audio player buffering.
+     */
+    data class Vinyl(val size: Dp = 36.dp) : IvidsLoaderStyle {
+        /**
+         * Draws [IvidsVinylLoader] with [size].
+         */
+        @Composable
+        override fun Render(modifier: Modifier) {
+            IvidsVinylLoader(size = size, modifier = modifier)
+        }
+    }
+
+    /**
+     * Rotating circular arc spinner reserved for page loads, editorial metadata, lyrics, pagination, and utility actions.
+     */
+    data class Spinner(
+        val size: Dp = 24.dp,
+        val strokeWidth: Dp = 2.5.dp,
+        val color: Color = IvidsColorTokens.ChalkInk,
+        val trackColor: Color = IvidsColorTokens.ChalkInk.copy(alpha = 0.16f)
+    ) : IvidsLoaderStyle {
+        /**
+         * Draws [IvidsSpinnerLoader] with configured [size], [strokeWidth], [color], and [trackColor].
+         */
+        @Composable
+        override fun Render(modifier: Modifier) {
+            IvidsSpinnerLoader(
+                size = size,
+                strokeWidth = strokeWidth,
+                color = color,
+                trackColor = trackColor,
+                modifier = modifier
+            )
+        }
+    }
+}
+
+/**
+ * Spatial arrangement variants supported by [IvidsLoadingIndicator] for full-screen vs inline contexts.
+ */
+enum class IvidsLoaderLayout {
+    CENTERED_BLOCK,
+    INLINE_ROW
+}
+
+/**
+ * Smooth rotating circular arc spinner drawn directly on [Canvas] without Material border artifacts.
+ * Used by [IvidsLoaderStyle.Spinner] for screen loads, descriptions, lyrics, search pagination, and preview buttons.
  */
 @Composable
-fun IvidsVinylLoadingBox(
+fun IvidsSpinnerLoader(
+    modifier: Modifier = Modifier,
+    size: Dp = 24.dp,
+    strokeWidth: Dp = 2.5.dp,
+    color: Color = IvidsColorTokens.ChalkInk,
+    trackColor: Color = IvidsColorTokens.ChalkInk.copy(alpha = 0.16f)
+) {
+    val transition = rememberInfiniteTransition(label = "SpinnerLoaderSpin")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "SpinnerAngle"
+    )
+    Canvas(modifier = modifier.size(size)) {
+        val strokePx = strokeWidth.toPx().coerceAtLeast(1.5f)
+        val inset = strokePx / 2f
+        val arcSize = Size(this.size.width - strokePx, this.size.height - strokePx)
+        drawArc(
+            color = trackColor,
+            startAngle = 0f,
+            sweepAngle = 360f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+        drawArc(
+            color = color,
+            startAngle = angle - 90f,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = arcSize,
+            style = Stroke(width = strokePx, cap = StrokeCap.Round)
+        )
+    }
+}
+
+/**
+ * Unified OOP loading indicator rendering any [IvidsLoaderStyle] in either centered full-width [IvidsLoaderLayout.CENTERED_BLOCK]
+ * or compact [IvidsLoaderLayout.INLINE_ROW] arrangement with an optional localized [label].
+ */
+@Composable
+fun IvidsLoadingIndicator(
+    style: IvidsLoaderStyle,
+    layout: IvidsLoaderLayout = IvidsLoaderLayout.CENTERED_BLOCK,
     label: String? = null,
+    labelColor: Color = IvidsColorTokens.SlateMuted,
     modifier: Modifier = Modifier
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        IvidsVinylLoader(size = 54.dp)
-        if (!label.isNullOrBlank()) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = IvidsColorTokens.SlateMuted
-            )
+    when (layout) {
+        IvidsLoaderLayout.CENTERED_BLOCK -> Column(
+            modifier = modifier.fillMaxWidth().padding(vertical = 48.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            style.Render(Modifier)
+            if (!label.isNullOrBlank()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = labelColor
+                )
+            }
+        }
+
+        IvidsLoaderLayout.INLINE_ROW -> Row(
+            modifier = modifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            style.Render(Modifier)
+            if (!label.isNullOrBlank()) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = labelColor
+                )
+            }
         }
     }
 }

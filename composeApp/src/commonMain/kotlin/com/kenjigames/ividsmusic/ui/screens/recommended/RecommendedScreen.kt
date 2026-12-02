@@ -35,9 +35,10 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsCarouselRow
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.LivingAlbumHero
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
@@ -136,7 +137,13 @@ fun RecommendedScreen(
 
             if (state.isLoading) {
                 item(key = "rec_loading") {
-                    IvidsVinylLoadingBox(label = strings["loading_recommendations"])
+                    IvidsLoadingIndicator(
+                        style = IvidsLoaderStyle.Spinner(
+                            size = 36.dp,
+                            color = IvidsColorTokens.PrimaryCyan
+                        ),
+                        label = strings["loading_recommendations"]
+                    )
                 }
             } else if (!state.feed.hasHistory) {
                 item(key = "rec_empty") {

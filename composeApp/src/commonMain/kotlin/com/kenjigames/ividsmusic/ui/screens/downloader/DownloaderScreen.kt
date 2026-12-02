@@ -52,6 +52,9 @@ import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.ui.components.BitrateSelector
 import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderLayout
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.ToastController
@@ -214,13 +217,22 @@ fun DownloaderScreen(
                                 hoverColor = IvidsColorTokens.GlassHover,
                                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                             ) {
-                                Text(
-                                    text = if (state.isLoadingPreview) strings["loading"] else strings["preview_load"],
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = IvidsColorTokens.ChalkInk,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                if (state.isLoadingPreview) {
+                                    IvidsLoadingIndicator(
+                                        style = IvidsLoaderStyle.Spinner(size = 15.dp),
+                                        layout = IvidsLoaderLayout.INLINE_ROW,
+                                        label = strings["loading"],
+                                        labelColor = IvidsColorTokens.ChalkInk
+                                    )
+                                } else {
+                                    Text(
+                                        text = strings["preview_load"],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IvidsColorTokens.ChalkInk,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }

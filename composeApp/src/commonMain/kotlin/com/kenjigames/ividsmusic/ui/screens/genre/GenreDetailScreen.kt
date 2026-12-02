@@ -29,8 +29,9 @@ import com.kenjigames.ividsmusic.ui.components.FramedScreenContainer
 import com.kenjigames.ividsmusic.ui.components.IvidsActionBar
 import com.kenjigames.ividsmusic.ui.components.IvidsActionItem
 import com.kenjigames.ividsmusic.ui.components.IvidsActionRole
+import com.kenjigames.ividsmusic.ui.components.IvidsLoaderStyle
+import com.kenjigames.ividsmusic.ui.components.IvidsLoadingIndicator
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
-import com.kenjigames.ividsmusic.ui.components.IvidsVinylLoadingBox
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import com.kenjigames.ividsmusic.ui.components.TrackItem
@@ -125,7 +126,11 @@ fun GenreDetailScreen(
 
             if (state.isLoading && state.tracks.isEmpty()) {
                 item(key = "genre_loading") {
-                    IvidsVinylLoadingBox(
+                    IvidsLoadingIndicator(
+                        style = IvidsLoaderStyle.Spinner(
+                            size = 36.dp,
+                            color = IvidsColorTokens.PrimaryCyan
+                        ),
                         label = strings["loading"],
                         modifier = Modifier.padding(horizontal = sidePad)
                     )
