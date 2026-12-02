@@ -250,19 +250,16 @@ fun AdaptiveAppShell(
 
                 ShellMode.DESKTOP, ShellMode.TV -> {
                     val backStack by navigator.backStack.collectAsState()
+                    val navigationSeq by navigator.navigationSeq.collectAsState()
                     val activeSubpage = currentRoute.takeIf { it.isSubpage }
                     val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
-                    var subpageExpanded by remember { mutableStateOf(false) }
-
-                    LaunchedEffect(activeSubpage != null) {
-                        if (activeSubpage == null) {
-                            subpageExpanded = false
-                        }
-                    }
-                    LaunchedEffect(activeSubpage) {
-                        if (activeSubpage is AppRoute.SongDetail) {
-                            subpageExpanded = true
-                        }
+                    var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
+                    var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
+                    val subpageExpanded = when {
+                        activeSubpage == null -> false
+                        userExpandedSeq == navigationSeq -> true
+                        userCollapsedSeq == navigationSeq -> false
+                        else -> activeSubpage is AppRoute.SongDetail
                     }
 
                     BoxWithConstraints(
@@ -312,7 +309,10 @@ fun AdaptiveAppShell(
                                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                                             if (activeSubpage != null && subpageExpanded) {
                                                 CompositionLocalProvider(
-                                                    LocalExpandedSubpageCollapse provides { subpageExpanded = false }
+                                                    LocalExpandedSubpageCollapse provides {
+                                                        userCollapsedSeq = navigationSeq
+                                                        userExpandedSeq = null
+                                                    }
                                                 ) {
                                                     content(activeSubpage, shellMode)
                                                 }
@@ -352,14 +352,20 @@ fun AdaptiveAppShell(
                                                     route,
                                                     subpageSheetWidth,
                                                     { navigator.navigateBack() },
-                                                    { subpageExpanded = true },
+                                                    {
+                                                        userExpandedSeq = navigationSeq
+                                                        userCollapsedSeq = null
+                                                    },
                                                     { navigator.closeSubpages() }
                                                 )
                                             } else {
                                                 DesktopSubpageSideSheet(
                                                     sheetWidth = subpageSheetWidth,
                                                     onBack = { navigator.navigateBack() },
-                                                    onExpand = { subpageExpanded = true },
+                                                    onExpand = {
+                                                        userExpandedSeq = navigationSeq
+                                                        userCollapsedSeq = null
+                                                    },
                                                     onClose = { navigator.closeSubpages() }
                                                 ) {
                                                     content(route, shellMode)
@@ -388,7 +394,8 @@ fun AdaptiveAppShell(
                                     navigator.navigateTo(AppRoute.ArtistDetail(id, name))
                                 },
                                 onOpenSongDetail = { id ->
-                                    subpageExpanded = true
+                                    userCollapsedSeq = null
+                                    userExpandedSeq = null
                                     navigator.navigateTo(AppRoute.SongDetail(id))
                                 }
                             )
@@ -456,16 +463,14 @@ private fun DesktopPlayerHost(
     onOpenSongDetail: (trackId: String) -> Unit
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
-    if (liveState.currentTrack != null) {
-        DesktopPlayerDeck(
-            playerState = liveState,
-            queueOpen = queueOpen,
-            onToggleQueue = onToggleQueue,
-            onOpenArtist = onOpenArtist,
-            onOpenSongDetail = onOpenSongDetail,
-            playerViewModel = playerViewModel
-        )
-    }
+    DesktopPlayerDeck(
+        playerState = liveState,
+        queueOpen = queueOpen,
+        onToggleQueue = onToggleQueue,
+        onOpenArtist = onOpenArtist,
+        onOpenSongDetail = onOpenSongDetail,
+        playerViewModel = playerViewModel
+    )
 }
 
 /**

@@ -24,22 +24,32 @@ kotlin {
             implementation(libs.koin.core)
         }
 
-        androidMain.dependencies {
-            implementation(libs.androidx.core.ktx)
-            implementation(libs.kotlinx.coroutines.android)
-            implementation(libs.koin.android)
-            implementation(libs.media3.exoplayer)
-            implementation(libs.media3.session)
-            implementation(libs.media3.datasource.okhttp)
-            implementation(libs.media3.common)
-            implementation(libs.okhttp)
+        val jvmAndAndroidMain by creating {
+            dependsOn(commonMain.get())
         }
 
-        jvmMain.dependencies {
-            val javafxVersion = libs.versions.javafx.get()
-            implementation("org.openjfx:javafx-base:$javafxVersion:win")
-            implementation("org.openjfx:javafx-graphics:$javafxVersion:win")
-            implementation("org.openjfx:javafx-media:$javafxVersion:win")
+        androidMain {
+            dependsOn(jvmAndAndroidMain)
+            dependencies {
+                implementation(libs.androidx.core.ktx)
+                implementation(libs.kotlinx.coroutines.android)
+                implementation(libs.koin.android)
+                implementation(libs.media3.exoplayer)
+                implementation(libs.media3.session)
+                implementation(libs.media3.datasource.okhttp)
+                implementation(libs.media3.common)
+                implementation(libs.okhttp)
+            }
+        }
+
+        jvmMain {
+            dependsOn(jvmAndAndroidMain)
+            dependencies {
+                val javafxVersion = libs.versions.javafx.get()
+                implementation("org.openjfx:javafx-base:$javafxVersion:win")
+                implementation("org.openjfx:javafx-graphics:$javafxVersion:win")
+                implementation("org.openjfx:javafx-media:$javafxVersion:win")
+            }
         }
 
         jvmTest.dependencies {

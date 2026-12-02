@@ -11,7 +11,6 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.net.HttpURLConnection
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -25,22 +24,15 @@ import java.util.concurrent.TimeUnit
  */
 internal object DesktopAudioCacheTranscoder {
 
-    private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val READ_TIMEOUT_MS = 30_000
     private const val STREAM_BUFFER_BYTES = 16_384
     private const val RANGE_CHUNK_BYTES = 524_288L
     private const val FAST_START_CHUNK_BYTES = 262_144L
     private const val FAST_START_MAX_BYTES = 262_144L
     private const val FAST_START_HEAD_SECONDS = 10
-    private const val CHUNK_MAX_ATTEMPTS = 3
     private const val FFMPEG_TIMEOUT_SECONDS = 90L
     private const val PROCESS_EXIT_WAIT_SECONDS = 2L
-    private const val MAX_REDIRECTS = 5
     private const val MIN_VALID_MP3_BYTES = 1_024L
     private const val DEFAULT_CACHE_LIMIT = 80
-    private const val DEFAULT_USER_AGENT =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
-    private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     private val keyStripes = Array(64) { Mutex() }
 
     /** Locates `ffmpeg.exe` across managed user tools, packaged app resources, dev resources, WinGet, and `PATH` (no bare CWD probing). */
@@ -470,8 +462,8 @@ internal object DesktopAudioCacheTranscoder {
     }
 
     /**
-     * Fetches remote audio in sequential 512 KB byte-range chunks into [sink] with up to 3 attempts per chunk.
-     * Falls back to an un-ranged `GET` when a non-DASH server rejects the initial `Range` header (`403`/`416`).
+     * Fetches remote audio in sequential byte-range chunks into [sink] with retries and coroutine cancellation checks.
+     * Delegates to [DesktopUpstreamHttp.streamChunksToSink] so suspend and proxy paths share identical transfer logic.
      */
     internal suspend fun streamRemoteChunksInto(
         mediaUri: String,
@@ -481,154 +473,21 @@ internal object DesktopAudioCacheTranscoder {
         maxBytes: Long = Long.MAX_VALUE,
         allowPrivateHosts: Boolean = false,
     ) {
-        var cursor = 0L
-        var totalBytes: Long = -1L
-
-        while (cursor < maxBytes && (totalBytes < 0L || cursor < totalBytes)) {
-            currentCoroutineContext().ensureActive()
-            val remainingBudget = maxBytes - cursor
-            val stepSize = minOf(chunkSizeBytes, remainingBudget)
-            val endByte = if (totalBytes > 0L) {
-                minOf(totalBytes - 1L, cursor + stepSize - 1L)
-            } else {
-                cursor + stepSize - 1L
-            }
-            val result = fetchChunkWithRetry(
-                mediaUri = mediaUri,
-                headers = headers,
-                cursor = cursor,
-                endByte = endByte,
-                sink = sink,
-                allowPrivateHosts = allowPrivateHosts,
-            )
-            if (totalBytes < 0L && result.discoveredTotalBytes > 0L) {
-                totalBytes = result.discoveredTotalBytes
-            }
-            if (result.bytesWritten <= 0L) break
-            cursor += result.bytesWritten
-            if (result.isFullResponse && (totalBytes < 0L || cursor >= totalBytes)) break
-        }
-    }
-
-    /**
-     * Downloads a single byte-range chunk (`cursor..endByte`) into [sink], retrying transient HTTP/IO errors.
-     * Throws immediately on coroutine cancellation or persistent upstream failure after [CHUNK_MAX_ATTEMPTS].
-     */
-    private suspend fun fetchChunkWithRetry(
-        mediaUri: String,
-        headers: Map<String, String>,
-        cursor: Long,
-        endByte: Long,
-        sink: BufferedOutputStream,
-        allowPrivateHosts: Boolean = false,
-    ): ChunkResult {
-        val buffer = ByteArray(STREAM_BUFFER_BYTES)
-        var lastError: Exception? = null
-        var resumeCursor = cursor
-        var totalWrittenForChunk = 0L
-        var discoveredTotalBytes = -1L
-
-        repeat(CHUNK_MAX_ATTEMPTS) { attempt ->
-            currentCoroutineContext().ensureActive()
-            var conn: HttpURLConnection? = null
-            var bytesWrittenThisAttempt = 0L
-            try {
-                conn = followRedirects(mediaUri, headers, "bytes=$resumeCursor-$endByte", allowPrivateHosts)
-                    ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
-                var code = conn.responseCode
-                if (resumeCursor == 0L && (code == 403 || code == 416)) {
-                    conn.disconnect()
-                    conn = followRedirects(mediaUri, headers, rangeHeader = null, allowPrivateHosts = allowPrivateHosts)
-                        ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
-                    code = conn.responseCode
-                }
-                if (code !in 200..299) {
-                    throw IOException("HTTP $code streaming $mediaUri")
-                }
-                val isFull = (code == 200)
-                if (discoveredTotalBytes < 0L) {
-                    discoveredTotalBytes = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
-                        ?: conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
-                        ?: -1L
-                }
-                conn.inputStream.use { input ->
-                    while (true) {
-                        currentCoroutineContext().ensureActive()
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        sink.write(buffer, 0, read)
-                        bytesWrittenThisAttempt += read
-                        totalWrittenForChunk += read
-                    }
-                }
-                return ChunkResult(
-                    bytesWritten = totalWrittenForChunk,
-                    discoveredTotalBytes = discoveredTotalBytes,
-                    isFullResponse = isFull,
-                )
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (ex: Exception) {
-                lastError = ex
-                resumeCursor += bytesWrittenThisAttempt
-                if (attempt == CHUNK_MAX_ATTEMPTS - 1 || resumeCursor > endByte) {
-                    throw ex
-                }
-            } finally {
-                conn?.disconnect()
-            }
-        }
-        throw lastError ?: IOException("Chunk transfer failed")
-    }
-
-    /**
-     * Validates [startUrl] and opens an upstream HTTP `GET` connection following up to [MAX_REDIRECTS] hops via [DesktopNetworkGuard].
-     * Strips CRLF characters and drops sensitive credential headers on cross-origin redirects.
-     */
-    private fun followRedirects(
-        startUrl: String,
-        headers: Map<String, String>,
-        rangeHeader: String?,
-        allowPrivateHosts: Boolean = false,
-    ): HttpURLConnection? {
-        var currentUri = DesktopNetworkGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateHosts) ?: return null
-        val initialHost = currentUri.host?.lowercase().orEmpty()
-        repeat(MAX_REDIRECTS + 1) { hop ->
-            val currentUrl = currentUri.toString()
-            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
-            val conn = (URI(currentUrl).toURL().openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                instanceFollowRedirects = false
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", DEFAULT_USER_AGENT)
-                for ((name, value) in headers) {
-                    val cleanName = DesktopNetworkGuard.sanitizeHeaderName(name)
-                    if (cleanName.isNotEmpty() && (sameOrigin || !DesktopNetworkGuard.isSensitiveCrossOriginHeader(cleanName))) {
-                        setRequestProperty(cleanName, DesktopNetworkGuard.sanitizeHeaderValue(value))
-                    }
-                }
-                if (!rangeHeader.isNullOrBlank()) {
-                    setRequestProperty("Range", DesktopNetworkGuard.sanitizeHeaderValue(rangeHeader))
-                }
-            }
-            val status = conn.responseCode
-            if (status in REDIRECT_CODES && hop < MAX_REDIRECTS) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (location.isNullOrBlank()) return null
-                val nextUri = DesktopNetworkGuard.validateRedirectTarget(currentUrl, location) ?: return null
-                currentUri = nextUri
-                return@repeat
-            }
-            return conn
-        }
-        return null
+        val context = currentCoroutineContext()
+        DesktopUpstreamHttp.streamChunksToSink(
+            mediaUri = mediaUri,
+            headers = headers,
+            sink = sink,
+            chunkSizeBytes = chunkSizeBytes,
+            maxBytes = maxBytes,
+            allowPrivateHosts = allowPrivateHosts,
+            checkActive = { context.ensureActive() },
+        )
     }
 
     /**
      * Blocking variant of [streamRemoteChunksInto] for dedicated writer threads such as [ProgressiveMp3StreamProxy].
-     * Aborts cleanly as soon as [isAborted] returns `true`.
+     * Aborts immediately as soon as [isAborted] returns `true`.
      */
     internal fun streamRemoteChunksBlocking(
         mediaUri: String,
@@ -636,93 +495,19 @@ internal object DesktopAudioCacheTranscoder {
         sink: BufferedOutputStream,
         isAborted: () -> Boolean,
     ) {
-        var cursor = 0L
-        var totalBytes: Long = -1L
-
-        while (!isAborted() && (totalBytes < 0L || cursor < totalBytes)) {
-            val endByte = if (totalBytes > 0L) {
-                minOf(totalBytes - 1L, cursor + RANGE_CHUNK_BYTES - 1L)
-            } else {
-                cursor + RANGE_CHUNK_BYTES - 1L
-            }
-            val result = fetchChunkBlockingWithRetry(
-                mediaUri = mediaUri,
-                headers = headers,
-                cursor = cursor,
-                endByte = endByte,
-                sink = sink,
-                isAborted = isAborted,
-            )
-            if (totalBytes < 0L && result.discoveredTotalBytes > 0L) {
-                totalBytes = result.discoveredTotalBytes
-            }
-            if (result.bytesWritten <= 0L) break
-            cursor += result.bytesWritten
-            if (result.isFullResponse && (totalBytes < 0L || cursor >= totalBytes)) break
-        }
-    }
-
-    /**
-     * Blocking chunk fetcher with 3-attempt retry for [streamRemoteChunksBlocking].
-     */
-    private fun fetchChunkBlockingWithRetry(
-        mediaUri: String,
-        headers: Map<String, String>,
-        cursor: Long,
-        endByte: Long,
-        sink: BufferedOutputStream,
-        isAborted: () -> Boolean,
-    ): ChunkResult {
-        val buffer = ByteArray(STREAM_BUFFER_BYTES)
-        var lastError: Exception? = null
-        repeat(CHUNK_MAX_ATTEMPTS) { attempt ->
-            if (isAborted()) throw IOException("Stream aborted")
-            var conn: HttpURLConnection? = null
-            var bytesWrittenThisAttempt = 0L
-            try {
-                conn = followRedirects(mediaUri, headers, "bytes=$cursor-$endByte")
-                    ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
-                var code = conn.responseCode
-                if (cursor == 0L && (code == 403 || code == 416)) {
-                    conn.disconnect()
-                    conn = followRedirects(mediaUri, headers, rangeHeader = null)
-                        ?: throw IOException("Too many or unsafe redirects fetching $mediaUri")
-                    code = conn.responseCode
-                }
-                if (code !in 200..299) {
-                    throw IOException("HTTP $code streaming $mediaUri")
-                }
-                val isFull = (code == 200)
-                val discoveredTotal = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
-                    ?: conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull()
-                    ?: -1L
-                conn.inputStream.use { input ->
-                    while (!isAborted()) {
-                        val read = input.read(buffer)
-                        if (read < 0) break
-                        sink.write(buffer, 0, read)
-                        bytesWrittenThisAttempt += read
-                    }
-                }
-                return ChunkResult(
-                    bytesWritten = bytesWrittenThisAttempt,
-                    discoveredTotalBytes = discoveredTotal,
-                    isFullResponse = isFull,
-                )
-            } catch (ex: Exception) {
-                lastError = ex
-                if (isAborted() || bytesWrittenThisAttempt > 0L || attempt == CHUNK_MAX_ATTEMPTS - 1) {
-                    throw ex
-                }
-            } finally {
-                conn?.disconnect()
-            }
-        }
-        throw lastError ?: IOException("Chunk transfer failed")
+        DesktopUpstreamHttp.streamChunksToSink(
+            mediaUri = mediaUri,
+            headers = headers,
+            sink = sink,
+            chunkSizeBytes = RANGE_CHUNK_BYTES,
+            allowPrivateHosts = false,
+            checkActive = { if (isAborted()) throw IOException("Stream aborted") },
+        )
     }
 
     /**
      * Forcibly terminates [process] and waits up to 2 seconds for Windows file handles to close cleanly.
+     * Prevents locked `.mp3.part` or `head_*.mp3` handles on Windows after track switches or errors.
      */
     internal fun terminateAndAwait(process: Process) {
         process.destroyForcibly()
@@ -747,18 +532,6 @@ internal object DesktopAudioCacheTranscoder {
         val id = params["id"]?.takeIf { it.isNotBlank() } ?: return null
         val itag = params["itag"].orEmpty()
         return "yt:$id:$itag"
-    }
-
-    /**
-     * Parses total byte count from an HTTP `Content-Range: bytes start-end/total` response header.
-     * Returns `null` when absent or when total length is `*`.
-     */
-    private fun parseTotalFromContentRange(contentRange: String?): Long? {
-        if (contentRange.isNullOrBlank()) return null
-        return contentRange.substringAfter('/', "")
-            .trim()
-            .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            ?.toLongOrNull()
     }
 
     /**
@@ -797,10 +570,4 @@ internal object DesktopAudioCacheTranscoder {
             Files.move(src, dst, StandardCopyOption.REPLACE_EXISTING)
         }
     }
-
-    private data class ChunkResult(
-        val bytesWritten: Long,
-        val discoveredTotalBytes: Long,
-        val isFullResponse: Boolean,
-    )
 }

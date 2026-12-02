@@ -150,8 +150,13 @@ fun IvidsApp(
         }
     }
 
-    LaunchedEffect(preferences.languageCode) {
-        localizationManager.initialize(preferences.languageCode)
+    LaunchedEffect(preferencesRepository, localizationManager) {
+        preferencesRepository.preferences
+            .map { it.languageCode }
+            .distinctUntilChanged()
+            .collect { languageCode ->
+                localizationManager.initialize(languageCode)
+            }
     }
 
     // Measure unscaled viewport width before IvidsTheme applies uiScale density so scaling to 150%
@@ -442,12 +447,15 @@ fun IvidsApp(
                                 )
                             }
 
-                            is AppRoute.Queue -> QueueScreen(
-                                playerState = playerState,
-                                playerViewModel = playerViewModel,
-                                onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
-                                onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) }
-                            )
+                            is AppRoute.Queue -> {
+                                val liveQueuePlayerState by playerViewModel.uiState.collectAsState()
+                                QueueScreen(
+                                    playerState = liveQueuePlayerState,
+                                    playerViewModel = playerViewModel,
+                                    onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
+                                    onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) }
+                                )
+                            }
 
                             is AppRoute.Downloader -> DownloaderScreen(
                                 viewModel = remember { koin.get<DownloaderViewModel>() },

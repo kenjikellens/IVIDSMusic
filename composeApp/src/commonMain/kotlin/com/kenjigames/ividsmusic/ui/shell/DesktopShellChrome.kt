@@ -586,6 +586,60 @@ internal fun DesktopTopBar(
 }
 
 /**
+ * Shared header toolbar rendered at the top of Desktop contextual subpage sheets and floating cards.
+ * Binds back navigation, expand-to-full-page, and close controls once for reuse across [DesktopSubpageSideSheet] and [DesktopFloatingSubpageCard].
+ */
+@Composable
+internal fun DesktopSubpageHeaderBar(
+    onBack: () -> Unit,
+    onExpand: () -> Unit,
+    onClose: () -> Unit,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 12.dp,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(60.dp)
+            .padding(start = horizontalPadding, end = horizontalPadding, top = topPadding),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IvidsIconButton(onClick = onBack, size = 40.dp) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = strings["back"],
+                tint = IvidsColorTokens.ChalkInk,
+                modifier = Modifier.size(21.dp)
+            )
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IvidsIconButton(onClick = onExpand, size = 40.dp) {
+                IvidsExpandChevronsIcon(
+                    expanded = false,
+                    tint = IvidsColorTokens.ChalkInk,
+                    contentDescription = strings["expand"],
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            IvidsIconButton(onClick = onClose, size = 40.dp) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = strings["close"],
+                    tint = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.size(21.dp)
+                )
+            }
+        }
+    }
+}
+
+/**
  * Right-hand docked drawer hosting Desktop subpages (`SettingsDetail`, `AlbumDetail`, `ArtistDetail`,
  * `SongDetail`, `PlaylistDetail`) with immediate inline Back, Expand-to-full-view, and Close buttons.
  */
@@ -597,7 +651,6 @@ internal fun DesktopSubpageSideSheet(
     onClose: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val strings = LocalStrings.current
     val sideSheetMetrics = remember {
         IvidsLayoutMetrics(
             isCompactMobile = true,
@@ -621,44 +674,11 @@ internal fun DesktopSubpageSideSheet(
     ) {
         VerticalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)
         Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(60.dp)
-                    .padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IvidsIconButton(onClick = onBack, size = 40.dp) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = strings["back"],
-                        tint = IvidsColorTokens.ChalkInk,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IvidsIconButton(onClick = onExpand, size = 40.dp) {
-                        IvidsExpandChevronsIcon(
-                            expanded = false,
-                            tint = IvidsColorTokens.ChalkInk,
-                            contentDescription = strings["expand"],
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    IvidsIconButton(onClick = onClose, size = 40.dp) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = strings["close"],
-                            tint = IvidsColorTokens.ChalkInk,
-                            modifier = Modifier.size(21.dp)
-                        )
-                    }
-                }
-            }
+            DesktopSubpageHeaderBar(
+                onBack = onBack,
+                onExpand = onExpand,
+                onClose = onClose
+            )
             HorizontalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)
             Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 CompositionLocalProvider(LocalLayoutMetrics provides sideSheetMetrics) {

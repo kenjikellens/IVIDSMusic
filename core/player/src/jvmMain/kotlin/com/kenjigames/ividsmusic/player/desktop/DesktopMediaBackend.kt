@@ -307,7 +307,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                         targetPlayer.play()
                     }
                 }
-                if (!isHead) callbacks.onReady(durationMs())
+                callbacks.onReady(durationMs())
             }
             targetPlayer.onPlaying = Runnable {
                 if (!disposed.get()) callbacks.onPlaying(durationMs())

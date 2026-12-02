@@ -164,9 +164,10 @@ fun HomeScreen(
             playerViewModel = pv,
             playlistModal = playlistModal,
             onOpenSongDetail = { id ->
-                (recentTracks + state.genreSections.flatMap { it.tracks })
+                val resolved = (recentTracks + state.genreSections.flatMap { it.tracks })
                     .firstOrNull { it.id == id }
-                    ?.let(onOpenTrack)
+                    ?: Track(id = id, title = "", artist = "")
+                onOpenTrack(resolved)
             },
             onOpenArtist = onOpenArtist
         )

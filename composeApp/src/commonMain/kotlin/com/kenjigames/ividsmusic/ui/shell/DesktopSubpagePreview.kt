@@ -114,7 +114,6 @@ internal fun DesktopFloatingSubpageCard(
     onClose: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    val strings = LocalStrings.current
     val sideCardMetrics = remember {
         IvidsLayoutMetrics(
             isCompactMobile = true,
@@ -165,44 +164,13 @@ internal fun DesktopFloatingSubpageCard(
                 )
 
                 Column(modifier = Modifier.fillMaxSize()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(60.dp)
-                            .padding(start = 16.dp, end = 16.dp, top = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IvidsIconButton(onClick = onBack, size = 40.dp) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = strings["back"],
-                                tint = IvidsColorTokens.ChalkInk,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IvidsIconButton(onClick = onExpand, size = 40.dp) {
-                                IvidsExpandChevronsIcon(
-                                    expanded = false,
-                                    tint = IvidsColorTokens.ChalkInk,
-                                    contentDescription = strings["expand"],
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                            IvidsIconButton(onClick = onClose, size = 40.dp) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = strings["close"],
-                                    tint = IvidsColorTokens.ChalkInk,
-                                    modifier = Modifier.size(21.dp)
-                                )
-                            }
-                        }
-                    }
+                    DesktopSubpageHeaderBar(
+                        onBack = onBack,
+                        onExpand = onExpand,
+                        onClose = onClose,
+                        horizontalPadding = 16.dp,
+                        topPadding = 6.dp
+                    )
 
                     Box(
                         modifier = Modifier
@@ -245,6 +213,7 @@ internal fun DesktopSubpagePreviewHost(
 ) {
     val strings = LocalStrings.current
     val languageCode = strings.language.code
+    val livePlayerState by playerViewModel.uiState.collectAsState()
     var resolvedArtworkUrl by remember(route) { mutableStateOf<String?>(null) }
 
     DesktopFloatingSubpageCard(
@@ -262,7 +231,7 @@ internal fun DesktopSubpagePreviewHost(
                     discoveryRepository = discoveryRepository,
                     libraryRepository = libraryRepository,
                     richMetadataRepository = richMetadataRepository,
-                    playerState = playerState,
+                    playerState = livePlayerState,
                     playerViewModel = playerViewModel,
                     playlists = playlists,
                     likedIds = likedIds,
@@ -323,7 +292,7 @@ internal fun DesktopSubpagePreviewHost(
             is AppRoute.Queue -> QueueSidePreview(
                 spec = QueuePreviewSpec(
                     title = strings["queue"],
-                    playerState = playerState,
+                    playerState = livePlayerState,
                     onExpand = onExpand
                 ),
                 playerViewModel = playerViewModel,

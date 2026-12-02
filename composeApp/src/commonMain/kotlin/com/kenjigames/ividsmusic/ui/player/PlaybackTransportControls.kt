@@ -85,9 +85,12 @@ fun PlaybackTransportControls(
     style: TransportBarStyle,
     modifier: Modifier = Modifier
 ) {
-    var dragFraction by remember(state.durationMs) { mutableStateOf<Float?>(null) }
-    val safeDurationMs = state.durationMs.coerceAtLeast(1L)
-    val currentFraction = (state.positionMs.toFloat() / safeDurationMs.toFloat()).coerceIn(0f, 1f)
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val currentFraction = if (state.durationMs > 0L) {
+        (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
     val effectiveFraction = dragFraction ?: currentFraction
     val displayPosMs = (effectiveFraction * state.durationMs.coerceAtLeast(0L)).toLong()
 

@@ -8,7 +8,6 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.net.URI
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -107,7 +106,7 @@ internal class LocalHeaderProxy(
      */
     private fun handleClient(client: Socket) {
         try {
-            client.soTimeout = READ_TIMEOUT_MS
+            client.soTimeout = DesktopUpstreamHttp.DEFAULT_READ_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream())
             val output = BufferedOutputStream(client.getOutputStream())
             val request = readHttpRequest(input)
@@ -183,7 +182,7 @@ internal class LocalHeaderProxy(
             }
 
             val contentRange = firstConn.getHeaderField("Content-Range")
-            val totalFromRange = parseTotalFromContentRange(contentRange)
+            val totalFromRange = DesktopUpstreamHttp.parseTotalFromContentRange(contentRange)
             val firstContentLen = firstConn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
             val upstreamIgnoredRange = (firstStatus == 200 && totalFromRange == null)
 
@@ -293,7 +292,7 @@ internal class LocalHeaderProxy(
                 return
             }
             val normalizedContentType = normalizeJavaFxContentType(conn.getHeaderField("Content-Type"))
-            val totalFromRange = parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
+            val totalFromRange = DesktopUpstreamHttp.parseTotalFromContentRange(conn.getHeaderField("Content-Range"))
             val contentLen = conn.getHeaderField("Content-Length")?.trim()?.toLongOrNull() ?: -1L
             runCatching {
                 conn.inputStream.use { stream ->
@@ -412,18 +411,6 @@ internal class LocalHeaderProxy(
     }
 
     /**
-     * Extracts the total byte length from an HTTP `Content-Range: bytes start-end/total` response header.
-     */
-    private fun parseTotalFromContentRange(contentRange: String?): Long? {
-        if (contentRange.isNullOrBlank()) return null
-        return contentRange
-            .substringAfter('/', "")
-            .trim()
-            .takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-            ?.toLongOrNull()
-    }
-
-    /**
      * Parses a client `Range: bytes=start-end` header into `(startByte, optionalEndByte)`.
      * Rejects suffix-byte, negative, and inverted (`end < start`) range specs cleanly by returning `null`.
      */
@@ -444,65 +431,17 @@ internal class LocalHeaderProxy(
     }
 
     /**
-     * Validates the initial target URI and follows up to [MAX_REDIRECTS] HTTP/HTTPS redirects safely via [DesktopNetworkGuard].
-     * Retains custom headers on same-origin hops while stripping sensitive credential headers cross-origin.
+     * Opens an upstream HTTP `GET` connection via [DesktopUpstreamHttp.openWithRedirects] for the proxy target URL.
+     * Enforces [DesktopNetworkGuard] redirect checks and strips credential headers across origins.
      */
-    private fun followRedirects(rangeHeader: String?, ifRangeHeader: String?): HttpURLConnection? {
-        var currentUri = DesktopNetworkGuard.validateHttpUri(targetUrl, allowPrivateHosts = allowPrivateTargetHosts) ?: return null
-        val initialHost = currentUri.host?.lowercase().orEmpty()
-        repeat(MAX_REDIRECTS + 1) { hop ->
-            val currentUrl = currentUri.toString()
-            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
-            val conn = openConfiguredConnection(currentUrl, rangeHeader, ifRangeHeader, includeSensitive = sameOrigin)
-            val status = try {
-                conn.responseCode
-            } catch (error: Exception) {
-                conn.disconnect()
-                throw error
-            }
-            if (status in REDIRECT_CODES && hop < MAX_REDIRECTS) {
-                val location = conn.getHeaderField("Location")
-                conn.disconnect()
-                if (location.isNullOrBlank()) return null
-                val nextUri = DesktopNetworkGuard.validateRedirectTarget(currentUrl, location) ?: return null
-                currentUri = nextUri
-                return@repeat
-            }
-            return conn
-        }
-        return null
-    }
-
-    /**
-     * Creates and configures a `GET` [HttpURLConnection] to [urlString] with sanitized [headers] and bounded [rangeHeader].
-     */
-    private fun openConfiguredConnection(
-        urlString: String,
-        rangeHeader: String?,
-        ifRangeHeader: String?,
-        includeSensitive: Boolean,
-    ): HttpURLConnection {
-        val conn = (URI(urlString).toURL().openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = false
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("User-Agent", DEFAULT_USER_AGENT)
-            for ((name, value) in headers) {
-                val cleanName = DesktopNetworkGuard.sanitizeHeaderName(name)
-                if (cleanName.isNotEmpty() && (includeSensitive || !DesktopNetworkGuard.isSensitiveCrossOriginHeader(cleanName))) {
-                    setRequestProperty(cleanName, DesktopNetworkGuard.sanitizeHeaderValue(value))
-                }
-            }
-            if (!rangeHeader.isNullOrBlank()) {
-                setRequestProperty("Range", DesktopNetworkGuard.sanitizeHeaderValue(rangeHeader))
-            }
-            if (!ifRangeHeader.isNullOrBlank()) {
-                setRequestProperty("If-Range", DesktopNetworkGuard.sanitizeHeaderValue(ifRangeHeader))
-            }
-        }
-        return conn
-    }
+    private fun followRedirects(rangeHeader: String?, ifRangeHeader: String?): HttpURLConnection? =
+        DesktopUpstreamHttp.openWithRedirects(
+            startUrl = targetUrl,
+            headers = headers,
+            rangeHeader = rangeHeader,
+            ifRangeHeader = ifRangeHeader,
+            allowPrivateHosts = allowPrivateTargetHosts,
+        )
 
     /**
      * Maps YouTube/CDN MIME types like `audio/mp4` onto OpenJFX `MediaManager`-supported types (`audio/x-m4a`).
@@ -585,15 +524,9 @@ internal class LocalHeaderProxy(
     )
 
     private companion object {
-        const val CONNECT_TIMEOUT_MS: Int = 15_000
-        const val READ_TIMEOUT_MS: Int = 30_000
         const val STREAM_BUFFER_BYTES: Int = 8_192
         const val UPSTREAM_CHUNK_BYTES: Long = 524_288L
         const val MAX_HEADER_LINE_BYTES: Int = 8_192
         const val MAX_CONCURRENT_SOCKETS: Int = 16
-        const val MAX_REDIRECTS: Int = 5
-        const val DEFAULT_USER_AGENT: String =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
-        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
     }
 }

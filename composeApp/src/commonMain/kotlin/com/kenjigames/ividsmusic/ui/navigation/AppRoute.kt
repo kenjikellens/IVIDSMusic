@@ -85,6 +85,7 @@ class AppNavigator(initialRoute: AppRoute = AppRoute.Home) {
 
     private val _backStack = MutableStateFlow(listOf(initialRoute))
     private val _transitionType = MutableStateFlow(NavTransitionType.NONE)
+    private val _navigationSeq = MutableStateFlow(0L)
 
     /** Observable stack of active routes where the last element is the visible screen. */
     val backStack: StateFlow<List<AppRoute>> = _backStack.asStateFlow()
@@ -92,13 +93,16 @@ class AppNavigator(initialRoute: AppRoute = AppRoute.Home) {
     /** Observable direction of the most recent navigation event for mobile transitions. */
     val transitionType: StateFlow<NavTransitionType> = _transitionType.asStateFlow()
 
+    /** Monotonic counter bumped on every [navigateTo] invocation so collapsed subpages re-expand reliably. */
+    val navigationSeq: StateFlow<Long> = _navigationSeq.asStateFlow()
+
     /** Returns the currently active top route on the back-stack. */
     val currentRoute: AppRoute
         get() = _backStack.value.lastOrNull() ?: AppRoute.Home
 
     /**
      * Pushes [route] onto the back-stack as a [NavTransitionType.PUSH], deduplicating consecutive
-     * identical routes when [singleTop] is true.
+     * identical routes when [singleTop] is true while always bumping [navigationSeq] for shell expansion state.
      */
     fun navigateTo(route: AppRoute, singleTop: Boolean = true) {
         var pushed = false
@@ -111,6 +115,7 @@ class AppNavigator(initialRoute: AppRoute = AppRoute.Home) {
                 (stack + route).takeLast(32)
             }
         }
+        _navigationSeq.update { it + 1L }
         if (pushed) {
             _transitionType.value = NavTransitionType.PUSH
         }

@@ -29,9 +29,11 @@ import com.kenjigames.ividsmusic.data.stream.NewPipeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.YtDlpDesktopResolver
 import com.kenjigames.ividsmusic.di.initKoin
 import com.kenjigames.ividsmusic.domain.port.AudioEngine
+import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.player.desktop.DesktopAudioPrefetcher
 import com.kenjigames.ividsmusic.resources.Res
 import com.kenjigames.ividsmusic.resources.ic_ivids_brand
+import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.input.TextInputShortcutGuard
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
@@ -40,8 +42,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -114,14 +118,22 @@ private fun configureDesktopRenderingHints() {
 }
 
 /**
- * Windows Desktop JVM entrypoint bootstrapping Koin DI, bundled native tool lookup (`yt-dlp.exe`),
- * Compose Desktop Window, and global media keyboard shortcuts (`Space`, `Ctrl+K`, `Left/Right`, `M`).
+ * Windows Desktop JVM entrypoint bootstrapping Koin DI, pre-loading saved locale translations, bundled native
+ * tool lookup (`yt-dlp.exe`), Compose Desktop Window, and global media shortcuts (`Space`, `Ctrl+K`, `Left/Right`, `M`).
  */
 fun main() {
     configureDesktopRenderingHints()
     val directories = resolveDesktopDirectories()
     val koinApp = initKoin(directories)
     val koin = koinApp.koin
+    val preferencesRepository = koin.get<PreferencesRepository>()
+    val localizationManager = koin.get<LocalizationManager>()
+    runBlocking {
+        withTimeoutOrNull(1_500L) {
+            val savedLanguage = preferencesRepository.preferences.first().languageCode
+            localizationManager.initialize(savedLanguage)
+        }
+    }
     val playerViewModel = koin.get<PlayerViewModel>()
     val navigator = koin.get<AppNavigator>()
     val audioEngine = koin.get<AudioEngine>()

@@ -183,6 +183,10 @@ class AndroidPlaybackService : MediaSessionService() {
          * Rebuilds [mediaItems] with resolved request URIs and registers custom HTTP headers in [StreamHeaderRegistry]
          * strictly for in-app callers, blocking external controllers from injecting arbitrary URIs or headers.
          */
+        /**
+         * Resolves incoming self-controller [MediaItem] entries, stores per-URI playback headers, and rejects unsafe schemes.
+         * Uses non-DNS [AndroidNetworkGuard.validatePublicHttpUriSyntax] because Media3 invokes this callback synchronously on the Main Thread.
+         */
         override fun onAddMediaItems(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
@@ -199,7 +203,7 @@ class AndroidPlaybackService : MediaSessionService() {
                     return@mapNotNull null
                 }
                 if (scheme == "http" || scheme == "https") {
-                    if (AndroidNetworkGuard.validatePublicHttpUri(uri.toString()) == null) {
+                    if (AndroidNetworkGuard.validatePublicHttpUriSyntax(uri.toString()) == null) {
                         return@mapNotNull null
                     }
                 }

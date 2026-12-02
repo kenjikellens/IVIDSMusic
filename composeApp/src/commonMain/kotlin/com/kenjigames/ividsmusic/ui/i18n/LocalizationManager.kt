@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.ui.i18n
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.kenjigames.ividsmusic.resources.Res
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -84,6 +85,18 @@ data class AppStrings(
 
     private companion object {
         val COMPOSE_DEFAULT_STRINGS = mapOf(
+            "home" to "Home",
+            "search" to "Search",
+            "library" to "Library",
+            "you" to "You",
+            "nav_you" to "You",
+            "nav_downloader" to "Downloader",
+            "settings" to "Settings",
+            "your_playlists" to "Your Playlists",
+            "create_playlist" to "New playlist",
+            "liked_songs" to "Liked Songs",
+            "now_playing" to "Now Playing",
+            "song_no_track" to "No song selected",
             "dynamic_tint" to "Dynamic Album Tint",
             "dynamic_tint_desc" to "Subtly tint backgrounds and accents from the active album cover.",
             "data_management" to "Data & Storage",
@@ -169,43 +182,58 @@ class LocalizationManager(private val json: Json = Json { ignoreUnknownKeys = tr
 
     /**
      * Loads the baseline English dictionary and switches immediately to [initialLanguageCode].
+     * Reuses cached dictionaries cleanly and preserves fallback keys if background resource loading cancels.
      */
     suspend fun initialize(initialLanguageCode: String) {
         loadMutex.withLock {
-            if (!cache.containsKey(SupportedLanguage.EN.code)) {
-                cache[SupportedLanguage.EN.code] = loadDictionary(SupportedLanguage.EN.code)
-            }
+            val fallback = getOrLoadDictionary(SupportedLanguage.EN.code)
             val target = SupportedLanguage.fromCode(initialLanguageCode)
-            val targetMap = cache.getOrPut(target.code) { loadDictionary(target.code) }
-            val fallback = cache[SupportedLanguage.EN.code].orEmpty()
+            val targetMap = getOrLoadDictionary(target.code)
             _strings.value = AppStrings(target, targetMap, fallback)
         }
     }
 
     /**
      * Hot-swaps the active translation dictionary to [languageCode] without restarting the app.
+     * Ensures the baseline English fallback dictionary is loaded before updating [_strings].
      */
     suspend fun setLanguage(languageCode: String) {
         loadMutex.withLock {
             val target = SupportedLanguage.fromCode(languageCode)
-            val fallback = cache.getOrPut(SupportedLanguage.EN.code) {
-                loadDictionary(SupportedLanguage.EN.code)
-            }
-            val targetMap = cache.getOrPut(target.code) { loadDictionary(target.code) }
+            val fallback = getOrLoadDictionary(SupportedLanguage.EN.code)
+            val targetMap = getOrLoadDictionary(target.code)
             _strings.value = AppStrings(target, targetMap, fallback)
         }
     }
 
     /**
+     * Returns the cached dictionary for [code] or loads it from disk, caching only non-empty results.
+     * Prevents transient IO failures or coroutine cancellations from poisoning [cache] with an empty map.
+     */
+    private suspend fun getOrLoadDictionary(code: String): Map<String, String> {
+        cache[code]?.takeIf { it.isNotEmpty() }?.let { return it }
+        val loaded = loadDictionary(code)
+        if (loaded.isNotEmpty()) {
+            cache[code] = loaded
+        }
+        return loaded
+    }
+
+    /**
      * Reads and parses `files/lang/{code}.json` from Compose Multiplatform resources on IO dispatcher.
+     * Rethrows [CancellationException] for structured concurrency and returns an empty map on parse/IO errors.
      */
     @OptIn(ExperimentalResourceApi::class)
     private suspend fun loadDictionary(code: String): Map<String, String> =
         withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val rawBytes = Res.readBytes("files/lang/$code.json")
                 val obj = json.parseToJsonElement(rawBytes.decodeToString()).jsonObject
                 obj.mapValues { (_, element) -> element.jsonPrimitive.content }
-            }.getOrElse { emptyMap() }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                emptyMap()
+            }
         }
 }

@@ -39,8 +39,8 @@ object AndroidAudioPrefetcher {
         mediaUri: String,
         headers: Map<String, String>,
         maxBytes: Long = DEFAULT_PREFETCH_BYTES,
-    ) {
-        val safeUri = AndroidNetworkGuard.validatePublicHttpUri(mediaUri)?.toString() ?: return
+    ) = withContext(Dispatchers.IO) {
+        val safeUri = AndroidNetworkGuard.validatePublicHttpUri(mediaUri)?.toString() ?: return@withContext
 
         val cache = AudioCacheProvider.getCache(context.applicationContext)
         val resolvingFactory = ResolvingDataSource.Factory(
@@ -61,23 +61,21 @@ object AndroidAudioPrefetcher {
             .build()
 
         val writer = CacheWriter(cacheDataSource, dataSpec, null, null)
-        withContext(Dispatchers.IO) {
-            try {
-                suspendCancellableCoroutine { continuation ->
-                    continuation.invokeOnCancellation { writer.cancel() }
-                    try {
-                        writer.cache()
-                        if (continuation.isActive) continuation.resume(Unit)
-                    } catch (t: Throwable) {
-                        if (continuation.isActive) continuation.resumeWithException(t)
-                    }
+        try {
+            suspendCancellableCoroutine { continuation ->
+                continuation.invokeOnCancellation { writer.cancel() }
+                try {
+                    writer.cache()
+                    if (continuation.isActive) continuation.resume(Unit)
+                } catch (t: Throwable) {
+                    if (continuation.isActive) continuation.resumeWithException(t)
                 }
-            } catch (cancel: CancellationException) {
-                writer.cancel()
-                throw cancel
-            } catch (_: Exception) {
-                // Best-effort prefetch; playback will fall back to live streaming if prefetch fails.
             }
+        } catch (cancel: CancellationException) {
+            writer.cancel()
+            throw cancel
+        } catch (_: Exception) {
+            // Best-effort prefetch; playback will fall back to live streaming if prefetch fails.
         }
     }
 }
