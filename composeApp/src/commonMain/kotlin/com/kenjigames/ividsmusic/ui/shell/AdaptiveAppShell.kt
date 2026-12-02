@@ -116,14 +116,16 @@ enum class ShellMode {
 
 /**
  * Resolves the active [ShellMode] from user [layoutMode] preference, device Leanback status, [isDesktopPlatform],
- * and unscaled viewport [widthDp] / [heightDp], keeping unmeasured Frame-0 Desktop passes in [ShellMode.DESKTOP].
+ * [allowCompactOnDesktop], and unscaled viewport [widthDp] / [heightDp], keeping Desktop in [ShellMode.DESKTOP]
+ * until initial maximized window bounds settle.
  */
 fun resolveShellMode(
     layoutMode: LayoutMode,
     isTvDevice: Boolean,
     widthDp: Dp,
     heightDp: Dp = 900.dp,
-    isDesktopPlatform: Boolean = false
+    isDesktopPlatform: Boolean = false,
+    allowCompactOnDesktop: Boolean = true
 ): ShellMode =
     when (layoutMode) {
         LayoutMode.MOBILE -> ShellMode.MOBILE
@@ -131,6 +133,7 @@ fun resolveShellMode(
         LayoutMode.TV -> ShellMode.TV
         LayoutMode.AUTO -> when {
             isTvDevice -> ShellMode.TV
+            isDesktopPlatform && !allowCompactOnDesktop -> ShellMode.DESKTOP
             isDesktopPlatform && (widthDp <= 0.dp || heightDp <= 0.dp) -> ShellMode.DESKTOP
             widthDp < 600.dp || heightDp < 500.dp -> ShellMode.MOBILE
             else -> ShellMode.DESKTOP

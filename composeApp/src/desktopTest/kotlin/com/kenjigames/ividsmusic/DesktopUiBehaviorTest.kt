@@ -324,9 +324,21 @@ class DesktopUiBehaviorTest {
             resolveShellMode(
                 layoutMode = LayoutMode.AUTO,
                 isTvDevice = false,
-                widthDp = androidx.compose.ui.unit.Dp(0f),
-                heightDp = androidx.compose.ui.unit.Dp(0f),
-                isDesktopPlatform = true
+                widthDp = androidx.compose.ui.unit.Dp(320f),
+                heightDp = androidx.compose.ui.unit.Dp(400f),
+                isDesktopPlatform = true,
+                allowCompactOnDesktop = false
+            )
+        )
+        assertEquals(
+            ShellMode.MOBILE,
+            resolveShellMode(
+                layoutMode = LayoutMode.AUTO,
+                isTvDevice = false,
+                widthDp = androidx.compose.ui.unit.Dp(320f),
+                heightDp = androidx.compose.ui.unit.Dp(400f),
+                isDesktopPlatform = true,
+                allowCompactOnDesktop = true
             )
         )
 

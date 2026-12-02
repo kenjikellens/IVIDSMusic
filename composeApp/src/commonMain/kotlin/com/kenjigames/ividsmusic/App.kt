@@ -175,13 +175,18 @@ fun IvidsApp(
 
     // Measure unscaled viewport width before IvidsTheme applies uiScale density so scaling to 150%
     // never flips Desktop/Tablet layouts down to Mobile mode.
+    var desktopBoundsSettled by remember { mutableStateOf(false) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        if (platformBridge.isDesktop && maxWidth.value >= 600f && maxHeight.value.let { it >= 500f }) {
+            desktopBoundsSettled = true
+        }
         val shellMode = resolveShellMode(
             layoutMode = preferences.layoutMode,
             isTvDevice = platformBridge.isTvDevice,
             widthDp = maxWidth,
             heightDp = maxHeight,
-            isDesktopPlatform = platformBridge.isDesktop
+            isDesktopPlatform = platformBridge.isDesktop,
+            allowCompactOnDesktop = desktopBoundsSettled
         )
         val layoutDirection = if (strings.language.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 

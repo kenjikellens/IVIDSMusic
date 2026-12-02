@@ -117,6 +117,9 @@ private fun configureDesktopRenderingHints() {
     System.setProperty("swing.aatext", "true")
     System.setProperty("skiko.vsync.enabled", "true")
     val obsidian = java.awt.Color(9, 9, 9)
+    javax.swing.UIManager.put("control", obsidian)
+    javax.swing.UIManager.put("window", obsidian)
+    javax.swing.UIManager.put("background", obsidian)
     javax.swing.UIManager.put("Panel.background", obsidian)
     javax.swing.UIManager.put("RootPane.background", obsidian)
     javax.swing.UIManager.put("Viewport.background", obsidian)
@@ -161,6 +164,7 @@ fun main() {
     application {
         var searchFocusTrigger by remember { mutableIntStateOf(0) }
         var nowPlayingExpanded by remember { mutableStateOf(false) }
+        var windowVisible by remember { mutableStateOf(false) }
         val windowState = rememberWindowState(
             placement = WindowPlacement.Maximized,
             width = initialBounds.widthDp.dp,
@@ -187,6 +191,7 @@ fun main() {
 
         Window(
             onCloseRequest = ::requestAppShutdown,
+            visible = windowVisible,
             title = "IVIDS Music",
             state = windowState,
             icon = painterResource(Res.drawable.ic_ivids_brand),
@@ -286,15 +291,14 @@ fun main() {
         ) {
             SideEffect {
                 val obsidianAwt = java.awt.Color(9, 9, 9)
-                if (window.background != obsidianAwt) {
-                    window.background = obsidianAwt
-                }
-                if (window.contentPane.background != obsidianAwt) {
-                    window.contentPane.background = obsidianAwt
-                }
+                if (window.background != obsidianAwt) window.background = obsidianAwt
+                if (window.contentPane.background != obsidianAwt) window.contentPane.background = obsidianAwt
+                window.rootPane?.let { if (it.background != obsidianAwt) it.background = obsidianAwt }
+                window.layeredPane?.let { if (it.background != obsidianAwt) it.background = obsidianAwt }
             }
             LaunchedEffect(window) {
                 applyWindowsDarkTitleBar(window)
+                windowVisible = true
             }
             KoinContext(context = koin) {
                 IvidsApp(
