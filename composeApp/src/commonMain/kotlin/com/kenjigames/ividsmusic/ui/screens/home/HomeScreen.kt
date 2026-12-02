@@ -427,37 +427,9 @@ private fun HomeTopControlsBar(
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            HomeViewModeIconBar(
+            com.kenjigames.ividsmusic.ui.components.TrackDisplayStyleBar(
                 selectedStyle = selectedStyle,
-                onSelectStyle = onSelectStyle,
-                contentDescriptionProvider = { strings[it.labelKey()] }
-            )
-        }
-    }
-}
-
-/**
- * Icon-only segmented button bar letting the user switch Home between [TrackDisplayStyle.CARD],
- * [TrackDisplayStyle.GRID], and [TrackDisplayStyle.LIST].
- */
-@Composable
-private fun HomeViewModeIconBar(
-    selectedStyle: TrackDisplayStyle,
-    onSelectStyle: (TrackDisplayStyle) -> Unit,
-    contentDescriptionProvider: (TrackDisplayStyle) -> String,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TrackDisplayStyle.homeStyles().forEach { style ->
-            IvidsSegmentIconChip(
-                icon = style.icon(),
-                contentDescription = contentDescriptionProvider(style),
-                selected = style == selectedStyle,
-                onClick = { onSelectStyle(style) }
+                onSelectStyle = onSelectStyle
             )
         }
     }

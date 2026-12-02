@@ -555,12 +555,14 @@ fun IvidsPlayCircleButton(
     modifier: Modifier = Modifier,
     size: Dp = 42.dp,
     iconSize: Dp = 24.dp,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    tooltip: String? = null
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
 
-    Surface(
+    IvidsTooltipHost(tooltip = tooltip) {
+        Surface(
         shape = CircleShape,
         color = IvidsColorTokens.ChalkInk,
         shadowElevation = 6.dp,
@@ -604,11 +606,12 @@ fun IvidsPlayCircleButton(
             }
         }
     }
+    }
 }
 
 /**
  * Circular borderless icon button reusing [ividsHoverZoom] and [ividsTouchFeedback] with
- * configurable [hoverStyle] for dismiss (`X`) and toolbar icon controls.
+ * configurable [hoverStyle] and optional desktop hover [tooltip].
  */
 @Composable
 fun IvidsIconButton(
@@ -617,31 +620,110 @@ fun IvidsIconButton(
     size: Dp = 40.dp,
     enabled: Boolean = true,
     hoverStyle: IvidsHoverStyle = IvidsHoverStyle.NEUTRAL,
+    tooltip: String? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
     val delayedClick = rememberDelayedOnClick(delayMs = 80L, onClick = onClick)
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .ividsHoverZoom(hovered = isHovered, shape = CircleShape, style = hoverStyle, enabled = enabled)
-            .ividsTouchFeedback(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.92f)
-            .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
-            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
-            .hoverable(interactionSource, enabled = enabled)
-            .tvFocusable(enabled = enabled, shape = CircleShape)
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = ividsPressRipple(hoverStyle),
-                onClick = delayedClick
-            ),
-        contentAlignment = Alignment.Center,
+    IvidsTooltipHost(tooltip = tooltip) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .clip(CircleShape)
+                .ividsHoverZoom(hovered = isHovered, shape = CircleShape, style = hoverStyle, enabled = enabled)
+                .ividsTouchFeedback(interactionSource = interactionSource, enabled = enabled, pressedScale = 0.92f)
+                .graphicsLayer { alpha = if (enabled) 1f else 0.42f }
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+                .hoverable(interactionSource, enabled = enabled)
+                .tvFocusable(enabled = enabled, shape = CircleShape)
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = ividsPressRipple(hoverStyle),
+                    onClick = delayedClick
+                ),
+            contentAlignment = Alignment.Center,
+            content = content
+        )
+    }
+}
+
+/**
+ * Wraps [content] in a desktop-only Material 3 [PlainTooltip] when [tooltip] is non-blank.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun IvidsTooltipHost(
+    tooltip: String?,
+    content: @Composable () -> Unit
+) {
+    val useDesktop = LocalLayoutMetrics.current.useDesktopPointerStyle
+    if (tooltip.isNullOrBlank() || !useDesktop) {
+        content()
+        return
+    }
+    androidx.compose.material3.TooltipBox(
+        positionProvider = androidx.compose.material3.TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = IvidsColorTokens.GlassSurface,
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = tooltip,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        },
+        state = androidx.compose.material3.rememberTooltipState(),
         content = content
     )
+}
+
+/**
+ * Draws a crisp list-with-clock vector icon representing the upcoming playback queue.
+ */
+@Composable
+fun IvidsQueueClockIcon(
+    tint: Color,
+    contentDescription: String?,
+    modifier: Modifier = Modifier
+) {
+    androidx.compose.foundation.Canvas(
+        modifier = modifier
+            .size(20.dp)
+            .then(
+                if (contentDescription != null) {
+                    Modifier.semantics { this.contentDescription = contentDescription }
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(
+            width = w * 0.095f,
+            cap = androidx.compose.ui.graphics.StrokeCap.Round,
+            join = androidx.compose.ui.graphics.StrokeJoin.Round
+        )
+        // Three list lines on the left/top
+        drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.24f), androidx.compose.ui.geometry.Offset(w * 0.78f, h * 0.24f), strokeWidth = stroke.width, cap = stroke.cap)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.48f), androidx.compose.ui.geometry.Offset(w * 0.56f, h * 0.48f), strokeWidth = stroke.width, cap = stroke.cap)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(w * 0.12f, h * 0.72f), androidx.compose.ui.geometry.Offset(w * 0.44f, h * 0.72f), strokeWidth = stroke.width, cap = stroke.cap)
+        // Clock circle & hands at bottom-right
+        val cx = w * 0.74f
+        val cy = h * 0.70f
+        val r = w * 0.20f
+        drawCircle(color = tint, radius = r, center = androidx.compose.ui.geometry.Offset(cx, cy), style = stroke)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(cx, cy), androidx.compose.ui.geometry.Offset(cx, cy - r * 0.55f), strokeWidth = stroke.width * 0.85f, cap = stroke.cap)
+        drawLine(tint, androidx.compose.ui.geometry.Offset(cx, cy), androidx.compose.ui.geometry.Offset(cx + r * 0.48f, cy + r * 0.25f), strokeWidth = stroke.width * 0.85f, cap = stroke.cap)
+    }
 }
 
 /**

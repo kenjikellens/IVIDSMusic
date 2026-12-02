@@ -95,11 +95,13 @@ private fun resolveMobileHeaderTitle(route: AppRoute, strings: AppStrings): Stri
     is AppRoute.Downloader -> strings["nav_downloader"]
     is AppRoute.Settings, is AppRoute.SettingsDetail -> strings["settings"]
     is AppRoute.PlaylistDetail -> strings["playlists"]
+    is AppRoute.Lyrics -> strings["lyrics"]
     is AppRoute.ArtistDetail -> route.artistName.ifBlank { strings["artists"] }
     is AppRoute.AlbumDetail -> strings["albums"]
     is AppRoute.GenreDetail -> route.genreName
     is AppRoute.SongDetail -> strings["song"]
     is AppRoute.Queue -> strings["queue"]
+    is AppRoute.TasteQuiz -> strings["taste_quiz_title"]
 }
 
 /**

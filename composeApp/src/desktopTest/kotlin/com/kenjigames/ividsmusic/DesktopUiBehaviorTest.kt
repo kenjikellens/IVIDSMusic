@@ -28,6 +28,7 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.domain.model.UserPreferences
 import com.kenjigames.ividsmusic.domain.model.UserProfile
+import com.kenjigames.ividsmusic.ui.navigation.isSubpage
 import com.kenjigames.ividsmusic.domain.port.AudioEngine
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
@@ -385,6 +386,255 @@ class DesktopUiBehaviorTest {
             assertTrue(img.width == 800 && img.height == 600)
         } finally {
             scene.close()
+        }
+    }
+
+    /**
+     * Verifies [TasteQuizViewModel] state progression, early Save & Upgrade persistence, and OOP [TasteQuizPage] rendering.
+     */
+    @Test
+    fun tasteQuizViewModelCollectsAnswersAndSavesEarly() = runBlocking {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val track = Track(id = "t1", title = "Midnight City", artist = "M83", artistId = "a1", genres = listOf("Electronic"))
+            val discovery = FakeDiscoveryRepo(track)
+            val library = FakeLibraryRepo(track)
+            val scores = FakeScoreRepo()
+            val engine = RecommendationEngine(scores, discovery) { 5_000L }
+            val playerVm = PlayerViewModel(
+                audioEngine = FakeAudioEngineImpl(),
+                queueController = PlaybackQueueController(),
+                resolveStream = ResolveTrackStreamUseCase(library, FakeStreamResolverImpl()),
+                libraryRepository = library,
+                recommendationEngine = engine,
+                preferencesRepository = FakePrefsRepo(),
+                offlineDownloadManager = FakeDownloadMgr(),
+                toastController = ToastController()
+            )
+            val vm = com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizViewModel(
+                buildQuiz = com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase(discovery, scores),
+                recommendationEngine = engine
+            )
+            vm.startFreshSession()
+            assertTrue(vm.uiState.value.questions.isNotEmpty())
+
+            val page = com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizPage(
+                viewModel = vm,
+                playerViewModel = playerVm,
+                onCompleted = {}
+            )
+            val scene = ImageComposeScene(
+                width = 440,
+                height = 680,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
+                                page.Render(isSidebar = true, modifier = Modifier)
+                            }
+                        }
+                    }
+                }
+            )
+            try {
+                val img = scene.render(nanoTime = 1_000_000_000L)
+                assertTrue(img.width == 440 && img.height == 680)
+            } finally {
+                scene.close()
+            }
+
+            val first = vm.uiState.value.currentQuestion as com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion.GenreQuestion
+            vm.submitAnswer(
+                com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer.GenreAnswer(
+                    questionId = first.id,
+                    genreName = first.genreName,
+                    sentiment = com.kenjigames.ividsmusic.domain.model.TasteSentiment.LIKE
+                )
+            )
+            assertTrue(vm.uiState.value.canSave)
+            var savedCount = 0
+            vm.saveAndFinish { savedCount = it }
+            assertEquals(1, savedCount)
+            assertTrue(vm.uiState.value.answers.isEmpty())
+            vm.dispose()
+            playerVm.dispose()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /**
+     * Verifies [ContextualSidebarCoordinator.openInCompanionSidebar], [IvidsTrackCollection] across
+     * `CARD`/`GRID`/`LIST`, and [SongDetailViewModel] search fallback when artist details return empty.
+     */
+    @Test
+    fun companionSidebarTrackCollectionAndSongFallbackWorkCleanly() = runBlocking {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val coordinator = ContextualSidebarCoordinator()
+            coordinator.syncOwnerRoute(AppRoute.AlbumDetail("al1"))
+            coordinator.dismiss()
+            coordinator.openInCompanionSidebar(AppRoute.SongDetail("t99", preferSidebarOnDesktop = true))
+            assertEquals(
+                AppRoute.SongDetail("t99", preferSidebarOnDesktop = true),
+                coordinator.companionTarget.value?.route
+            )
+
+            val track = Track(id = "t1", title = "Midnight City", artist = "M83", artistId = "a1", album = "Hurry Up", albumId = "al1")
+            val discovery = FakeDiscoveryRepo(track)
+            val library = FakeLibraryRepo(track)
+            val songVm = com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel(
+                trackId = "t1",
+                discoveryRepository = discovery,
+                libraryRepository = library
+            )
+            assertEquals("t1", songVm.uiState.value.track?.id)
+            assertEquals("al1", songVm.uiState.value.album?.id)
+            songVm.dispose()
+
+            val pendingRemote = kotlinx.coroutines.CompletableDeferred<AppResult<Track>>()
+            val seededDiscovery = object : MusicDiscoveryRepository by discovery {
+                override fun findCachedTrack(trackId: String): Track? =
+                    if (trackId == "t_seed") track.copy(id = "t_seed", title = "Instant Seed") else null
+
+                override suspend fun getTrackDetails(trackId: String): AppResult<Track> =
+                    pendingRemote.await()
+            }
+            val emptyLibrary = object : LibraryRepository by library {
+                override suspend fun getTrack(trackId: String): Track? = null
+            }
+            val seededVm = com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel(
+                trackId = "t_seed",
+                discoveryRepository = seededDiscovery,
+                libraryRepository = emptyLibrary
+            )
+            assertTrue(!seededVm.uiState.value.isLoading)
+            assertEquals("Instant Seed", seededVm.uiState.value.track?.title)
+            seededVm.dispose()
+
+            val playerVm = PlayerViewModel(
+                audioEngine = FakeAudioEngineImpl(),
+                queueController = PlaybackQueueController(),
+                resolveStream = ResolveTrackStreamUseCase(library, FakeStreamResolverImpl()),
+                libraryRepository = library,
+                recommendationEngine = RecommendationEngine(FakeScoreRepo(), discovery) { 5_000L },
+                preferencesRepository = FakePrefsRepo(),
+                offlineDownloadManager = FakeDownloadMgr(),
+                toastController = ToastController()
+            )
+            val scene = ImageComposeScene(
+                width = 640,
+                height = 480,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            val factory = com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory(playerViewModel = playerVm)
+                            androidx.compose.foundation.layout.Column(
+                                modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)
+                            ) {
+                                com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle.homeStyles().forEach { style ->
+                                    com.kenjigames.ividsmusic.ui.components.IvidsTrackCollection(
+                                        tracks = listOf(track),
+                                        title = style.name,
+                                        style = style,
+                                        onStyleChange = {}
+                                    ).Render(
+                                        currentTrackId = null,
+                                        likedIds = emptySet(),
+                                        downloadedIds = emptySet(),
+                                        trackActions = factory
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            try {
+                val img = scene.render(nanoTime = 1_000_000_000L)
+                assertTrue(img.width == 640 && img.height == 480)
+            } finally {
+                scene.close()
+            }
+
+            val lyricsRoute = AppRoute.Lyrics(trackId = "t1", preferSidebarOnDesktop = false)
+            assertTrue(lyricsRoute.isSubpage)
+            val lyricsPage = com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsPage(
+                trackId = "t1",
+                discoveryRepository = discovery,
+                libraryRepository = library,
+                richMetadataRepository = object : com.kenjigames.ividsmusic.domain.port.RichMetadataRepository {
+                    override suspend fun getDescription(
+                        title: String,
+                        artistHint: String,
+                        entityType: com.kenjigames.ividsmusic.domain.model.MetadataEntityType,
+                        languageCode: String
+                    ) = AppResult.Success("Editorial description for testing three-line truncation and justification.")
+                    override suspend fun getLyrics(track: Track) = AppResult.Success(
+                        com.kenjigames.ividsmusic.domain.model.TrackLyrics(
+                            plainText = "Line one\nLine two",
+                            syncedLines = listOf(
+                                com.kenjigames.ividsmusic.domain.model.LyricLine(0L, "Line one"),
+                                com.kenjigames.ividsmusic.domain.model.LyricLine(5_000L, "Line two")
+                            )
+                        )
+                    )
+                },
+                playerViewModel = playerVm
+            )
+            val lyricsScene = ImageComposeScene(
+                width = 480,
+                height = 640,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            lyricsPage.Render(isSidebar = false, modifier = Modifier)
+                        }
+                    }
+                }
+            )
+            try {
+                val lImg = lyricsScene.render(nanoTime = 1_000_000_000L)
+                assertTrue(lImg.width == 480 && lImg.height == 640)
+            } finally {
+                lyricsScene.close()
+            }
+
+            val deckScene = ImageComposeScene(
+                width = 1100,
+                height = 120,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            com.kenjigames.ividsmusic.ui.shell.DesktopPlayerDeck(
+                                playerState = com.kenjigames.ividsmusic.ui.player.PlayerUiState(currentTrack = track, isPlaying = false),
+                                queueOpen = false,
+                                lyricsOpen = true,
+                                onToggleQueue = {},
+                                onOpenArtist = { _, _ -> },
+                                onOpenSongDetail = {},
+                                onOpenLyrics = {},
+                                playerViewModel = playerVm
+                            )
+                        }
+                    }
+                }
+            )
+            try {
+                val dImg = deckScene.render(nanoTime = 1_000_000_000L)
+                assertTrue(dImg.width == 1100 && dImg.height == 120)
+            } finally {
+                deckScene.close()
+                playerVm.dispose()
+            }
+        } finally {
+            Dispatchers.resetMain()
         }
     }
 

@@ -164,7 +164,8 @@ private fun TransportButtonRow(
         IvidsIconButton(
             onClick = actions.onToggleShuffle,
             size = sideButtonSize,
-            hoverStyle = if (state.isShuffle) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+            hoverStyle = if (state.isShuffle) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+            tooltip = strings["shuffle"]
         ) {
             Icon(
                 imageVector = Icons.Rounded.Shuffle,
@@ -176,7 +177,8 @@ private fun TransportButtonRow(
         IvidsIconButton(
             onClick = actions.onPrevious,
             enabled = state.hasPlayable,
-            size = skipButtonSize
+            size = skipButtonSize,
+            tooltip = strings["previous"]
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
@@ -188,16 +190,18 @@ private fun TransportButtonRow(
         IvidsPlayCircleButton(
             isPlaying = state.isPlaying,
             isBuffering = state.isBuffering,
-            contentDescription = strings["play"],
+            contentDescription = if (state.isPlaying) strings["pause"] else strings["play"],
             onClick = actions.onTogglePlayPause,
             enabled = state.hasPlayable,
             size = playButtonSize,
-            iconSize = playIconSize
+            iconSize = playIconSize,
+            tooltip = if (state.isPlaying) strings["pause"] else strings["play"]
         )
         IvidsIconButton(
             onClick = actions.onNext,
             enabled = state.hasPlayable,
-            size = skipButtonSize
+            size = skipButtonSize,
+            tooltip = strings["next"]
         ) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
@@ -209,7 +213,8 @@ private fun TransportButtonRow(
         IvidsIconButton(
             onClick = actions.onCycleRepeat,
             size = sideButtonSize,
-            hoverStyle = if (state.repeatMode != RepeatMode.OFF) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+            hoverStyle = if (state.repeatMode != RepeatMode.OFF) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+            tooltip = strings["repeat"]
         ) {
             Icon(
                 imageVector = if (state.repeatMode == RepeatMode.ONE) {

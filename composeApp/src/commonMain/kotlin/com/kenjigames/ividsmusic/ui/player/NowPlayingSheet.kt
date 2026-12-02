@@ -860,10 +860,9 @@ private fun MobileNextUpQueueTrigger(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = strings["view_queue"],
+                com.kenjigames.ividsmusic.ui.components.IvidsQueueClockIcon(
                     tint = IvidsColorTokens.SlateMuted,
+                    contentDescription = strings["view_queue"],
                     modifier = Modifier.size(20.dp)
                 )
             }

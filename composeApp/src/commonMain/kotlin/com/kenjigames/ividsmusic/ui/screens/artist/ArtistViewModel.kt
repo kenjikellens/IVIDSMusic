@@ -4,9 +4,15 @@ import androidx.compose.runtime.Immutable
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
+import com.kenjigames.ividsmusic.domain.model.MetadataEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
+import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,6 +33,7 @@ data class ArtistUiState(
     val topTracks: List<Track> = emptyList(),
     val albums: List<Album> = emptyList(),
     val relatedArtists: List<Artist> = emptyList(),
+    val descriptionState: AsyncFieldState<String> = AsyncFieldState.Empty,
     val isLoading: Boolean = true,
     val isLikedArtist: Boolean = false,
     val errorMessage: String? = null
@@ -40,7 +47,9 @@ class ArtistViewModel(
     private val artistId: String,
     private val artistNameHint: String,
     private val discoveryRepository: MusicDiscoveryRepository,
-    private val recommendationEngine: RecommendationEngine
+    private val recommendationEngine: RecommendationEngine,
+    private val richMetadataRepository: RichMetadataRepository? = null,
+    private val localizationManager: LocalizationManager? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(ArtistUiState())
@@ -72,6 +81,22 @@ class ArtistViewModel(
                         )
                     }
                     recommendationEngine.recordArtistClick(details.artist.id, details.artist.name)
+                    val repo = richMetadataRepository
+                    if (repo != null) {
+                        val lang = localizationManager?.strings?.value?.language?.code ?: "en"
+                        scope.launch {
+                            _uiState.update { it.copy(descriptionState = AsyncFieldState.Loading) }
+                            val resolved = AsyncFieldLoader.loadText {
+                                repo.getDescription(
+                                    title = details.artist.name,
+                                    artistHint = "",
+                                    entityType = MetadataEntityType.ARTIST,
+                                    languageCode = lang
+                                ).getOrNull()
+                            }
+                            _uiState.update { it.copy(descriptionState = resolved) }
+                        }
+                    }
                 }
                 is AppResult.Failure -> {
                     _uiState.update { it.copy(isLoading = false, errorMessage = res.error.message) }

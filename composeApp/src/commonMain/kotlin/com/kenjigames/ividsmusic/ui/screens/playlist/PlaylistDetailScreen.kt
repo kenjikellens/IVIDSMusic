@@ -306,44 +306,48 @@ fun PlaylistDetailScreen(
                             )
                         }
                     }
-                    itemsIndexed(visibleTracks, key = { idx, t -> "pl_${playlist.id}_${idx}_${t.id}" }) { idx, track ->
-                        TrackItem(
-                            state = TrackItemState(
-                                track = track,
-                                index = idx + 1,
-                                isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                                isLiked = track.id in likedIds || track.isLiked,
-                                isDownloaded = track.id in downloadedIds || track.isDownloaded
-                            ),
-                            style = TrackDisplayStyle.LIST,
-                            actions = trackActions.forTrack(track, visibleTracks),
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    if (allowReorder) {
-                                        IconButton(
-                                            onClick = { viewModel.moveTrack(idx, -1) },
-                                            enabled = idx > 0,
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ArrowUpward, strings["move_up"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(16.dp))
-                                        }
-                                        IconButton(
-                                            onClick = { viewModel.moveTrack(idx, 1) },
-                                            enabled = idx < visibleTracks.lastIndex,
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ArrowDownward, strings["move_down"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(16.dp))
+                    item(key = "pl_tracks_block") {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            visibleTracks.forEachIndexed { idx, track ->
+                                TrackItem(
+                                    state = TrackItemState(
+                                        track = track,
+                                        index = idx + 1,
+                                        isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
+                                        isLiked = track.id in likedIds || track.isLiked,
+                                        isDownloaded = track.id in downloadedIds || track.isDownloaded
+                                    ),
+                                    style = TrackDisplayStyle.LIST,
+                                    actions = trackActions.forTrack(track, visibleTracks),
+                                    trailingContent = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            if (allowReorder) {
+                                                IconButton(
+                                                    onClick = { viewModel.moveTrack(idx, -1) },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowUpward, strings["move_up"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(16.dp))
+                                                }
+                                                IconButton(
+                                                    onClick = { viewModel.moveTrack(idx, 1) },
+                                                    enabled = idx < visibleTracks.lastIndex,
+                                                    modifier = Modifier.size(30.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ArrowDownward, strings["move_down"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(16.dp))
+                                                }
+                                            }
+                                            IconButton(
+                                                onClick = { viewModel.removeTrack(track.id) },
+                                                modifier = Modifier.size(30.dp)
+                                            ) {
+                                                Icon(Icons.Rounded.RemoveCircleOutline, strings["remove"], tint = IvidsColorTokens.DangerCoral, modifier = Modifier.size(16.dp))
+                                            }
                                         }
                                     }
-                                    IconButton(
-                                        onClick = { viewModel.removeTrack(track.id) },
-                                        modifier = Modifier.size(30.dp)
-                                    ) {
-                                        Icon(Icons.Rounded.RemoveCircleOutline, strings["remove"], tint = IvidsColorTokens.DangerCoral, modifier = Modifier.size(16.dp))
-                                    }
-                                }
+                                )
                             }
-                        )
+                        }
                     }
                 }
             }

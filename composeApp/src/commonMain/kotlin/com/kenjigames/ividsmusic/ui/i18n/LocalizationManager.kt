@@ -160,7 +160,21 @@ data class AppStrings(
             "clear_log" to "Clear Log",
             "copy" to "Copy",
             "more" to "more",
-            "view_queue" to "View queue"
+            "view_queue" to "View queue",
+            "taste_quiz_title" to "Interest Test",
+            "taste_quiz_cta" to "Take Interest Test",
+            "taste_quiz_subtitle" to "Rate genres, artists, and tracks to upgrade your recommendations.",
+            "taste_quiz_q_genre" to "Do you enjoy this genre?",
+            "taste_quiz_q_artist" to "Do you like this artist?",
+            "taste_quiz_q_track" to "How would you rate this track?",
+            "taste_quiz_like" to "Like",
+            "taste_quiz_neutral" to "Neutral",
+            "taste_quiz_dislike" to "Dislike",
+            "taste_quiz_skip" to "Skip",
+            "taste_quiz_save_finish" to "Save & Upgrade",
+            "taste_quiz_progress" to "Question {current} of {total}",
+            "taste_quiz_saved_toast" to "Algorithm upgraded with {count} ratings",
+            "taste_quiz_preview" to "Preview track"
         )
     }
 }

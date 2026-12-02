@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +27,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -69,11 +73,14 @@ fun RecommendedScreen(
     modifier: Modifier = Modifier,
     playlists: List<Playlist> = emptyList(),
     libraryRepository: LibraryRepository? = null,
-    toastController: ToastController? = null
+    toastController: ToastController? = null,
+    onOpenTasteQuiz: (() -> Unit)? = null
 ) {
     val state by viewModel.uiState.collectAsState()
+    val playerState by playerViewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
+    var displayStyle by remember { mutableStateOf(TrackDisplayStyle.CARD) }
     val playlistModal = if (libraryRepository != null && toastController != null) {
         rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
     } else {
@@ -101,7 +108,9 @@ fun RecommendedScreen(
                     subtitle = strings["foryou_desc"],
                     artworkUrl = state.feed.discoveryMix.firstOrNull()?.coverUrl,
                     primaryActionLabel = strings["refresh_taste"],
-                    onPrimaryAction = viewModel::refresh
+                    onPrimaryAction = viewModel::refresh,
+                    secondaryActionLabel = if (onOpenTasteQuiz != null) strings["taste_quiz_cta"] else null,
+                    onSecondaryAction = onOpenTasteQuiz
                 )
             }
 
@@ -161,8 +170,29 @@ fun RecommendedScreen(
                             Text(strings["foryou_empty_title"], style = MaterialTheme.typography.titleLarge, color = IvidsColorTokens.ChalkInk)
                             Text(strings["foryou_empty_desc"], style = MaterialTheme.typography.bodyMedium, color = IvidsColorTokens.SlateMuted)
                             Spacer(modifier = Modifier.height(4.dp))
-                            IvidsPrimaryButton(onClick = onExploreMusic) {
-                                Text(strings["explore_music"], color = IvidsColorTokens.ObsidianStage)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (onOpenTasteQuiz != null) {
+                                    IvidsPrimaryButton(onClick = onOpenTasteQuiz) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AutoAwesome,
+                                            contentDescription = null,
+                                            tint = IvidsColorTokens.ObsidianStage,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(strings["taste_quiz_cta"], color = IvidsColorTokens.ObsidianStage)
+                                    }
+                                }
+                                IvidsTonalPill(
+                                    onClick = onExploreMusic,
+                                    baseColor = IvidsColorTokens.RecessedTrough,
+                                    hoverColor = IvidsColorTokens.GlassHover,
+                                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                                ) {
+                                    Text(strings["explore_music"], color = IvidsColorTokens.ChalkInk)
+                                }
                             }
                         }
                     }
@@ -191,25 +221,17 @@ fun RecommendedScreen(
                         add(tmTitle to state.feed.tasteMatchTracks)
                     }
                 }
-                items(sections, key = { (title, _) -> "rec_$title" }) { (title, tracks) ->
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(title, style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
-                        }
-                        IvidsCarouselRow(horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 6.dp else 8.dp)) {
-                            items(tracks, key = { "rt_${title}_${it.id}" }) { track ->
-                                TrackItem(
-                                    state = TrackItemState(track = track),
-                                    style = TrackDisplayStyle.CARD,
-                                    actions = trackActions.forTrack(track, tracks)
-                                )
-                            }
-                        }
-                    }
+                itemsIndexed(sections, key = { _, (title, _) -> "rec_$title" }) { idx, (title, tracks) ->
+                    com.kenjigames.ividsmusic.ui.components.TrackListSection(
+                        tracks = tracks,
+                        currentTrackId = playerState.currentTrack?.id,
+                        likedIds = emptySet(),
+                        downloadedIds = emptySet(),
+                        trackActions = trackActions,
+                        title = title,
+                        style = displayStyle,
+                        onStyleChange = if (idx == 0) { { displayStyle = it } } else null
+                    )
                 }
             }
         }

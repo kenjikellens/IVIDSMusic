@@ -268,7 +268,8 @@ fun AdaptiveAppShell(
                         activeSubpage == null -> false
                         userExpandedSeq == navigationSeq -> true
                         userCollapsedSeq == navigationSeq -> false
-                        else -> activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop
+                        else -> (activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop) ||
+                            (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
                     }
 
                     BoxWithConstraints(
@@ -342,6 +343,7 @@ fun AdaptiveAppShell(
                                                                     {
                                                                         val nextRoute = when (val r = target.route) {
                                                                             is AppRoute.SongDetail -> r.copy(preferSidebarOnDesktop = false)
+                                                                            is AppRoute.Lyrics -> r.copy(preferSidebarOnDesktop = false)
                                                                             else -> r
                                                                         }
                                                                         userCollapsedSeq = null
@@ -357,27 +359,20 @@ fun AdaptiveAppShell(
                                                     }
                                                 }
                                             } else {
-                                                content(baseRoute, shellMode)
+                                                val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
+                                                val backdropRoute = if (
+                                                    activeSubpage is AppRoute.Lyrics &&
+                                                    previousRoute != null &&
+                                                    previousRoute.isSubpage &&
+                                                    previousRoute !is AppRoute.Lyrics
+                                                ) {
+                                                    previousRoute
+                                                } else {
+                                                    baseRoute
+                                                }
+                                                content(backdropRoute, shellMode)
                                             }
                                         }
-                                    }
-
-                                    androidx.compose.animation.AnimatedVisibility(
-                                        visible = showDockedSubpage,
-                                        enter = fadeIn(tween(160)),
-                                        exit = fadeOut(tween(140)),
-                                        modifier = Modifier.fillMaxSize()
-                                    ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .background(Color.Black.copy(alpha = 0.48f))
-                                                .clickable(
-                                                    interactionSource = remember { MutableInteractionSource() },
-                                                    indication = null,
-                                                    onClick = { navigator.closeSubpages() }
-                                                )
-                                        )
                                     }
 
                                     androidx.compose.animation.AnimatedVisibility(
@@ -396,7 +391,16 @@ fun AdaptiveAppShell(
                                                         userExpandedSeq = navigationSeq
                                                         userCollapsedSeq = null
                                                     },
-                                                    { navigator.closeSubpages() }
+                                                    {
+                                                        val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
+                                                        if (route is AppRoute.Lyrics && previousRoute is AppRoute.SongDetail) {
+                                                            userExpandedSeq = null
+                                                            userCollapsedSeq = null
+                                                            navigator.navigateBack()
+                                                        } else {
+                                                            navigator.closeSubpages()
+                                                        }
+                                                    }
                                                 )
                                             } else {
                                                 DesktopSubpageSideSheet(
@@ -423,6 +427,7 @@ fun AdaptiveAppShell(
                             DesktopPlayerHost(
                                 playerViewModel = playerViewModel,
                                 queueOpen = currentRoute is AppRoute.Queue,
+                                lyricsOpen = currentRoute is AppRoute.Lyrics,
                                 onToggleQueue = {
                                     if (currentRoute is AppRoute.Queue) {
                                         navigator.closeSubpages()
@@ -434,9 +439,33 @@ fun AdaptiveAppShell(
                                     navigator.navigateTo(AppRoute.ArtistDetail(id, name))
                                 },
                                 onOpenSongDetail = { id ->
+                                    if (activeSubpage is AppRoute.SongDetail && activeSubpage.trackId == id) {
+                                        return@DesktopPlayerHost
+                                    }
+                                    if (activeSubpage != null && subpageExpanded) {
+                                        companionCoordinator.openInCompanionSidebar(
+                                            AppRoute.SongDetail(id, preferSidebarOnDesktop = true)
+                                        )
+                                        return@DesktopPlayerHost
+                                    }
                                     userCollapsedSeq = null
                                     userExpandedSeq = null
                                     navigator.navigateTo(AppRoute.SongDetail(id, preferSidebarOnDesktop = true))
+                                },
+                                onOpenLyrics = { id ->
+                                    if (activeSubpage is AppRoute.Lyrics && activeSubpage.trackId == id) {
+                                        navigator.navigateBack()
+                                        return@DesktopPlayerHost
+                                    }
+                                    if (activeSubpage != null && subpageExpanded) {
+                                        companionCoordinator.openInCompanionSidebar(
+                                            AppRoute.Lyrics(id, preferSidebarOnDesktop = true)
+                                        )
+                                        return@DesktopPlayerHost
+                                    }
+                                    userCollapsedSeq = null
+                                    userExpandedSeq = null
+                                    navigator.navigateTo(AppRoute.Lyrics(id, preferSidebarOnDesktop = true))
                                 }
                             )
                         }
@@ -498,17 +527,21 @@ private fun MiniPlayerHost(
 private fun DesktopPlayerHost(
     playerViewModel: PlayerViewModel,
     queueOpen: Boolean,
+    lyricsOpen: Boolean,
     onToggleQueue: () -> Unit,
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
-    onOpenSongDetail: (trackId: String) -> Unit
+    onOpenSongDetail: (trackId: String) -> Unit,
+    onOpenLyrics: (trackId: String) -> Unit
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
     DesktopPlayerDeck(
         playerState = liveState,
         queueOpen = queueOpen,
+        lyricsOpen = lyricsOpen,
         onToggleQueue = onToggleQueue,
         onOpenArtist = onOpenArtist,
         onOpenSongDetail = onOpenSongDetail,
+        onOpenLyrics = onOpenLyrics,
         playerViewModel = playerViewModel
     )
 }

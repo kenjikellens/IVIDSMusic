@@ -19,6 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -84,7 +87,7 @@ fun GenreDetailScreen(
                 top = if (metrics.isCompactMobile) 14.dp else 20.dp,
                 bottom = metrics.contentBottomClearance
             ),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 8.dp else 10.dp)
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             item(key = "genre_header") {
                 Column(
@@ -154,18 +157,17 @@ fun GenreDetailScreen(
                     }
                 }
             } else {
-                itemsIndexed(state.tracks, key = { idx, track -> "genre_${idx}_${track.id}" }) { idx, track ->
-                    TrackItem(
-                        state = TrackItemState(
-                            track = track,
-                            index = idx + 1,
-                            isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                            isLiked = track.id in likedIds || track.isLiked,
-                            isDownloaded = track.id in downloadedIds || track.isDownloaded
-                        ),
-                        style = TrackDisplayStyle.LIST,
-                        actions = trackActions.forTrack(track, state.tracks),
-                        modifier = Modifier.padding(horizontal = if (metrics.isCompactMobile) 0.dp else sidePad - 14.dp)
+                item(key = "genre_tracks_section") {
+                    var displayStyle by remember { mutableStateOf(TrackDisplayStyle.LIST) }
+                    com.kenjigames.ividsmusic.ui.components.TrackListSection(
+                        tracks = state.tracks,
+                        currentTrackId = playerState.currentTrack?.id,
+                        likedIds = likedIds,
+                        downloadedIds = downloadedIds,
+                        trackActions = trackActions,
+                        headerHorizontalPadding = if (metrics.isCompactMobile) 16.dp else sidePad,
+                        style = displayStyle,
+                        onStyleChange = { displayStyle = it }
                     )
                 }
             }

@@ -43,6 +43,13 @@ sealed interface AppRoute {
     data class GenreDetail(val genreName: String) : AppRoute
     /** Active playback queue subpage supporting reorder, jump, autoplay radio, and clear actions. */
     data object Queue : AppRoute
+    /** Interactive "For You" Interest Test subpage rendered in the Desktop sidebar or full screen. */
+    data object TasteQuiz : AppRoute
+    /** Dedicated synced or plain lyrics subpage for [trackId] supporting sidebar and full-screen modes. */
+    data class Lyrics(
+        val trackId: String,
+        val preferSidebarOnDesktop: Boolean = true
+    ) : AppRoute
 }
 
 /**
@@ -55,7 +62,9 @@ val AppRoute.isSubpage: Boolean
         this is AppRoute.AlbumDetail ||
         this is AppRoute.SongDetail ||
         this is AppRoute.PlaylistDetail ||
-        this is AppRoute.Queue
+        this is AppRoute.Queue ||
+        this is AppRoute.TasteQuiz ||
+        this is AppRoute.Lyrics
 
 /**
  * Enumerates push sub-pages reachable from [AppRoute.Settings] without modal popups.

@@ -345,6 +345,7 @@ fun LivingAlbumHero(
     secondaryEnabled: Boolean = true,
     compact: Boolean = false,
     trailingActions: (@Composable () -> Unit)? = null,
+    subtitleContent: (@Composable () -> Unit)? = null,
     customActionsRow: (@Composable () -> Unit)? = null
 ) {
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
@@ -406,7 +407,10 @@ fun LivingAlbumHero(
                             modifier = titleModifier
                         )
                     }
-                    if (subtitle.isNotBlank()) {
+                    if (subtitleContent != null) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        subtitleContent()
+                    } else if (subtitle.isNotBlank()) {
                         Spacer(modifier = Modifier.height(if (compact || isCompactMobile) 4.dp else 8.dp))
                         val subtitleStyle = if (compact || isCompactMobile) {
                             MaterialTheme.typography.bodyMedium

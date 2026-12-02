@@ -867,9 +867,10 @@ class PlayerViewModel(
         }
         val pos = state.positionMs
         val startedPlaying = wasPlayingActiveSession || pos > 0L
-        if (startedPlaying && pos in 0L until 20_000L) {
+        if (startedPlaying && pos >= 0L) {
+            val totalDuration = state.durationMs
             scope.launch {
-                recommendationEngine.recordEarlySkip(current, pos)
+                recommendationEngine.recordListenMilestone(current, pos, totalDuration)
             }
         }
     }

@@ -38,10 +38,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +72,7 @@ import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import com.kenjigames.ividsmusic.ui.components.TrackItem
 import com.kenjigames.ividsmusic.ui.components.TrackItemState
+import com.kenjigames.ividsmusic.ui.components.TrackListSection
 import com.kenjigames.ividsmusic.ui.components.formatDurationSeconds
 import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
@@ -100,11 +106,13 @@ fun SongDetailScreen(
     onOpenAlbum: (String) -> Unit,
     onOpenSongDetail: (String) -> Unit,
     onOpenGenreSearch: (String) -> Unit = {},
+    onOpenLyrics: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    var displayStyle by remember { mutableStateOf(TrackDisplayStyle.LIST) }
     val gutter = ividsContentHorizontalPadding()
     val coordinator = LocalContextualSidebarCoordinator.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
@@ -115,14 +123,15 @@ fun SongDetailScreen(
         onOpenArtist = onOpenArtist
     )
 
-    androidx.compose.runtime.LaunchedEffect(state.track?.id, state.artist?.id, state.artist?.name, coordinator) {
+    androidx.compose.runtime.LaunchedEffect(state.track?.id, coordinator) {
         val track = state.track ?: return@LaunchedEffect
-        val artistId = state.artist?.id?.ifBlank { track.artistId } ?: track.artistId
-        val artistName = state.artist?.name?.ifBlank { track.artist } ?: track.artist
-        if (artistId.isNotBlank() || artistName.isNotBlank()) {
+        if (track.id.isNotBlank()) {
             coordinator?.publishCompanionMatching(
                 predicate = { it is com.kenjigames.ividsmusic.ui.navigation.AppRoute.SongDetail && it.trackId == track.id },
-                companion = com.kenjigames.ividsmusic.ui.navigation.AppRoute.ArtistDetail(artistId, artistName)
+                companion = com.kenjigames.ividsmusic.ui.navigation.AppRoute.Lyrics(
+                    trackId = track.id,
+                    preferSidebarOnDesktop = true
+                )
             )
         }
     }
@@ -179,11 +188,44 @@ fun SongDetailScreen(
                         LivingAlbumHero(
                             eyebrow = strings["song"],
                             title = track.title,
-                            subtitle = "${track.artist} • ${track.album.ifBlank { "Single" }} • ${track.releaseYear ?: "—"} • ${formatDurationSeconds(track.durationSeconds)}",
+                            subtitle = "",
                             artworkUrl = track.coverUrl,
                             primaryActionLabel = strings["play"],
                             onPrimaryAction = {
                                 playerViewModel.playTrack(track, listOf(track) + state.similarTracks)
+                            },
+                            subtitleContent = {
+                                val metaStyle = MaterialTheme.typography.bodyLarge
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    if (track.artist.isNotBlank()) {
+                                        com.kenjigames.ividsmusic.ui.components.InlineTextLink(
+                                            text = track.artist,
+                                            style = metaStyle,
+                                            color = IvidsColorTokens.ChalkInk,
+                                            onClick = { onOpenArtist(track.artistId, track.artist) }
+                                        )
+                                    }
+                                    if (track.album.isNotBlank()) {
+                                        if (track.artist.isNotBlank()) {
+                                            Text("•", style = metaStyle, color = IvidsColorTokens.SlateMuted)
+                                        }
+                                        com.kenjigames.ividsmusic.ui.components.InlineTextLink(
+                                            text = track.album,
+                                            style = metaStyle,
+                                            color = IvidsColorTokens.ChalkInk,
+                                            enabled = track.albumId.isNotBlank(),
+                                            onClick = { onOpenAlbum(track.albumId) }
+                                        )
+                                    }
+                                    Text(
+                                        text = "• ${track.releaseYear ?: "—"} • ${formatDurationSeconds(track.durationSeconds)}",
+                                        style = metaStyle,
+                                        color = IvidsColorTokens.SlateMuted
+                                    )
+                                }
                             },
                             customActionsRow = {
                                 val heroActions = listOf(
@@ -222,6 +264,14 @@ fun SongDetailScreen(
                                         active = isLiked,
                                         onClick = { playerViewModel.toggleTrackLike(track) }
                                     )
+                                ) + listOfNotNull(
+                                    onOpenLyrics?.let { openLyrics ->
+                                        IvidsActionItem(
+                                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                            label = strings["lyrics"],
+                                            onClick = { openLyrics(track.id) }
+                                        )
+                                    }
                                 )
                                 IvidsActionBar(actions = heroActions, iconOnly = isCompactMobile)
                             }
@@ -262,17 +312,56 @@ fun SongDetailScreen(
                     }
                 }
 
-                item(key = "song_context_cards") {
-                    SongContextCardsSection(
-                        track = track,
-                        artist = state.artist,
-                        album = state.album,
-                        onOpenArtist = { onOpenArtist(track.artistId, track.artist) },
-                        onOpenAlbum = {
-                            if (track.albumId.isNotBlank()) onOpenAlbum(track.albumId)
-                        },
-                        modifier = Modifier.padding(horizontal = gutter)
-                    )
+                if (state.similarTracks.isNotEmpty()) {
+                    item(key = "similar_section") {
+                        TrackListSection(
+                            tracks = state.similarTracks,
+                            currentTrackId = playerState.currentTrack?.id,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            title = strings["similar_tracks"],
+                            headerHorizontalPadding = gutter,
+                            style = displayStyle,
+                            onStyleChange = { displayStyle = it }
+                        )
+                    }
+                }
+
+                if (state.artistTopTracks.isNotEmpty()) {
+                    item(key = "artist_tracks_section") {
+                        TrackListSection(
+                            tracks = state.artistTopTracks,
+                            currentTrackId = playerState.currentTrack?.id,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            title = strings.format("songs_from_artist", "artist" to track.artist),
+                            headerHorizontalPadding = gutter,
+                            style = displayStyle,
+                            onStyleChange = if (state.similarTracks.isEmpty()) { { displayStyle = it } } else null
+                        )
+                    }
+                }
+
+                if (state.albumTracks.size > 3) {
+                    item(key = "same_album_section") {
+                        TrackListSection(
+                            tracks = state.albumTracks,
+                            currentTrackId = playerState.currentTrack?.id,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            title = strings["tracks_from_same_album"],
+                            headerHorizontalPadding = gutter,
+                            style = displayStyle,
+                            onStyleChange = if (state.similarTracks.isEmpty() && state.artistTopTracks.isEmpty()) {
+                                { displayStyle = it }
+                            } else {
+                                null
+                            }
+                        )
+                    }
                 }
 
                 if (state.artistAlbums.isNotEmpty()) {
@@ -298,30 +387,6 @@ fun SongDetailScreen(
                                 }
                             }
                         }
-                    }
-                }
-
-                if (state.similarTracks.isNotEmpty()) {
-                    item(key = "similar_header") {
-                        Text(
-                            text = strings["similar_tracks"],
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = IvidsColorTokens.ChalkInk,
-                            modifier = Modifier.padding(horizontal = gutter)
-                        )
-                    }
-                    itemsIndexed(state.similarTracks, key = { idx, t -> "sim_${idx}_${t.id}" }) { idx, sim ->
-                        TrackItem(
-                            state = TrackItemState(
-                                track = sim,
-                                index = idx + 1,
-                                isCurrentlyPlaying = playerState.currentTrack?.id == sim.id,
-                                isLiked = sim.id in likedIds || sim.isLiked,
-                                isDownloaded = sim.id in downloadedIds || sim.isDownloaded
-                            ),
-                            style = TrackDisplayStyle.LIST,
-                            actions = trackActions.forTrack(sim, state.similarTracks)
-                        )
                     }
                 }
             }
@@ -374,138 +439,16 @@ private fun SongDescriptionSection(
                     label = strings["loading"]
                 )
                 is AsyncFieldState.Ready -> {
-                    val description = descriptionState.value
-                    if (isCompactMobile) {
-                        ExpandableOverflowText(
-                            text = description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IvidsColorTokens.SlateMuted,
-                            moreLabel = strings["more"],
-                            collapsedMaxLines = 3
-                        )
-                    } else {
-                        Text(
-                            text = description,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IvidsColorTokens.SlateMuted
-                        )
-                    }
-                }
-                AsyncFieldState.Empty -> Unit
-            }
-        }
-    }
-}
-
-/**
- * Displays visual navigation cards for the track's artist (with circular photo) and album
- * (with cover artwork) directly below the song description.
- */
-@Composable
-private fun SongContextCardsSection(
-    track: Track,
-    artist: Artist?,
-    album: Album?,
-    onOpenArtist: () -> Unit,
-    onOpenAlbum: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val strings = LocalStrings.current
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        SongContextCard(
-            artworkUrl = artist?.coverUrl.orEmpty(),
-            eyebrow = strings["artists"],
-            title = artist?.name?.ifBlank { track.artist } ?: track.artist,
-            subtitle = artist?.fanCount?.takeIf { it > 0L }?.let { "$it fans" } ?: strings["view_artist"],
-            isCircular = true,
-            onClick = onOpenArtist
-        )
-
-        if (track.album.isNotBlank() || album != null) {
-            val albumTitle = album?.title?.ifBlank { track.album } ?: track.album
-            val albumCover = album?.coverUrl?.ifBlank { track.coverUrl } ?: track.coverUrl
-            val albumYear = album?.releaseYear ?: track.releaseYear
-            SongContextCard(
-                artworkUrl = albumCover,
-                eyebrow = strings["albums"],
-                title = albumTitle,
-                subtitle = albumYear?.toString() ?: "",
-                isCircular = false,
-                enabled = track.albumId.isNotBlank(),
-                onClick = onOpenAlbum
-            )
-        }
-    }
-}
-
-/**
- * Renders a single borderless artist or album navigation row card inside [SongContextCardsSection].
- */
-@Composable
-private fun SongContextCard(
-    artworkUrl: String,
-    eyebrow: String,
-    title: String,
-    subtitle: String,
-    isCircular: Boolean,
-    onClick: () -> Unit,
-    enabled: Boolean = true
-) {
-    val imageShape = if (isCircular) CircleShape else RoundedCornerShape(10.dp)
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = IvidsColorTokens.GlassSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(52.dp)
-                    .clip(imageShape)
-                    .background(IvidsColorTokens.RecessedTrough),
-                contentAlignment = Alignment.Center
-            ) {
-                com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage(
-                    artworkUrl = artworkUrl,
-                    contentDescription = title,
-                    loaderSize = 24.dp,
-                    fallbackIcon = if (isCircular) Icons.Rounded.Person else Icons.Rounded.Album,
-                    fallbackIconSize = 24.dp,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = eyebrow.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IvidsColorTokens.PrimaryCyan
-                )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = IvidsColorTokens.ChalkInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (subtitle.isNotBlank()) {
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
+                    ExpandableOverflowText(
+                        text = descriptionState.value,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = IvidsColorTokens.SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        moreLabel = strings["more"],
+                        collapsedMaxLines = 3,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Justify
                     )
                 }
+                AsyncFieldState.Empty -> Unit
             }
         }
     }

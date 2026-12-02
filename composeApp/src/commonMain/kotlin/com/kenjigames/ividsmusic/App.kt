@@ -104,6 +104,8 @@ fun IvidsApp(
     val playerViewModel = remember { koin.get<PlayerViewModel>() }
 
     val homeViewModel = remember { koin.get<HomeViewModel>() }
+    val recommendedViewModel = remember { koin.get<RecommendedViewModel>() }
+    val tasteQuizViewModel = remember { koin.get<com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizViewModel>() }
     val searchViewModel by remember { lazy { koin.get<SearchViewModel>() } }
 
     val preferences by preferencesRepository.preferences.collectAsState(initial = UserPreferences())
@@ -301,11 +303,22 @@ fun IvidsApp(
                                 playerState = playerState,
                                 playerViewModel = playerViewModel,
                                 settingsViewModel = remember { koin.get<SettingsViewModel>() },
+                                tasteQuizViewModel = tasteQuizViewModel,
+                                onTasteQuizCompleted = { appliedCount ->
+                                    recommendedViewModel.refresh()
+                                    toastController.show(
+                                        strings.format("taste_quiz_saved_toast", "count" to appliedCount.toString())
+                                    )
+                                    navigator.closeSubpages()
+                                },
                                 playlists = playlists,
                                 likedIds = likedIds,
                                 toastController = toastController,
                                 onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
                                 onOpenAlbum = { id -> navigator.navigateTo(AppRoute.AlbumDetail(id)) },
+                                onOpenLyrics = { trackId, expanded ->
+                                    navigator.navigateTo(AppRoute.Lyrics(trackId, preferSidebarOnDesktop = !expanded))
+                                },
                                 onBack = onBack,
                                 onExpand = onExpand,
                                 onClose = onClose
@@ -385,6 +398,7 @@ fun IvidsApp(
                                     libraryRepository = libraryRepository,
                                     toastController = toastController,
                                     onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
+                                    onOpenAlbum = { id -> navigator.navigateTo(AppRoute.AlbumDetail(id)) },
                                     onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) }
                                 )
                             }
@@ -409,8 +423,24 @@ fun IvidsApp(
                                     onOpenGenreSearch = { genre ->
                                         searchViewModel.submitQuery(genre)
                                         navigator.navigateTo(AppRoute.Search(genre))
+                                    },
+                                    onOpenLyrics = { id ->
+                                        navigator.navigateTo(AppRoute.Lyrics(id, preferSidebarOnDesktop = false))
                                     }
                                 )
+                            }
+
+                            is AppRoute.Lyrics -> {
+                                val lyricsPage = remember(activeRoute.trackId, playerViewModel) {
+                                    com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsPage(
+                                        trackId = activeRoute.trackId,
+                                        discoveryRepository = discoveryRepository,
+                                        libraryRepository = libraryRepository,
+                                        richMetadataRepository = richMetadataRepository,
+                                        playerViewModel = playerViewModel
+                                    )
+                                }
+                                lyricsPage.Render(isSidebar = false, modifier = Modifier)
                             }
 
                             is AppRoute.Library -> LibraryScreen(
@@ -504,7 +534,7 @@ fun IvidsApp(
                             )
 
                             is AppRoute.Recommended -> RecommendedScreen(
-                                viewModel = remember { koin.get<RecommendedViewModel>() },
+                                viewModel = recommendedViewModel,
                                 playerViewModel = playerViewModel,
                                 onOpenSongDetail = { id -> navigator.navigateTo(AppRoute.SongDetail(id)) },
                                 onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
@@ -515,8 +545,29 @@ fun IvidsApp(
                                 onExploreMusic = { navigator.switchRootTab(AppRoute.Home) },
                                 playlists = playlists,
                                 libraryRepository = libraryRepository,
-                                toastController = toastController
+                                toastController = toastController,
+                                onOpenTasteQuiz = {
+                                    tasteQuizViewModel.startFreshSession()
+                                    navigator.navigateTo(AppRoute.TasteQuiz)
+                                }
                             )
+
+                            is AppRoute.TasteQuiz -> {
+                                val quizPage = remember(tasteQuizViewModel, playerViewModel, recommendedViewModel) {
+                                    com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizPage(
+                                        viewModel = tasteQuizViewModel,
+                                        playerViewModel = playerViewModel,
+                                        onCompleted = { appliedCount ->
+                                            recommendedViewModel.refresh()
+                                            toastController.show(
+                                                strings.format("taste_quiz_saved_toast", "count" to appliedCount.toString())
+                                            )
+                                            navigator.navigateBack()
+                                        }
+                                    )
+                                }
+                                quizPage.Render(isSidebar = false, modifier = Modifier)
+                            }
 
                             is AppRoute.Settings -> SettingsScreen(
                                 viewModel = remember { koin.get<SettingsViewModel>() },

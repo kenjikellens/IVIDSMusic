@@ -7,7 +7,7 @@
 ### UI & Planning
 - [Open TODOs](TODO.md): Active P1-P2 UX backlog (legacy web/Electron tasks removed).
 - [Feature & Improvement Roadmap](../FEATURES_ROADMAP.md): Full P0 (done) through P3 feature roadmap.
-- [Compose Multiplatform Screen Specifications](ui/screens.md): Adaptive shell architecture, orthogonal design tokens, and all 12 navigation routes.
+- [Compose Multiplatform Screen Specifications](ui/screens.md): Adaptive shell architecture, contextual sidebar loop, player/detail buttons, dual loaders, and all 14 navigation routes.
 
 ### Architecture & Backend Services
 - [Audio Playback Engine](architecture/audio_playback.md): Multiplatform `EngineStateMachine`, Android Media3 `ExoPlayer` + `AndroidPlaybackService`, and Desktop JavaFX Media `17.0.12` + `ProgressiveMp3StreamProxy` / `LocalHeaderProxy`.

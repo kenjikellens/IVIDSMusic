@@ -240,7 +240,7 @@ fun SettingsScreen(
         )
     }
 
-    val rowHPad = if (metrics.isCompactMobile) 16.dp else 20.dp
+    val rowHPad = 24.dp
     val (updateStatusText, updateStatusColor) = when (val upd = state.updateState) {
         is AppUpdateState.Idle -> "${strings["version"]} ${state.appVersion}" to IvidsColorTokens.SlateMuted
         is AppUpdateState.Checking -> strings[upd.statusKey] to IvidsColorTokens.ChalkInk
@@ -455,7 +455,7 @@ fun SettingsDetailScreen(
     val strings = LocalStrings.current
     val metrics = LocalLayoutMetrics.current
     val onCollapseSubpage = LocalExpandedSubpageCollapse.current
-    val rowHPad = if (metrics.isCompactMobile) 16.dp else 20.dp
+    val rowHPad = 24.dp
     val scope = rememberCoroutineScope()
     var pendingCommit by remember(section) { mutableStateOf(false) }
 

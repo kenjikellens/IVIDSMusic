@@ -16,7 +16,9 @@ import com.kenjigames.ividsmusic.ui.screens.home.HomeViewModel
 import com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel
 import com.kenjigames.ividsmusic.ui.screens.playlist.PlaylistDetailViewModel
 import com.kenjigames.ividsmusic.ui.screens.profile.ProfileViewModel
+import com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase
 import com.kenjigames.ividsmusic.ui.screens.recommended.RecommendedViewModel
+import com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizViewModel
 import com.kenjigames.ividsmusic.ui.screens.search.SearchViewModel
 import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel
@@ -77,11 +79,18 @@ fun uiModule(): Module = module {
             toastController = get()
         )
     } onClose { it?.dispose() }
+    single { BuildTasteQuizUseCase(discoveryRepository = get(), scoreRepository = get()) }
     single {
         RecommendedViewModel(
             recommendationEngine = get(),
             scoreRepository = get(),
             libraryRepository = get()
+        )
+    } onClose { it?.dispose() }
+    single {
+        TasteQuizViewModel(
+            buildQuiz = get(),
+            recommendationEngine = get()
         )
     } onClose { it?.dispose() }
     single {
@@ -107,14 +116,18 @@ fun uiModule(): Module = module {
             artistId = artistId,
             artistNameHint = artistName,
             discoveryRepository = get(),
-            recommendationEngine = get()
+            recommendationEngine = get(),
+            richMetadataRepository = get(),
+            localizationManager = get()
         )
     }
     factory { (albumId: String) ->
         AlbumViewModel(
             albumId = albumId,
             discoveryRepository = get(),
-            libraryRepository = get()
+            libraryRepository = get(),
+            richMetadataRepository = get(),
+            localizationManager = get()
         )
     }
     factory { (trackId: String) ->
@@ -123,7 +136,8 @@ fun uiModule(): Module = module {
             discoveryRepository = get(),
             libraryRepository = get(),
             richMetadataRepository = get(),
-            localizationManager = get()
+            localizationManager = get(),
+            playerViewModel = get()
         )
     }
     factory { (playlistId: Long) ->

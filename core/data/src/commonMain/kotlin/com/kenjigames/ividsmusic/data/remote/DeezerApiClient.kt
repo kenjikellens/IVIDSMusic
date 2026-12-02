@@ -24,10 +24,12 @@ import io.ktor.http.isSuccess
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.TimeSource
 
 /**
  * Ktor REST client querying the public Deezer catalog API (`https://api.deezer.com/`).
@@ -39,6 +41,8 @@ class DeezerApiClient(
     private val baseUrl: String = BASE_URL
 ) {
     private val genreMutex = Mutex()
+    private val requestMutex = Mutex()
+    private var lastRequestMark: TimeSource.Monotonic.ValueTimeMark? = null
     private val dynamicGenreIds = mutableMapOf<String, Long>()
 
     /** Fetches all available music genres dynamically from Deezer's `/genre` endpoint. */
@@ -412,6 +416,7 @@ class DeezerApiClient(
         path: String,
         crossinline builder: io.ktor.client.request.HttpRequestBuilder.() -> Unit = {}
     ): T {
+        awaitRequestSlot()
         val normalizedBase = baseUrl.trimEnd('/')
         val response = httpClient.get("$normalizedBase/$path") {
             builder()
@@ -423,6 +428,20 @@ class DeezerApiClient(
         return json.decodeFromString(body)
     }
 
+    /** Enforces a minimum interval between outgoing Deezer requests to avoid quota bursts. */
+    private suspend fun awaitRequestSlot() {
+        requestMutex.withLock {
+            val previous = lastRequestMark
+            if (previous != null) {
+                val elapsed = previous.elapsedNow().inWholeMilliseconds
+                if (elapsed < MIN_REQUEST_INTERVAL_MS) {
+                    delay(MIN_REQUEST_INTERVAL_MS - elapsed)
+                }
+            }
+            lastRequestMark = TimeSource.Monotonic.markNow()
+        }
+    }
+
     private suspend inline fun <T> runCatchingNonCancel(crossinline block: suspend () -> T): T? = try {
         block()
     } catch (cancel: CancellationException) {
@@ -431,14 +450,26 @@ class DeezerApiClient(
         null
     }
 
-    private suspend inline fun <T> safeRequest(crossinline block: suspend () -> AppResult<T>): AppResult<T> = try {
-        block()
-    } catch (cancel: CancellationException) {
-        throw cancel
-    } catch (http: DeezerHttpException) {
-        AppResult.Failure(DomainError.Network(http.message ?: "Deezer HTTP error", http.statusCode))
-    } catch (error: Exception) {
-        AppResult.Failure(DomainError.Network(error.message ?: "Deezer request failed"))
+    private suspend inline fun <T> safeRequest(crossinline block: suspend () -> AppResult<T>): AppResult<T> {
+        var attempt = 0
+        while (true) {
+            val result = try {
+                block()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (http: DeezerHttpException) {
+                AppResult.Failure(DomainError.Network(http.message ?: "Deezer HTTP error", http.statusCode))
+            } catch (error: Exception) {
+                AppResult.Failure(DomainError.Network(error.message ?: "Deezer request failed"))
+            }
+            val code = ((result as? AppResult.Failure)?.error as? DomainError.Network)?.statusCode
+            if ((code == QUOTA_ERROR_CODE || code == HTTP_TOO_MANY_REQUESTS) && attempt < MAX_QUOTA_RETRIES) {
+                attempt++
+                delay(QUOTA_RETRY_BASE_MS * attempt)
+                continue
+            }
+            return result
+        }
     }
 
     private class DeezerHttpException(val statusCode: Int, message: String) : Exception(message)
@@ -446,6 +477,11 @@ class DeezerApiClient(
     companion object {
         const val BASE_URL = "https://api.deezer.com"
         private const val CATEGORY_ROW_LIMIT = 12
+        private const val MIN_REQUEST_INTERVAL_MS = 110L
+        private const val QUOTA_ERROR_CODE = 4
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val MAX_QUOTA_RETRIES = 2
+        private const val QUOTA_RETRY_BASE_MS = 650L
         private val WHITESPACE_REGEX = Regex("\\s+")
         val GENRE_IDS: Map<String, Int> = mapOf(
             "Pop" to 132,

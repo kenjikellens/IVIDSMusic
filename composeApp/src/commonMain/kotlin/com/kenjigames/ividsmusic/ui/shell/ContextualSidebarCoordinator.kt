@@ -64,6 +64,16 @@ class ContextualSidebarCoordinator {
     }
 
     /**
+     * Displays [route] in the companion sidebar for the current owner route without closing or
+     * replacing the expanded main screen.
+     */
+    fun openInCompanionSidebar(route: AppRoute) {
+        if (ownerRoute == null) return
+        dismissedForOwner = false
+        _companionTarget.value = ContextualSidebarTarget(route)
+    }
+
+    /**
      * Dismisses the companion sidebar for the current owner route until navigation changes or a track is selected.
      */
     fun dismiss() {

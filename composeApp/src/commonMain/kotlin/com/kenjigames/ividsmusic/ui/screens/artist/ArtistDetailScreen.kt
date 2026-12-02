@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +48,7 @@ import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import com.kenjigames.ividsmusic.ui.components.TrackItem
 import com.kenjigames.ividsmusic.ui.components.TrackItemState
+import com.kenjigames.ividsmusic.ui.components.TrackListSection
 import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
@@ -77,6 +82,7 @@ fun ArtistDetailScreen(
     val state by viewModel.uiState.collectAsState()
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
+    var displayStyle by remember { mutableStateOf(TrackDisplayStyle.LIST) }
     val gutter = ividsContentHorizontalPadding()
     val coordinator = com.kenjigames.ividsmusic.ui.shell.LocalContextualSidebarCoordinator.current
     val playlistModal = rememberTrackPlaylistModalState(playlists, libraryRepository, toastController)
@@ -187,6 +193,34 @@ fun ArtistDetailScreen(
                     }
                 }
 
+                if (state.descriptionState !is com.kenjigames.ividsmusic.ui.state.AsyncFieldState.Empty) {
+                    item(key = "artist_description") {
+                        com.kenjigames.ividsmusic.ui.components.EditorialDescriptionCard(
+                            title = strings["description"],
+                            descriptionState = state.descriptionState,
+                            loadingLabel = strings["loading"],
+                            moreLabel = strings["more"],
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = gutter)
+                        )
+                    }
+                }
+
+                if (state.topTracks.isNotEmpty()) {
+                    item(key = "artist_tracks_section") {
+                        TrackListSection(
+                            tracks = state.topTracks,
+                            currentTrackId = playerState.currentTrack?.id,
+                            likedIds = likedIds,
+                            downloadedIds = downloadedIds,
+                            trackActions = trackActions,
+                            title = strings.format("songs_from_artist", "artist" to artist.name),
+                            headerHorizontalPadding = gutter,
+                            style = displayStyle,
+                            onStyleChange = { displayStyle = it }
+                        )
+                    }
+                }
+
                 if (state.albums.isNotEmpty()) {
                     item(key = "artist_albums") {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -206,57 +240,6 @@ fun ArtistDetailScreen(
                                         subtitle = album.releaseYear?.toString() ?: album.artist,
                                         artworkUrl = album.coverUrl,
                                         onClick = { onOpenAlbum(album.id) }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (state.topTracks.isNotEmpty()) {
-                    item(key = "popular_header") {
-                        Text(
-                            text = strings.format("popular_songs_from_artist", "artist" to artist.name),
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = IvidsColorTokens.ChalkInk,
-                            modifier = Modifier.padding(horizontal = gutter)
-                        )
-                    }
-                    itemsIndexed(state.topTracks, key = { idx, t -> "at_${idx}_${t.id}" }) { idx, track ->
-                        TrackItem(
-                            state = TrackItemState(
-                                track = track,
-                                index = idx + 1,
-                                isCurrentlyPlaying = playerState.currentTrack?.id == track.id,
-                                isLiked = track.id in likedIds || track.isLiked,
-                                isDownloaded = track.id in downloadedIds || track.isDownloaded
-                            ),
-                            style = TrackDisplayStyle.LIST,
-                            actions = trackActions.forTrack(track, state.topTracks)
-                        )
-                    }
-                }
-
-                if (state.relatedArtists.isNotEmpty()) {
-                    item(key = "related_artists") {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            Text(
-                                text = strings["top_artists"],
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = IvidsColorTokens.ChalkInk,
-                                modifier = Modifier.padding(horizontal = gutter)
-                            )
-                            IvidsCarouselRow(
-                                contentPadding = PaddingValues(horizontal = gutter),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(state.relatedArtists, key = { "ra_${it.id}" }) { peer ->
-                                    MusicCard(
-                                        title = peer.name,
-                                        subtitle = strings["artists"],
-                                        artworkUrl = peer.coverUrl,
-                                        isCircular = true,
-                                        onClick = { onOpenArtist(peer.id, peer.name) }
                                     )
                                 }
                             }

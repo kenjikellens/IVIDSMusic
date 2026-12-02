@@ -33,6 +33,12 @@ class CompositeMusicDiscoveryRepository(
     private val cacheMutex = Mutex()
     private val inFlightMutex = Mutex()
     private val inFlightRequests = LinkedHashMap<String, CompletableDeferred<AppResult<Any>>>()
+    private val trackSeedCache = object : LinkedHashMap<String, Track>(MAX_TRACK_SEEDS + 1, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Track>?): Boolean =
+            size > MAX_TRACK_SEEDS
+    }
+    @kotlin.concurrent.Volatile
+    private var trackSeedIndex: Map<String, Track> = emptyMap()
     private val cache = object : LinkedHashMap<String, CacheEntry>(MAX_CACHE_ENTRIES + 1, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CacheEntry>?): Boolean =
             size > MAX_CACHE_ENTRIES
@@ -313,9 +319,19 @@ class CompositeMusicDiscoveryRepository(
         }
     }
 
+    /**
+     * Returns an already-indexed [Track] snapshot for [trackId] from memory without network I/O.
+     */
+    override fun findCachedTrack(trackId: String): Track? =
+        if (trackId.isBlank()) null else trackSeedIndex[trackId]
+
     /** Clears all cached remote discovery responses so subsequent Home and Search loads fetch fresh tracks. */
     override suspend fun clearCache() {
-        cacheMutex.withLock { cache.clear() }
+        cacheMutex.withLock {
+            cache.clear()
+            trackSeedCache.clear()
+            trackSeedIndex = emptyMap()
+        }
     }
 
     @Suppress("UNCHECKED_CAST")
@@ -351,6 +367,7 @@ class CompositeMusicDiscoveryRepository(
             if (result is AppResult.Success) {
                 cacheMutex.withLock {
                     cache[key] = CacheEntry(value = result.data as Any, storedAtMs = clockMs())
+                    indexTrackSeedsLocked(result.data)
                 }
             }
             deferred.complete(result as AppResult<Any>)
@@ -371,6 +388,40 @@ class CompositeMusicDiscoveryRepository(
         }
     }
 
+    /**
+     * Indexes any [Track] instances inside [payload] into [trackSeedCache] and publishes a
+     * lock-free immutable snapshot in [trackSeedIndex] while holding [cacheMutex].
+     */
+    private fun indexTrackSeedsLocked(payload: Any?) {
+        val tracks = when (payload) {
+            is Track -> listOf(payload)
+            is AlbumDetails -> payload.tracks
+            is ArtistDetails -> payload.topTracks
+            is SearchOverview -> payload.songs
+            is List<*> -> payload.flatMap { element ->
+                when (element) {
+                    is Track -> listOf(element)
+                    is CategoryRow -> element.tracks
+                    else -> emptyList()
+                }
+            }
+            else -> emptyList()
+        }
+        if (tracks.isEmpty()) return
+        var changed = false
+        for (track in tracks) {
+            if (track.id.isBlank()) continue
+            val existing = trackSeedCache[track.id]
+            if (existing == null || (track.genres.isNotEmpty() || existing.genres.isEmpty())) {
+                trackSeedCache[track.id] = track
+                changed = true
+            }
+        }
+        if (changed) {
+            trackSeedIndex = trackSeedCache.toMap()
+        }
+    }
+
     private data class CacheEntry(
         val value: Any,
         val storedAtMs: Long
@@ -379,6 +430,7 @@ class CompositeMusicDiscoveryRepository(
     companion object {
         const val DEFAULT_CACHE_TTL_MS = 15 * 60 * 1000L
         private const val MAX_CACHE_ENTRIES = 200
+        private const val MAX_TRACK_SEEDS = 500
         private val WHITESPACE_REGEX = Regex("\\s+")
         private const val CROSS_CHART_CONSENSUS_BONUS = 15
     }

@@ -88,6 +88,12 @@ interface MusicDiscoveryRepository {
     /** Retrieves popular chart tracks associated with [genreName] up to [limit] items. */
     suspend fun getGenreTracks(genreName: String, limit: Int = 20): AppResult<List<Track>>
 
+    /**
+     * Returns an already-cached [Track] snapshot for [trackId] without network I/O, or `null` when
+     * no discovery response has indexed that track yet.
+     */
+    fun findCachedTrack(trackId: String): Track? = null
+
     /** Clears any cached remote discovery responses so subsequent fetches pull fresh data. */
     suspend fun clearCache() {}
 

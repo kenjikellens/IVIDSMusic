@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
@@ -64,7 +65,9 @@ internal fun DesktopPlayerDeck(
     onToggleQueue: () -> Unit,
     onOpenArtist: (String, String) -> Unit,
     onOpenSongDetail: (String) -> Unit,
-    playerViewModel: PlayerViewModel
+    playerViewModel: PlayerViewModel,
+    lyricsOpen: Boolean = false,
+    onOpenLyrics: (String) -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val track = playerState.currentTrack
@@ -184,20 +187,6 @@ internal fun DesktopPlayerDeck(
                         }
                     }
                 }
-                if (track != null) {
-                    IvidsIconButton(onClick = playerViewModel::toggleLikeCurrent, size = 34.dp) {
-                        Icon(
-                            imageVector = if (playerState.isCurrentLiked) {
-                                Icons.Rounded.Favorite
-                            } else {
-                                Icons.Rounded.FavoriteBorder
-                            },
-                            contentDescription = strings["like"],
-                            tint = if (playerState.isCurrentLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
             }
 
             PlaybackTransportControls(
@@ -226,12 +215,36 @@ internal fun DesktopPlayerDeck(
             )
 
             Row(
-                modifier = Modifier.weight(0.34f).widthIn(min = 180.dp),
+                modifier = Modifier
+                    .weight(0.36f)
+                    .widthIn(min = 240.dp)
+                    .padding(end = 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)
             ) {
                 if (track != null) {
-                    IvidsIconButton(onClick = { playerViewModel.downloadCurrent() }, size = 34.dp) {
+                    IvidsIconButton(
+                        onClick = playerViewModel::toggleLikeCurrent,
+                        size = 34.dp,
+                        hoverStyle = if (playerState.isCurrentLiked) IvidsHoverStyle.DESTRUCTIVE else IvidsHoverStyle.NEUTRAL,
+                        tooltip = strings["like"]
+                    ) {
+                        Icon(
+                            imageVector = if (playerState.isCurrentLiked) {
+                                Icons.Rounded.Favorite
+                            } else {
+                                Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = strings["like"],
+                            tint = if (playerState.isCurrentLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    IvidsIconButton(
+                        onClick = { playerViewModel.downloadCurrent() },
+                        size = 34.dp,
+                        tooltip = if (playerState.isCurrentDownloaded) strings["saved_offline"] else strings["download_track"]
+                    ) {
                         Icon(
                             imageVector = if (playerState.isCurrentDownloaded) {
                                 Icons.Rounded.DownloadDone
@@ -243,7 +256,11 @@ internal fun DesktopPlayerDeck(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IvidsIconButton(onClick = { onOpenSongDetail(track.id) }, size = 34.dp) {
+                    IvidsIconButton(
+                        onClick = { onOpenSongDetail(track.id) },
+                        size = 34.dp,
+                        tooltip = strings["more_info"]
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.Info,
                             contentDescription = strings["more_info"],
@@ -251,16 +268,29 @@ internal fun DesktopPlayerDeck(
                             modifier = Modifier.size(18.dp)
                         )
                     }
+                    IvidsIconButton(
+                        onClick = { onOpenLyrics(track.id) },
+                        size = 34.dp,
+                        hoverStyle = if (lyricsOpen) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+                        tooltip = strings["lyrics"]
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lyrics,
+                            contentDescription = strings["lyrics"],
+                            tint = if (lyricsOpen) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
                 IvidsIconButton(
                     onClick = onToggleQueue,
                     size = 34.dp,
-                    hoverStyle = if (queueOpen) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+                    hoverStyle = if (queueOpen) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+                    tooltip = strings["queue"]
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                        contentDescription = strings["queue"],
+                    com.kenjigames.ividsmusic.ui.components.IvidsQueueClockIcon(
                         tint = if (queueOpen) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
+                        contentDescription = strings["queue"],
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -268,7 +298,8 @@ internal fun DesktopPlayerDeck(
                 IvidsIconButton(
                     onClick = playerViewModel::toggleMute,
                     size = 34.dp,
-                    hoverStyle = if (soundActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+                    hoverStyle = if (soundActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+                    tooltip = strings["volume"]
                 ) {
                     Icon(
                         imageVector = if (playerState.isMuted) {
@@ -285,7 +316,7 @@ internal fun DesktopPlayerDeck(
                     value = playerState.volume,
                     onValueChange = playerViewModel::setVolume,
                     valueRange = 0f..1f,
-                    modifier = Modifier.widthIn(min = 64.dp, max = 96.dp).fillMaxWidth(0.45f)
+                    modifier = Modifier.widthIn(min = 96.dp, max = 148.dp).fillMaxWidth(0.55f)
                 )
             }
         }

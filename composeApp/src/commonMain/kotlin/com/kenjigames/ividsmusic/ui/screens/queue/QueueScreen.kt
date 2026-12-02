@@ -177,7 +177,7 @@ internal fun QueueContentPanel(
             val upNextEntries = playerState.queue.mapIndexed { idx, track -> idx to track }
                 .filter { (idx, _) -> idx != activeIndex }
 
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (nowPlayingTrack != null) {
                     item(key = "q_hdr_now") {
                         Text(
