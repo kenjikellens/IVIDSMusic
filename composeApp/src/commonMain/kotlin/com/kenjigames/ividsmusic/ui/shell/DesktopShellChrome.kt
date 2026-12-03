@@ -59,8 +59,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -98,6 +102,7 @@ import org.jetbrains.compose.resources.painterResource
  * Pure neutral dark borderless sidebar navigation rail rendered on Desktop (`>= 600dp`) and Android TV,
  * including a scrollable Spotify-style playlists section when expanded.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun SidebarNavigationRail(
     currentRoute: AppRoute,
@@ -108,7 +113,8 @@ internal fun SidebarNavigationRail(
     likedCount: Int = 0,
     onOpenLikedSongs: () -> Unit = {},
     onOpenPlaylist: (Long) -> Unit = {},
-    onCreatePlaylist: () -> Unit = {}
+    onCreatePlaylist: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val primaryEntries = remember {
@@ -128,11 +134,13 @@ internal fun SidebarNavigationRail(
     }
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
             .width(if (expanded) 236.dp else 78.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
+            .focusGroup()
+            .focusRestorer()
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
@@ -417,6 +425,7 @@ private fun SidebarNavButton(
  * Frameless Desktop & TV header anchoring back navigation on the far left and keeping the 440dp
  * search pill centered via [onBack], [onSearchQueryChange], and [onSearchSubmit].
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopTopBar(
     canNavigateBack: Boolean,
@@ -448,6 +457,8 @@ internal fun DesktopTopBar(
             .fillMaxWidth()
             .height(68.dp)
             .padding(horizontal = 24.dp)
+            .focusGroup()
+            .focusRestorer()
     ) {
         if (canNavigateBack) {
             IvidsIconButton(
@@ -623,6 +634,7 @@ internal fun DesktopSubpageHeaderBar(
  * Right-hand docked drawer hosting Desktop subpages (`SettingsDetail`, `AlbumDetail`, `ArtistDetail`,
  * `SongDetail`, `PlaylistDetail`) with immediate inline Back, Expand-to-full-view, and Close buttons.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopSubpageSideSheet(
     sheetWidth: androidx.compose.ui.unit.Dp,
@@ -631,6 +643,10 @@ internal fun DesktopSubpageSideSheet(
     onClose: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val sideSheetFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { sideSheetFocusRequester.requestFocus() }
+    }
     val sideSheetMetrics = remember {
         IvidsLayoutMetrics(
             isCompactMobile = true,
@@ -653,7 +669,14 @@ internal fun DesktopSubpageSideSheet(
             )
     ) {
         VerticalDivider(thickness = 1.dp, color = IvidsColorTokens.HairlineSubtle)
-        Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .focusRequester(sideSheetFocusRequester)
+                .focusGroup()
+                .focusRestorer()
+        ) {
             DesktopSubpageHeaderBar(
                 onBack = onBack,
                 onExpand = onExpand,

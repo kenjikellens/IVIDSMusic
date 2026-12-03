@@ -2,6 +2,7 @@ package com.kenjigames.ividsmusic.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,9 +52,13 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -111,6 +116,7 @@ import kotlinx.coroutines.launch
  * Floating rounded Hero-style right sidebar card displayed on Desktop/TV for contextual subpages,
  * wrapping [BlurredArtworkBackdrop] across the entire container with 16dp edge margins and 24dp corners.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopFloatingSubpageCard(
     sheetWidth: Dp,
@@ -120,6 +126,10 @@ internal fun DesktopFloatingSubpageCard(
     onClose: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val cardFocusRequester = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        runCatching { cardFocusRequester.requestFocus() }
+    }
     val sideCardMetrics = remember {
         IvidsLayoutMetrics(
             isCompactMobile = true,
@@ -148,7 +158,14 @@ internal fun DesktopFloatingSubpageCard(
                     onClick = {}
                 )
         ) {
-            Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(24.dp))) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(24.dp))
+                    .focusRequester(cardFocusRequester)
+                    .focusGroup()
+                    .focusRestorer()
+            ) {
                 BlurredArtworkBackdrop(
                     artworkUrl = artworkUrl,
                     tintColor = null,

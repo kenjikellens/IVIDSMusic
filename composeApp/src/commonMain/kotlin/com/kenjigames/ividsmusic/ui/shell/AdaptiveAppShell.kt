@@ -14,6 +14,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -42,8 +43,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -264,12 +270,21 @@ fun AdaptiveAppShell(
                     val companionTarget by companionCoordinator.companionTarget.collectAsState()
                     var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
                     var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
+                    val railFocusRequester = remember { FocusRequester() }
+                    val contentFocusRequester = remember { FocusRequester() }
+                    val deckFocusRequester = remember { FocusRequester() }
                     val subpageExpanded = when {
                         activeSubpage == null -> false
                         userExpandedSeq == navigationSeq -> true
                         userCollapsedSeq == navigationSeq -> false
                         else -> (activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop) ||
                             (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
+                    }
+
+                    LaunchedEffect(shellMode) {
+                        if (shellMode == ShellMode.TV) {
+                            runCatching { contentFocusRequester.requestFocus() }
+                        }
                     }
 
                     BoxWithConstraints(
@@ -291,6 +306,7 @@ fun AdaptiveAppShell(
 
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                @OptIn(ExperimentalComposeUiApi::class)
                                 SidebarNavigationRail(
                                     currentRoute = currentRoute,
                                     expanded = isExpandedRail,
@@ -300,7 +316,13 @@ fun AdaptiveAppShell(
                                     likedCount = likedCount,
                                     onOpenLikedSongs = onOpenLikedSongs,
                                     onOpenPlaylist = onOpenPlaylist,
-                                    onCreatePlaylist = onCreatePlaylist
+                                    onCreatePlaylist = onCreatePlaylist,
+                                    modifier = Modifier
+                                        .focusRequester(railFocusRequester)
+                                        .focusProperties {
+                                            right = contentFocusRequester
+                                            down = deckFocusRequester
+                                        }
                                 )
                                 VerticalDivider(
                                     thickness = 1.dp,
@@ -321,7 +343,20 @@ fun AdaptiveAppShell(
                                             onBack = { navigator.navigateBack() },
                                             onSearchSubmit = onHeaderSearchSubmit
                                         )
-                                        Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
+                                        @OptIn(ExperimentalComposeUiApi::class)
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxWidth()
+                                                .clipToBounds()
+                                                .focusRequester(contentFocusRequester)
+                                                .focusGroup()
+                                                .focusRestorer()
+                                                .focusProperties {
+                                                    left = railFocusRequester
+                                                    down = deckFocusRequester
+                                                }
+                                        ) {
                                             if (activeSubpage != null && subpageExpanded) {
                                                 CompositionLocalProvider(
                                                     LocalExpandedSubpageCollapse provides {
@@ -428,6 +463,9 @@ fun AdaptiveAppShell(
                                 playerViewModel = playerViewModel,
                                 queueOpen = currentRoute is AppRoute.Queue,
                                 lyricsOpen = currentRoute is AppRoute.Lyrics,
+                                modifier = Modifier
+                                    .focusRequester(deckFocusRequester)
+                                    .focusProperties { up = contentFocusRequester },
                                 onToggleQueue = {
                                     if (currentRoute is AppRoute.Queue) {
                                         navigator.closeSubpages()
@@ -531,7 +569,8 @@ private fun DesktopPlayerHost(
     onToggleQueue: () -> Unit,
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
     onOpenSongDetail: (trackId: String) -> Unit,
-    onOpenLyrics: (trackId: String) -> Unit
+    onOpenLyrics: (trackId: String) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
     DesktopPlayerDeck(
@@ -542,7 +581,8 @@ private fun DesktopPlayerHost(
         onOpenArtist = onOpenArtist,
         onOpenSongDetail = onOpenSongDetail,
         onOpenLyrics = onOpenLyrics,
-        playerViewModel = playerViewModel
+        playerViewModel = playerViewModel,
+        modifier = modifier
     )
 }
 

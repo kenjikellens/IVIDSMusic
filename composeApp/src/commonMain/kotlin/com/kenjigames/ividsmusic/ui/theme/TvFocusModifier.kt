@@ -17,31 +17,40 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
  * Adds D-pad / keyboard focus handling with a crisp 2dp PrimaryCyan focus border, subtle
  * OceanAccent elevation glow, and gentle focus scale when running in TV mode or keyboard nav.
+ *
+ * By default [addFocusableNode] is false because callers pair this modifier with `clickable` or
+ * `Surface(onClick = ...)` which already own the underlying focus target.
  */
 fun Modifier.tvFocusable(
     enabled: Boolean = true,
     shape: Shape = RoundedCornerShape(14.dp),
     borderWidth: Dp = 2.dp,
     scaleOnFocus: Float = 1.03f,
+    addFocusableNode: Boolean = false,
     onFocused: (() -> Unit)? = null
 ): Modifier = composed {
+    if (!enabled) return@composed this
     val isTv = LocalIsTvMode.current
-    if (!isTv || !enabled) return@composed this
+    val isKeyboardInput = LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val showFocusRing = isTv || isKeyboardInput
 
     var isFocused by remember { mutableStateOf(false) }
+    val showFocusedState = showFocusRing && isFocused
 
     val scale by animateFloatAsState(
-        targetValue = if (isFocused) scaleOnFocus else 1f,
+        targetValue = if (showFocusedState) scaleOnFocus else 1f,
         animationSpec = tween(durationMillis = 150),
         label = "TvFocusScale"
     )
-    val borderColor = if (isFocused) IvidsColorTokens.PrimaryCyan else Color.Transparent
+    val borderColor = if (showFocusedState) IvidsColorTokens.PrimaryCyan else Color.Transparent
 
     this
         .graphicsLayer {
@@ -49,7 +58,7 @@ fun Modifier.tvFocusable(
             scaleY = scale
         }
         .then(
-            if (isFocused) {
+            if (showFocusedState) {
                 Modifier.shadow(
                     elevation = 14.dp,
                     shape = shape,
@@ -67,5 +76,5 @@ fun Modifier.tvFocusable(
                 onFocused?.invoke()
             }
         }
-        .focusable(enabled = true)
+        .then(if (addFocusableNode) Modifier.focusable(enabled = true) else Modifier)
 }

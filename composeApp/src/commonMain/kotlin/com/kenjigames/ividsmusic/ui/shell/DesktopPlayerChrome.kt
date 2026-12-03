@@ -2,6 +2,7 @@ package com.kenjigames.ividsmusic.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,9 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +61,7 @@ import com.kenjigames.ividsmusic.ui.theme.tvFocusable
  * Persistent 88dp hi-fi player deck across Desktop and Android TV featuring blurred cover-artwork
  * backdrop, shared [PlaybackTransportControls], and volume/queue utility controls.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopPlayerDeck(
     playerState: PlayerUiState,
@@ -67,18 +71,21 @@ internal fun DesktopPlayerDeck(
     onOpenSongDetail: (String) -> Unit,
     playerViewModel: PlayerViewModel,
     lyricsOpen: Boolean = false,
-    onOpenLyrics: (String) -> Unit = {}
+    onOpenLyrics: (String) -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val track = playerState.currentTrack
     val hasPlayable = track != null || playerState.queue.isNotEmpty()
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .height(88.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
+            .focusGroup()
+            .focusRestorer()
     ) {
         if (track != null) {
             BlurredArtworkBackdrop(
