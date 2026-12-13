@@ -106,7 +106,7 @@ fun IvidsApp(
     val playerViewModel = remember { koin.get<PlayerViewModel>() }
 
     val homeViewModel = remember { koin.get<HomeViewModel>() }
-    val recommendedViewModel = remember { koin.get<RecommendedViewModel>() }
+    val recommendedViewModel by remember { lazy { koin.get<RecommendedViewModel>() } }
     val tasteQuizViewModel = remember { koin.get<com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizViewModel>() }
     val searchViewModel by remember { lazy { koin.get<SearchViewModel>() } }
 

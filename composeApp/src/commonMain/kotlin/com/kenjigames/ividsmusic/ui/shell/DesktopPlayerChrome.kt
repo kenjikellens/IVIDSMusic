@@ -114,7 +114,7 @@ internal fun DesktopPlayerDeck(
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
-                modifier = Modifier.weight(0.32f),
+                modifier = Modifier.weight(0.29f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -240,7 +240,7 @@ internal fun DesktopPlayerDeck(
 
             Row(
                 modifier = Modifier
-                    .weight(0.30f)
+                    .weight(0.33f)
                     .padding(end = if (isTvMode) 4.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)
@@ -263,33 +263,35 @@ internal fun DesktopPlayerDeck(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IvidsIconButton(
-                        onClick = { playerViewModel.downloadCurrent() },
-                        size = 34.dp,
-                        tooltip = if (playerState.isCurrentDownloaded) strings["saved_offline"] else strings["download_track"]
-                    ) {
-                        Icon(
-                            imageVector = if (playerState.isCurrentDownloaded) {
-                                Icons.Rounded.DownloadDone
-                            } else {
-                                Icons.Rounded.Download
-                            },
-                            contentDescription = strings["download_track"],
-                            tint = if (playerState.isCurrentDownloaded) IvidsColorTokens.SuccessMint else IvidsColorTokens.SlateMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                    IvidsIconButton(
-                        onClick = { onOpenSongDetail(track.id) },
-                        size = 34.dp,
-                        tooltip = strings["more_info"]
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Info,
-                            contentDescription = strings["more_info"],
-                            tint = IvidsColorTokens.SlateMuted,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (!isTvMode) {
+                        IvidsIconButton(
+                            onClick = { playerViewModel.downloadCurrent() },
+                            size = 34.dp,
+                            tooltip = if (playerState.isCurrentDownloaded) strings["saved_offline"] else strings["download_track"]
+                        ) {
+                            Icon(
+                                imageVector = if (playerState.isCurrentDownloaded) {
+                                    Icons.Rounded.DownloadDone
+                                } else {
+                                    Icons.Rounded.Download
+                                },
+                                contentDescription = strings["download_track"],
+                                tint = if (playerState.isCurrentDownloaded) IvidsColorTokens.SuccessMint else IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        IvidsIconButton(
+                            onClick = { onOpenSongDetail(track.id) },
+                            size = 34.dp,
+                            tooltip = strings["more_info"]
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = strings["more_info"],
+                                tint = IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     IvidsIconButton(
                         onClick = { onOpenLyrics(track.id) },

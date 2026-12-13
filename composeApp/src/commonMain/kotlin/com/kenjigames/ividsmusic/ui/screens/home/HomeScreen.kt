@@ -60,6 +60,7 @@ import com.kenjigames.ividsmusic.ui.components.rememberTrackActionsFactory
 import com.kenjigames.ividsmusic.ui.components.rememberTrackPlaylistModalState
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
+import com.kenjigames.ividsmusic.ui.shell.TvImmersiveHero
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 
@@ -175,16 +176,23 @@ fun HomeScreen(
         )
     }
 
+    val effectiveTrackStyle = if (metrics.isTvMode) TrackDisplayStyle.CARD else state.trackDisplayStyle
+
     FramedScreenContainer(
         modifier = modifier.fillMaxSize()
     ) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = if (metrics.isCompactMobile) 14.dp else 18.dp,
+                top = when {
+                    metrics.isTvMode && !state.isHeroDismissed -> 0.dp
+                    metrics.isTvMode -> 52.dp + metrics.tvOverscanVertical
+                    metrics.isCompactMobile -> 14.dp
+                    else -> 18.dp
+                },
                 bottom = metrics.contentBottomClearance
             ),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 18.dp else 24.dp)
+            verticalArrangement = Arrangement.spacedBy(if (metrics.isCompactMobile) 18.dp else 22.dp)
         ) {
             if (!state.isHeroDismissed) {
                 item(key = "hero") {
@@ -194,66 +202,92 @@ fun HomeScreen(
                     } else {
                         strings["welcome_desc"]
                     }
-                    LivingAlbumHero(
-                        eyebrow = if (state.isPersonalizedHero) strings["picked_for_you"] else strings["trending_header"],
-                        title = hero?.title ?: strings["welcome_title"],
-                        subtitle = heroSubtitle,
-                        artworkUrl = hero?.coverUrl,
-                        primaryActionLabel = if (hero != null) strings["play"] else strings["start_listening"],
-                        onPrimaryAction = {
-                            if (hero != null) {
-                                val heroQueue = state.personalizedMix.ifEmpty {
-                                    state.genreSections.firstOrNull()?.tracks ?: listOf(hero)
-                                }
-                                onPlayTrack(hero, heroQueue)
-                            } else {
-                                onExploreTrends()
+                    val primaryLabel = if (hero != null) strings["play"] else strings["start_listening"]
+                    val onPrimary: () -> Unit = {
+                        if (hero != null) {
+                            val heroQueue = state.personalizedMix.ifEmpty {
+                                state.genreSections.firstOrNull()?.tracks ?: listOf(hero)
                             }
-                        },
-                        secondaryActionLabel = if (hero != null && playerViewModel != null) {
-                            strings["add_to_queue"]
+                            onPlayTrack(hero, heroQueue)
                         } else {
-                            strings["explore_trends"]
-                        },
-                        onSecondaryAction = if (hero != null && playerViewModel != null) {
-                            { playerViewModel.enqueueLast(hero) }
-                        } else {
-                            onExploreTrends
-                        },
-                        onDismiss = viewModel::dismissHero,
-                        compact = true,
-                        trailingActions = if (hero != null && playerViewModel != null) {
-                            {
-                                val isLiked = hero.id in likedIds || hero.isLiked
-                                IvidsIconButton(
-                                    onClick = { playerViewModel.toggleTrackLike(hero) },
-                                    size = 38.dp
-                                ) {
-                                    Icon(
-                                        imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                                        contentDescription = strings["like"],
-                                        tint = if (isLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
+                            onExploreTrends()
+                        }
+                    }
+                    val secondaryLabel = if (hero != null && playerViewModel != null) {
+                        strings["add_to_queue"]
+                    } else if (!metrics.isTvMode) {
+                        strings["explore_trends"]
+                    } else {
+                        null
+                    }
+                    val onSecondary: (() -> Unit)? = if (hero != null && playerViewModel != null) {
+                        { playerViewModel.enqueueLast(hero) }
+                    } else if (!metrics.isTvMode) {
+                        onExploreTrends
+                    } else {
+                        null
+                    }
+                    val heroTrailing: (@Composable () -> Unit)? = if (hero != null && playerViewModel != null) {
+                        {
+                            val isLiked = hero.id in likedIds || hero.isLiked
+                            IvidsIconButton(
+                                onClick = { playerViewModel.toggleTrackLike(hero) },
+                                size = if (metrics.isTvMode) 44.dp else 38.dp
+                            ) {
+                                Icon(
+                                    imageVector = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    contentDescription = strings["like"],
+                                    tint = if (isLiked) IvidsColorTokens.DangerCoral else IvidsColorTokens.ChalkInk,
+                                    modifier = Modifier.size(if (metrics.isTvMode) 22.dp else 20.dp)
+                                )
                             }
-                        } else {
-                            null
-                        },
-                        modifier = Modifier.padding(horizontal = sidePad)
-                    )
+                        }
+                    } else {
+                        null
+                    }
+
+                    if (metrics.isTvMode) {
+                        TvImmersiveHero(
+                            title = hero?.title ?: strings["welcome_title"],
+                            subtitle = heroSubtitle,
+                            artworkUrl = hero?.coverUrl,
+                            primaryActionLabel = primaryLabel,
+                            onPrimaryAction = onPrimary,
+                            secondaryActionLabel = secondaryLabel,
+                            onSecondaryAction = onSecondary,
+                            trailingActions = heroTrailing
+                        )
+                    } else {
+                        LivingAlbumHero(
+                            eyebrow = if (state.isPersonalizedHero) strings["picked_for_you"] else strings["trending_header"],
+                            title = hero?.title ?: strings["welcome_title"],
+                            subtitle = heroSubtitle,
+                            artworkUrl = hero?.coverUrl,
+                            primaryActionLabel = primaryLabel,
+                            onPrimaryAction = onPrimary,
+                            secondaryActionLabel = secondaryLabel,
+                            onSecondaryAction = onSecondary,
+                            onDismiss = viewModel::dismissHero,
+                            compact = true,
+                            trailingActions = heroTrailing,
+                            modifier = Modifier.padding(horizontal = sidePad)
+                        )
+                    }
                 }
             }
 
-            item(key = "home_controls") {
-                HomeTopControlsBar(
-                    genres = state.genres,
-                    isLoading = state.isLoading,
-                    selectedStyle = state.trackDisplayStyle,
-                    sidePad = sidePad,
-                    onOpenGenre = onOpenGenre,
-                    onSelectStyle = viewModel::setTrackDisplayStyle
-                )
+            if (!metrics.isTvMode || state.genres.isNotEmpty()) {
+                item(key = "home_controls") {
+                    HomeTopControlsBar(
+                        genres = state.genres,
+                        isLoading = state.isLoading,
+                        selectedStyle = state.trackDisplayStyle,
+                        showStyleSwitcher = !metrics.isTvMode,
+                        sidePad = sidePad,
+                        onOpenGenre = onOpenGenre,
+                        onSelectStyle = viewModel::setTrackDisplayStyle
+                    )
+                }
             }
 
             if (state.errorMessage != null && state.genreSections.isEmpty()) {
@@ -305,7 +339,7 @@ fun HomeScreen(
                         HomeTrackCollection(
                             sectionId = "recent",
                             tracks = recentTracks,
-                            style = state.trackDisplayStyle,
+                            style = effectiveTrackStyle,
                             sidePad = sidePad,
                             itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
                             likedIds = likedIds,
@@ -328,7 +362,7 @@ fun HomeScreen(
                         HomeTrackCollection(
                             sectionId = "picked_for_you",
                             tracks = state.personalizedMix,
-                            style = state.trackDisplayStyle,
+                            style = effectiveTrackStyle,
                             sidePad = sidePad,
                             itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
                             likedIds = likedIds,
@@ -351,7 +385,7 @@ fun HomeScreen(
                         HomeTrackCollection(
                             sectionId = "offline_home",
                             tracks = state.offlineDownloads,
-                            style = state.trackDisplayStyle,
+                            style = effectiveTrackStyle,
                             sidePad = sidePad,
                             itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
                             likedIds = likedIds,
@@ -409,7 +443,7 @@ fun HomeScreen(
                                 HomeTrackCollection(
                                     sectionId = section.id,
                                     tracks = section.tracks,
-                                    style = state.trackDisplayStyle,
+                                    style = effectiveTrackStyle,
                                     sidePad = sidePad,
                                     itemSpacing = itemSpacing,
                                     likedIds = likedIds,
@@ -438,13 +472,14 @@ fun HomeScreen(
 
 /**
  * Top Home controls stacking the full-width [GenrePillCarousel] above the icon-only
- * `Card / Grid / List` [TrackDisplayStyle] switcher while locking genre row height to avoid shifts.
+ * `Card / Grid / List` [TrackDisplayStyle] switcher on Desktop/Mobile (hidden on 10-foot TV).
  */
 @Composable
 private fun HomeTopControlsBar(
     genres: List<Genre>,
     isLoading: Boolean,
     selectedStyle: TrackDisplayStyle,
+    showStyleSwitcher: Boolean,
     sidePad: Dp,
     onOpenGenre: (String) -> Unit,
     onSelectStyle: (TrackDisplayStyle) -> Unit
@@ -454,33 +489,26 @@ private fun HomeTopControlsBar(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        if (genres.isNotEmpty() || isLoading) {
-            Box(
+        if (genres.isNotEmpty()) {
+            GenrePillCarousel(
+                genres = genres,
+                sidePad = sidePad,
+                onOpenGenre = onOpenGenre
+            )
+        }
+        if (showStyleSwitcher) {
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 36.dp),
-                contentAlignment = Alignment.CenterStart
+                    .padding(horizontal = sidePad),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                if (genres.isNotEmpty()) {
-                    GenrePillCarousel(
-                        genres = genres,
-                        sidePad = sidePad,
-                        onOpenGenre = onOpenGenre
-                    )
-                }
+                com.kenjigames.ividsmusic.ui.components.TrackDisplayStyleBar(
+                    selectedStyle = selectedStyle,
+                    onSelectStyle = onSelectStyle
+                )
             }
-        }
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sidePad),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            com.kenjigames.ividsmusic.ui.components.TrackDisplayStyleBar(
-                selectedStyle = selectedStyle,
-                onSelectStyle = onSelectStyle
-            )
         }
     }
 }

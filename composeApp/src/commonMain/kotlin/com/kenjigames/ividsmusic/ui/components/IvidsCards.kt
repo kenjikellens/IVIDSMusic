@@ -162,7 +162,7 @@ fun MusicCard(
 
     val playFabAlpha by animateFloatAsState(
         targetValue = when {
-            isHovered || isTvMode -> 1f
+            isHovered -> 1f
             metrics.showTouchPlayFab -> 0.92f
             else -> 0f
         },
@@ -287,18 +287,20 @@ fun MusicCard(
                 }
                 if (contextMenuItems.isNotEmpty()) {
                     Box {
-                        IconButton(
-                            onClick = { menuExpanded = true },
-                            modifier = Modifier
-                                .size(28.dp)
-                                .pointerHoverIcon(PointerIcon.Hand)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = title,
-                                tint = IvidsColorTokens.SlateMuted,
-                                modifier = Modifier.size(18.dp)
-                            )
+                        if (!metrics.isTvMode) {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .pointerHoverIcon(PointerIcon.Hand)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = title,
+                                    tint = IvidsColorTokens.SlateMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                         DropdownMenu(
                             expanded = menuExpanded,

@@ -71,8 +71,8 @@ class HomeViewModel(
     }
 
     /**
-     * Fetches chart tracks, artists, albums, and genre shelves concurrently, updating [uiState]
-     * progressively as each section arrives so text and metadata appear without waiting for all requests.
+     * Fetches primary chart tracks, artists, albums, and genre shelves concurrently first so Home items
+     * render immediately without Deezer quota contention, then hydrates personalized recommendations.
      */
     fun refresh() {
         refreshJob?.cancel()
@@ -98,7 +98,6 @@ class HomeViewModel(
                             heroTrack = state.heroTrack ?: tracks.firstOrNull(),
                             topArtists = state.topArtists.ifEmpty { extractTopArtists(tracks) },
                             topAlbums = state.topAlbums.ifEmpty { extractTopAlbums(tracks) },
-                            isLoading = false,
                             errorMessage = null
                         )
                     }
@@ -111,7 +110,6 @@ class HomeViewModel(
                     _uiState.update { state ->
                         state.copy(
                             topArtists = artists,
-                            isLoading = false,
                             errorMessage = null
                         )
                     }
@@ -127,7 +125,6 @@ class HomeViewModel(
                     _uiState.update { state ->
                         state.copy(
                             topAlbums = resolvedAlbums,
-                            isLoading = false,
                             errorMessage = null
                         )
                     }
@@ -156,30 +153,7 @@ class HomeViewModel(
                 }
             }
 
-            val personalizedJob = launch {
-                val engine = recommendationEngine ?: return@launch
-                val downloadedIds = libraryRepository.observeDownloadedTracks().first().map { it.id }.toSet()
-                val liked = libraryRepository.observeLikedTracks().first()
-                val history = libraryRepository.observeHistory().first().map { it.track }
-                val rec = engine.generateRecommendations(
-                    savedTrackIds = downloadedIds,
-                    recentPlayedTrackIds = history.map { it.id }.toSet(),
-                    seedMetadataTracks = (liked + history).distinctBy { it.id }
-                )
-                if (rec is AppResult.Success && rec.data.discoveryMix.isNotEmpty()) {
-                    _uiState.update { state ->
-                        state.copy(
-                            personalizedMix = rec.data.discoveryMix,
-                            heroTrack = rec.data.discoveryMix.firstOrNull() ?: state.heroTrack,
-                            isPersonalizedHero = true,
-                            isLoading = false,
-                            errorMessage = null
-                        )
-                    }
-                }
-            }
-
-            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob, personalizedJob)
+            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob)
                 .forEach { it.join() }
 
             _uiState.update { state ->
@@ -192,6 +166,27 @@ class HomeViewModel(
                     isLoading = false,
                     errorMessage = if (!hasContent) chartsErrorMessage else null
                 )
+            }
+
+            val engine = recommendationEngine ?: return@launch
+            val downloadedIds = libraryRepository.observeDownloadedTracks().first().map { it.id }.toSet()
+            val liked = libraryRepository.observeLikedTracks().first()
+            val history = libraryRepository.observeHistory().first().map { it.track }
+            val rec = engine.generateRecommendations(
+                savedTrackIds = downloadedIds,
+                recentPlayedTrackIds = history.map { it.id }.toSet(),
+                seedMetadataTracks = (liked + history).distinctBy { it.id }
+            )
+            if (rec is AppResult.Success && rec.data.discoveryMix.isNotEmpty()) {
+                _uiState.update { state ->
+                    state.copy(
+                        personalizedMix = rec.data.discoveryMix,
+                        heroTrack = rec.data.discoveryMix.firstOrNull() ?: state.heroTrack,
+                        isPersonalizedHero = true,
+                        isLoading = false,
+                        errorMessage = null
+                    )
+                }
             }
         }
     }

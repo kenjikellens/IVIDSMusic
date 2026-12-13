@@ -126,17 +126,19 @@ internal fun DesktopFloatingSubpageCard(
     content: @Composable () -> Unit
 ) {
     val cardFocusRequester = remember { FocusRequester() }
+    val hostIsTv = LocalLayoutMetrics.current.isTvMode
     LaunchedEffect(Unit) {
         runCatching { cardFocusRequester.requestFocus() }
     }
-    val sideCardMetrics = remember {
+    val sideCardMetrics = remember(hostIsTv) {
         IvidsLayoutMetrics(
             isCompactMobile = true,
+            isTvMode = hostIsTv,
             screenHorizontalPadding = 22.dp,
             contentBottomClearance = 44.dp,
-            cardWidth = 148.dp,
+            cardWidth = if (hostIsTv) 164.dp else 148.dp,
             showTouchPlayFab = false,
-            useDesktopPointerStyle = true
+            useDesktopPointerStyle = !hostIsTv
         )
     }
 
@@ -162,7 +164,7 @@ internal fun DesktopFloatingSubpageCard(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(24.dp))
                     .focusRequester(cardFocusRequester)
-                    .tvFocusGroup()
+                    .tvFocusGroup(isTvMode = hostIsTv)
             ) {
                 BlurredArtworkBackdrop(
                     artworkUrl = artworkUrl,

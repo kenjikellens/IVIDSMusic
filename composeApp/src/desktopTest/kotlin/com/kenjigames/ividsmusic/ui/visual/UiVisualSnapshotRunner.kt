@@ -377,8 +377,298 @@ class UiVisualSnapshotRunner {
                 }
             }
 
+            renderPng(outDir, "after_tv_home.png", 960, 540, strings, isTvMode = true) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Home,
+                    canNavigateBack = false,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    HomeScreen(
+                        viewModel = homeVm,
+                        onPlayTrack = { _, _ -> },
+                        onOpenTrack = {},
+                        onOpenArtist = { _, _ -> },
+                        onOpenAlbum = {},
+                        onExploreTrends = {},
+                        playlists = sample.playlists,
+                        likedTracks = sample.tracks.filter { it.isLiked },
+                        playerViewModel = playerVm,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController
+                    )
+                }
+            }
+
+            val triggerRailFocusMove = androidx.compose.runtime.mutableStateOf(false)
+            renderPng(
+                outDir = outDir,
+                fileName = "after_tv_focused_home.png",
+                width = 960,
+                height = 540,
+                strings = strings,
+                isTvMode = true,
+                onSceneReady = { scene ->
+                    sendKeyPress(scene, androidx.compose.ui.input.key.Key.Tab, 2_100_000_000L)
+                    triggerRailFocusMove.value = true
+                    scene.render(nanoTime = 2_200_000_000L)
+                }
+            ) {
+                val fm = androidx.compose.ui.platform.LocalFocusManager.current
+                androidx.compose.runtime.LaunchedEffect(triggerRailFocusMove.value) {
+                    if (triggerRailFocusMove.value) {
+                        fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Left)
+                    }
+                }
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Home,
+                    canNavigateBack = false,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    HomeScreen(
+                        viewModel = homeVm,
+                        onPlayTrack = { _, _ -> },
+                        onOpenTrack = {},
+                        onOpenArtist = { _, _ -> },
+                        onOpenAlbum = {},
+                        onExploreTrends = {},
+                        playlists = sample.playlists,
+                        likedTracks = sample.tracks.filter { it.isLiked },
+                        playerViewModel = playerVm,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController
+                    )
+                }
+            }
+
+            renderPng(
+                outDir = outDir,
+                fileName = "after_tv_focused_card.png",
+                width = 960,
+                height = 540,
+                strings = strings,
+                isTvMode = true,
+                onSceneReady = { scene ->
+                    repeat(4) {
+                        sendKeyPress(scene, androidx.compose.ui.input.key.Key.Tab, 2_100_000_000L + it * 30_000_000L)
+                    }
+                }
+            ) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Home,
+                    canNavigateBack = false,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    HomeScreen(
+                        viewModel = homeVm,
+                        onPlayTrack = { _, _ -> },
+                        onOpenTrack = {},
+                        onOpenArtist = { _, _ -> },
+                        onOpenAlbum = {},
+                        onExploreTrends = {},
+                        playlists = sample.playlists,
+                        likedTracks = sample.tracks.filter { it.isLiked },
+                        playerViewModel = playerVm,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController
+                    )
+                }
+            }
+
+            renderPng(outDir, "after_tv_search.png", 960, 540, strings, isTvMode = true) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Search(),
+                    canNavigateBack = true,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    SearchScreen(
+                        initialQuery = "",
+                        viewModel = searchVm,
+                        playerState = playerState,
+                        playerViewModel = playerVm,
+                        playlists = sample.playlists,
+                        likedIds = sample.likedIds,
+                        downloadedIds = sample.downloadedIds,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController,
+                        onOpenArtist = { _, _ -> },
+                        onOpenAlbum = {},
+                        onOpenSongDetail = {}
+                    )
+                }
+            }
+
+            renderPng(outDir, "after_tv_library.png", 960, 540, strings, isTvMode = true) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Library,
+                    canNavigateBack = false,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    LibraryScreen(
+                        viewModel = libraryVm,
+                        playerState = playerState,
+                        playerViewModel = playerVm,
+                        likedIds = sample.likedIds,
+                        downloadedIds = sample.downloadedIds,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController,
+                        onOpenAlbum = {},
+                        onOpenArtist = { _, _ -> },
+                        onOpenSongDetail = {},
+                        onOpenPlaylist = {},
+                        onExploreMusic = {}
+                    )
+                }
+            }
+
+            renderPng(
+                outDir = outDir,
+                fileName = "after_tv_settings.png",
+                width = 960,
+                height = 540,
+                strings = strings,
+                isTvMode = true,
+                onSceneReady = { scene ->
+                    repeat(3) {
+                        sendKeyPress(scene, androidx.compose.ui.input.key.Key.Tab, 2_100_000_000L + it * 20_000_000L)
+                    }
+                }
+            ) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.TV,
+                    currentRoute = AppRoute.Settings,
+                    canNavigateBack = true,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    SettingsScreen(viewModel = settingsVm, onOpenSection = {})
+                }
+            }
+
+            renderPng(
+                outDir = outDir,
+                fileName = "after_desktop_hover_home.png",
+                width = 1280,
+                height = 820,
+                strings = strings,
+                onSceneReady = { scene ->
+                    scene.sendPointerEvent(
+                        androidx.compose.ui.input.pointer.PointerEventType.Move,
+                        androidx.compose.ui.geometry.Offset(130f, 152f)
+                    )
+                }
+            ) {
+                AdaptiveAppShell(
+                    shellMode = ShellMode.DESKTOP,
+                    currentRoute = AppRoute.Home,
+                    canNavigateBack = false,
+                    navigator = navigator,
+                    playerState = playerState,
+                    playerViewModel = playerVm,
+                    playlists = sample.playlists,
+                    likedCount = sample.likedIds.size,
+                    searchFocusTrigger = 0,
+                    onHeaderSearchSubmit = {},
+                    onCreatePlaylist = {}
+                ) { _, _ ->
+                    HomeScreen(
+                        viewModel = homeVm,
+                        onPlayTrack = { _, _ -> },
+                        onOpenTrack = {},
+                        onOpenArtist = { _, _ -> },
+                        onOpenAlbum = {},
+                        onExploreTrends = {},
+                        playlists = sample.playlists,
+                        likedTracks = sample.tracks.filter { it.isLiked },
+                        playerViewModel = playerVm,
+                        libraryRepository = sample.libraryRepo,
+                        toastController = sample.toastController
+                    )
+                }
+            }
+
+            val tvMetadataRepo = object : com.kenjigames.ividsmusic.domain.port.RichMetadataRepository {
+                override suspend fun getDescription(
+                    title: String,
+                    artistHint: String,
+                    entityType: com.kenjigames.ividsmusic.domain.model.MetadataEntityType,
+                    languageCode: String
+                ) = AppResult.Success("")
+
+                override suspend fun getLyrics(track: Track) = AppResult.Success(
+                    com.kenjigames.ividsmusic.domain.model.TrackLyrics(
+                        plainText = "Waiting in a car\nWaiting for a ride in the dark",
+                        syncedLines = listOf(
+                            com.kenjigames.ividsmusic.domain.model.LyricLine(0L, "Waiting in a car"),
+                            com.kenjigames.ividsmusic.domain.model.LyricLine(40_000L, "Waiting for a ride in the dark"),
+                            com.kenjigames.ividsmusic.domain.model.LyricLine(80_000L, "The night city grows in the rearview"),
+                            com.kenjigames.ividsmusic.domain.model.LyricLine(120_000L, "Look at the lights fading through the mist")
+                        )
+                    )
+                )
+            }
+
+            renderPng(outDir, "after_tv_now_playing_stage.png", 960, 540, strings, isTvMode = true) {
+                NowPlayingSheet(
+                    playerState = playerState,
+                    playlists = sample.playlists,
+                    playerViewModel = playerVm,
+                    onCreatePlaylist = {},
+                    onOpenArtist = { _, _ -> },
+                    onOpenSongDetail = {},
+                    onDismiss = {},
+                    richMetadataRepository = tvMetadataRepo
+                )
+            }
+
             listOf(
                 "after_desktop_home.png",
+                "after_desktop_hover_home.png",
                 "after_desktop_search.png",
                 "after_desktop_library.png",
                 "after_desktop_playlist.png",
@@ -387,7 +677,14 @@ class UiVisualSnapshotRunner {
                 "after_desktop_now_playing.png",
                 "after_mobile_home.png",
                 "after_mobile_library.png",
-                "after_mobile_settings.png"
+                "after_mobile_settings.png",
+                "after_tv_home.png",
+                "after_tv_focused_home.png",
+                "after_tv_focused_card.png",
+                "after_tv_search.png",
+                "after_tv_library.png",
+                "after_tv_settings.png",
+                "after_tv_now_playing_stage.png"
             ).forEach { name ->
                 val f = File(outDir, name)
                 assertTrue(f.exists() && f.length() > 1_000L, "Expected non-empty snapshot $name")
@@ -404,13 +701,37 @@ class UiVisualSnapshotRunner {
         }
     }
 
-    /** Renders [content] into a headless Skia PNG at [width]x[height] inside [IvidsTheme]. */
+    /** Dispatches a single key press and release event to [scene] and advances one render frame at [nanoTime]. */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    private fun sendKeyPress(
+        scene: ImageComposeScene,
+        key: androidx.compose.ui.input.key.Key,
+        nanoTime: Long
+    ) {
+        scene.sendKeyEvent(
+            androidx.compose.ui.input.key.KeyEvent(
+                key,
+                androidx.compose.ui.input.key.KeyEventType.KeyDown
+            )
+        )
+        scene.sendKeyEvent(
+            androidx.compose.ui.input.key.KeyEvent(
+                key,
+                androidx.compose.ui.input.key.KeyEventType.KeyUp
+            )
+        )
+        scene.render(nanoTime = nanoTime)
+    }
+
+    /** Renders [content] into a headless Skia PNG at [width]x[height] inside [IvidsTheme], running optional [onSceneReady] input stimulation before capturing the settled frame. */
     private fun renderPng(
         outDir: File,
         fileName: String,
         width: Int,
         height: Int,
         strings: AppStrings,
+        isTvMode: Boolean = false,
+        onSceneReady: ((ImageComposeScene) -> Unit)? = null,
         content: @androidx.compose.runtime.Composable () -> Unit
     ) {
         val scene = ImageComposeScene(
@@ -418,7 +739,7 @@ class UiVisualSnapshotRunner {
             height = height,
             density = Density(1f),
             content = {
-                IvidsTheme(dynamicTintEnabled = false) {
+                IvidsTheme(dynamicTintEnabled = false, isTvMode = isTvMode) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalStrings provides strings) {
                         Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
                             content()
@@ -430,7 +751,10 @@ class UiVisualSnapshotRunner {
         try {
             scene.render(nanoTime = 1_000_000_000L)
             scene.render(nanoTime = 2_000_000_000L)
-            val image = scene.render(nanoTime = 3_000_000_000L)
+            onSceneReady?.invoke(scene)
+            scene.render(nanoTime = 2_500_000_000L)
+            scene.render(nanoTime = 3_000_000_000L)
+            val image = scene.render(nanoTime = 3_500_000_000L)
             val data = image.encodeToData(EncodedImageFormat.PNG)
                 ?: error("Failed to encode PNG for $fileName")
             File(outDir, fileName).writeBytes(data.bytes)

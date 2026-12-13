@@ -34,8 +34,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
@@ -98,9 +101,13 @@ class PlayerViewModel(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _playbackStartedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
     /** Reactive playback UI state consumed by MiniPlayerBar, DesktopPlayerDeck, and NowPlayingSheet. */
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    /** One-shot events emitted when user-initiated playback starts, used by TV shell to open Now Playing Stage. */
+    val playbackStartedEvents: SharedFlow<Unit> = _playbackStartedEvents.asSharedFlow()
 
     private var activePlaybackJob: Job? = null
     private var completionJob: Job? = null
@@ -225,7 +232,7 @@ class PlayerViewModel(
         recordOutgoingEarlySkip()
         val nextTrack = queueController.next(respectRepeatOne = false)
         if (nextTrack != null) {
-            launchTrackPlayback(nextTrack)
+            launchTrackPlayback(nextTrack, userInitiated = false)
         } else {
             scope.launch { audioEngine.stop() }
         }
@@ -242,7 +249,7 @@ class PlayerViewModel(
         }
         recordOutgoingEarlySkip()
         val prevTrack = queueController.previous() ?: return
-        launchTrackPlayback(prevTrack)
+        launchTrackPlayback(prevTrack, userInitiated = false)
     }
 
     /**
@@ -362,7 +369,7 @@ class PlayerViewModel(
                 sessionRepository?.clear()
             }
         } else if (wasCurrent) {
-            launchTrackPlayback(nextCurrent)
+            launchTrackPlayback(nextCurrent, userInitiated = false)
         } else {
             refreshPrefetchWindow(immediate = true)
             scope.launch { saveSessionNow() }
@@ -532,9 +539,16 @@ class PlayerViewModel(
 
     /**
      * Resolves [track]'s audio stream, invokes [AudioEngine.play] (with one cache-invalidated retry on failure),
-     * seeks to [initialPositionMs] once playing, records history, and launches dynamic album-art color extraction.
+     * seeks to [initialPositionMs] once playing, records history, and optionally emits [playbackStartedEvents].
      */
-    private fun launchTrackPlayback(track: Track, initialPositionMs: Long = 0L) {
+    private fun launchTrackPlayback(
+        track: Track,
+        initialPositionMs: Long = 0L,
+        userInitiated: Boolean = true
+    ) {
+        if (userInitiated) {
+            _playbackStartedEvents.tryEmit(Unit)
+        }
         activePlaybackJob?.cancel()
         autoplaySeedJob?.cancel()
         prefetchCoordinator.cancelAll()
@@ -737,7 +751,7 @@ class PlayerViewModel(
         }
         val nextTrack = queueController.next(respectRepeatOne = true)
         if (nextTrack != null) {
-            launchTrackPlayback(nextTrack)
+            launchTrackPlayback(nextTrack, userInitiated = false)
             return
         }
         if (queueController.state.value.repeatMode == RepeatMode.OFF && _uiState.value.autoplayEnabled) {
@@ -746,7 +760,7 @@ class PlayerViewModel(
                 candidates.forEach { queueController.addToQueue(it) }
                 val radioNext = queueController.next(respectRepeatOne = false)
                 if (radioNext != null) {
-                    launchTrackPlayback(radioNext)
+                    launchTrackPlayback(radioNext, userInitiated = false)
                 }
             }
         }

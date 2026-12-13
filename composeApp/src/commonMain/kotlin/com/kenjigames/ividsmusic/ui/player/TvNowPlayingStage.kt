@@ -55,6 +55,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,10 +155,10 @@ class TvNowPlayingStage(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
-                            horizontal = (metrics.tvOverscanHorizontal + 28.dp).coerceAtLeast(36.dp),
-                            vertical = (metrics.tvOverscanVertical + 18.dp).coerceAtLeast(24.dp)
+                            horizontal = (metrics.tvOverscanHorizontal + 20.dp).coerceAtLeast(32.dp),
+                            vertical = (metrics.tvOverscanVertical + 12.dp).coerceAtLeast(20.dp)
                         ),
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     StageHeaderRow(
                         track = track,
@@ -327,10 +328,10 @@ class TvNowPlayingStage(
         ) {
             Box(
                 modifier = Modifier
-                    .widthIn(max = 310.dp)
-                    .fillMaxWidth(0.74f)
+                    .widthIn(max = 178.dp)
+                    .fillMaxWidth(0.56f)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(20.dp))
                     .background(IvidsColorTokens.GlassSurface),
                 contentAlignment = Alignment.Center
             ) {
@@ -338,9 +339,9 @@ class TvNowPlayingStage(
                     IvidsArtworkImage(
                         artworkUrl = track.coverUrl,
                         contentDescription = track.title,
-                        loaderSize = 48.dp,
+                        loaderSize = 42.dp,
                         fallbackIcon = Icons.Rounded.MusicNote,
-                        fallbackIconSize = 72.dp,
+                        fallbackIconSize = 56.dp,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
@@ -348,20 +349,21 @@ class TvNowPlayingStage(
                         imageVector = Icons.Rounded.MusicNote,
                         contentDescription = null,
                         tint = IvidsColorTokens.SlateMuted,
-                        modifier = Modifier.size(72.dp)
+                        modifier = Modifier.size(56.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
             IvidsMarqueeText(
                 text = track?.title ?: strings["song_no_track"],
-                style = MaterialTheme.typography.headlineMedium,
+                style = MaterialTheme.typography.headlineSmall,
                 color = IvidsColorTokens.ChalkInk,
+                textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = track?.artist ?: "",
                 style = MaterialTheme.typography.titleMedium,
@@ -375,7 +377,7 @@ class TvNowPlayingStage(
                     .padding(horizontal = 10.dp, vertical = 4.dp)
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             PlaybackTransportControls(
                 state = PlaybackTransportState(

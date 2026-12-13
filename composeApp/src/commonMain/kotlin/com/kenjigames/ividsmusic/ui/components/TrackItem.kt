@@ -200,7 +200,8 @@ fun MediaArtworkBox(
 
 /**
  * Renders the 3-dots (`⋮`) overflow menu for [TrackItem] when [style.showsOverflowMenu] is true,
- * ordering entries consistently for both `CARD` and `LIST` presentations.
+ * ordering entries consistently for both `CARD` and `LIST` presentations. Set [showAnchorButton]
+ * to `false` on TV cards so long-press and `Key.Menu` remain available without extra focus stops.
  */
 @Composable
 fun TrackOverflowMenu(
@@ -209,7 +210,8 @@ fun TrackOverflowMenu(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     buttonSize: Dp = 32.dp,
-    iconTint: Color = IvidsColorTokens.SlateMuted
+    iconTint: Color = IvidsColorTokens.SlateMuted,
+    showAnchorButton: Boolean = true
 ) {
     if (!style.showsOverflowMenu()) return
     val strings = LocalStrings.current
@@ -217,19 +219,21 @@ fun TrackOverflowMenu(
     if (items.isEmpty()) return
 
     Box {
-        IconButton(
-            onClick = { onExpandedChange(true) },
-            modifier = Modifier
-                .size(buttonSize)
-                .pointerHoverIcon(PointerIcon.Hand)
-                .tvFocusable(shape = CircleShape)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = strings["more_info"],
-                tint = iconTint,
-                modifier = Modifier.size(18.dp)
-            )
+        if (showAnchorButton) {
+            IconButton(
+                onClick = { onExpandedChange(true) },
+                modifier = Modifier
+                    .size(buttonSize)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .tvFocusable(shape = CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = strings["more_info"],
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
         DropdownMenu(
             expanded = expanded,
@@ -684,7 +688,7 @@ private fun TrackCardPresentation(
 
     val playFabAlpha by animateFloatAsState(
         targetValue = when {
-            isHovered || isTvMode -> 1f
+            isHovered -> 1f
             metrics.showTouchPlayFab -> 0.92f
             else -> 0f
         },
@@ -795,7 +799,8 @@ private fun TrackCardPresentation(
                         actions = actions,
                         expanded = menuExpanded,
                         onExpandedChange = { menuExpanded = it },
-                        buttonSize = 28.dp
+                        buttonSize = 28.dp,
+                        showAnchorButton = !metrics.isTvMode
                     )
                 }
             }

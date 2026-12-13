@@ -100,7 +100,7 @@ internal fun resolveLayoutMetrics(shellMode: ShellMode): IvidsLayoutMetrics =
             isCompactMobile = false,
             isTvMode = true,
             screenHorizontalPadding = 28.dp,
-            contentBottomClearance = 96.dp,
+            contentBottomClearance = 36.dp,
             cardWidth = 172.dp,
             tvOverscanHorizontal = 18.dp,
             tvOverscanVertical = 10.dp,
@@ -288,7 +288,26 @@ fun AdaptiveAppShell(
                     }
                 }
 
-                ShellMode.DESKTOP, ShellMode.TV -> {
+                ShellMode.TV -> {
+                    TvShellHost(
+                        currentRoute = currentRoute,
+                        canNavigateBack = canNavigateBack,
+                        navigator = navigator,
+                        playerViewModel = playerViewModel,
+                        playlists = playlists,
+                        likedCount = likedCount,
+                        isOnline = isOnline,
+                        onOpenOfflineLibrary = onOpenOfflineLibrary,
+                        onOpenLikedSongs = onOpenLikedSongs,
+                        onOpenPlaylist = onOpenPlaylist,
+                        onCreatePlaylist = onCreatePlaylist,
+                        onExpandNowPlaying = { setNowPlayingExpanded(true) },
+                        subpagePreviewContent = subpagePreviewContent,
+                        content = content
+                    )
+                }
+
+                ShellMode.DESKTOP -> {
                     val backStack by navigator.backStack.collectAsState()
                     val navigationSeq by navigator.navigationSeq.collectAsState()
                     val activeSubpage = currentRoute.takeIf { it.isSubpage }
@@ -309,12 +328,6 @@ fun AdaptiveAppShell(
                             (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
                     }
 
-                    LaunchedEffect(shellMode) {
-                        if (shellMode == ShellMode.TV) {
-                            runCatching { contentFocusRequester.requestFocus() }
-                        }
-                    }
-
                     BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxSize()
@@ -323,7 +336,7 @@ fun AdaptiveAppShell(
                             .displayCutoutPadding()
                             .imePadding()
                     ) {
-                        val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
+                        val isExpandedRail = maxWidth >= 880.dp
                         val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)
                         val showDockedSubpage = activeSubpage != null && !subpageExpanded
                         val showLoopCompanion = activeSubpage != null &&
@@ -338,7 +351,7 @@ fun AdaptiveAppShell(
                                 SidebarNavigationRail(
                                     currentRoute = currentRoute,
                                     expanded = isExpandedRail,
-                                    isTv = shellMode == ShellMode.TV,
+                                    isTv = false,
                                     onSelectRoute = { navigator.switchRootTab(it) },
                                     playlists = playlists,
                                     likedCount = likedCount,
@@ -365,7 +378,7 @@ fun AdaptiveAppShell(
                                             } else {
                                                 canNavigateBack
                                             },
-                                            isTv = shellMode == ShellMode.TV,
+                                            isTv = false,
                                             searchFocusTrigger = searchFocusTrigger,
                                             syncedQuery = headerSearchQuery,
                                             onSearchQueryChange = onHeaderSearchQueryChange,
@@ -382,11 +395,11 @@ fun AdaptiveAppShell(
                                                 .fillMaxWidth()
                                                 .clipToBounds()
                                                 .focusRequester(contentFocusRequester)
-                                                .tvFocusGroup(isTvMode = shellMode == ShellMode.TV)
                                                 .focusProperties {
                                                     left = railFocusRequester
                                                     down = deckFocusRequester
                                                 }
+                                                .tvFocusGroup(isTvMode = false)
                                         ) {
                                             if (activeSubpage != null && subpageExpanded) {
                                                 CompositionLocalProvider(
@@ -495,11 +508,7 @@ fun AdaptiveAppShell(
                                 queueOpen = currentRoute is AppRoute.Queue,
                                 lyricsOpen = currentRoute is AppRoute.Lyrics,
                                 onToggleMiniPlayer = onToggleMiniPlayer,
-                                onOpenNowPlayingStage = if (shellMode == ShellMode.TV) {
-                                    { setNowPlayingExpanded(true) }
-                                } else {
-                                    null
-                                },
+                                onOpenNowPlayingStage = null,
                                 modifier = Modifier
                                     .focusRequester(deckFocusRequester)
                                     .focusProperties { up = contentFocusRequester },
@@ -567,6 +576,218 @@ fun AdaptiveAppShell(
                 )
             }
         }
+    }
+}
+
+/**
+ * Dedicated 10-foot Android TV shell hosting a focus-expanding [TvNavigationRail] overlay,
+ * immersive full-height browsing stage without desktop bottom player chrome, floating top-right
+ * [TvNowPlayingPill], and automatic full-screen [TvNowPlayingStage] expansion when playback starts.
+ */
+@Composable
+private fun TvShellHost(
+    currentRoute: AppRoute,
+    canNavigateBack: Boolean,
+    navigator: AppNavigator,
+    playerViewModel: PlayerViewModel,
+    playlists: List<Playlist>,
+    likedCount: Int,
+    isOnline: Boolean,
+    onOpenOfflineLibrary: () -> Unit,
+    onOpenLikedSongs: () -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onCreatePlaylist: () -> Unit,
+    onExpandNowPlaying: () -> Unit,
+    subpagePreviewContent: (@Composable (route: AppRoute, sheetWidth: Dp, onBack: () -> Unit, onExpand: () -> Unit, onClose: () -> Unit) -> Unit)?,
+    content: @Composable (AppRoute, ShellMode) -> Unit
+) {
+    val metrics = LocalLayoutMetrics.current
+    val backStack by navigator.backStack.collectAsState()
+    val navigationSeq by navigator.navigationSeq.collectAsState()
+    val activeSubpage = currentRoute.takeIf { it.isSubpage }
+    val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
+    var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
+    var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
+    val railFocusRequester = remember { FocusRequester() }
+    val contentFocusRequester = remember { FocusRequester() }
+    val subpageExpanded = when {
+        activeSubpage == null -> false
+        userExpandedSeq == navigationSeq -> true
+        userCollapsedSeq == navigationSeq -> false
+        else -> (activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop) ||
+            (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
+    }
+
+    val livePlayerState by playerViewModel.uiState.collectAsState()
+    val tvStatusState = remember(
+        livePlayerState.currentTrack,
+        livePlayerState.isPlaying,
+        livePlayerState.isBuffering,
+        livePlayerState.isResolving
+    ) {
+        PlayerUiState(
+            currentTrack = livePlayerState.currentTrack,
+            isPlaying = livePlayerState.isPlaying,
+            isBuffering = livePlayerState.isBuffering,
+            isResolving = livePlayerState.isResolving
+        )
+    }
+
+    LaunchedEffect(playerViewModel) {
+        playerViewModel.playbackStartedEvents.collect {
+            onExpandNowPlaying()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { contentFocusRequester.requestFocus() }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .displayCutoutPadding()
+            .imePadding()
+    ) {
+        val showDockedSubpage = activeSubpage != null && !subpageExpanded
+        val subpageSheetWidth = (maxWidth * 0.40f).coerceIn(360.dp, 460.dp)
+        val effectiveBack = if (showDockedSubpage) {
+            backStack.count { !it.isSubpage } > 1
+        } else {
+            canNavigateBack
+        }
+        val renderedRoute = when {
+            activeSubpage != null && subpageExpanded -> activeSubpage
+            activeSubpage == null -> currentRoute
+            else -> {
+                val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
+                if (activeSubpage is AppRoute.Lyrics &&
+                    previousRoute != null &&
+                    previousRoute.isSubpage &&
+                    previousRoute !is AppRoute.Lyrics
+                ) {
+                    previousRoute
+                } else {
+                    baseRoute
+                }
+            }
+        }
+        val isHomeBackdrop = renderedRoute is AppRoute.Home
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = TV_COLLAPSED_RAIL_WIDTH + metrics.tvOverscanHorizontal)
+                .clipToBounds()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (!isOnline) {
+                    OfflineStatusStrip(onOpenOfflineLibrary = onOpenOfflineLibrary)
+                }
+                if (!isHomeBackdrop) {
+                    TvTopOverlayBar(
+                        canNavigateBack = effectiveBack,
+                        playerState = tvStatusState,
+                        onBack = { navigator.navigateBack() },
+                        onOpenNowPlaying = onExpandNowPlaying
+                    )
+                }
+                @OptIn(ExperimentalComposeUiApi::class)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .clipToBounds()
+                        .focusRequester(contentFocusRequester)
+                        .focusProperties { left = railFocusRequester }
+                        .tvFocusGroup(isTvMode = true)
+                ) {
+                    if (activeSubpage != null && subpageExpanded) {
+                        CompositionLocalProvider(
+                            LocalExpandedSubpageCollapse provides {
+                                userCollapsedSeq = navigationSeq
+                                userExpandedSeq = null
+                            }
+                        ) {
+                            content(activeSubpage, ShellMode.TV)
+                        }
+                    } else {
+                        content(renderedRoute, ShellMode.TV)
+                    }
+                }
+            }
+
+            if (isHomeBackdrop) {
+                TvTopOverlayBar(
+                    canNavigateBack = effectiveBack,
+                    playerState = tvStatusState,
+                    onBack = { navigator.navigateBack() },
+                    onOpenNowPlaying = onExpandNowPlaying,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showDockedSubpage,
+                enter = slideInHorizontally(tween(200, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(160)),
+                exit = slideOutHorizontally(tween(180, easing = FastOutSlowInEasing)) { it } + fadeOut(tween(140)),
+                modifier = Modifier.align(Alignment.CenterEnd)
+            ) {
+                activeSubpage?.let { route ->
+                    if (subpagePreviewContent != null) {
+                        subpagePreviewContent(
+                            route,
+                            subpageSheetWidth,
+                            { navigator.navigateBack() },
+                            {
+                                userExpandedSeq = navigationSeq
+                                userCollapsedSeq = null
+                            },
+                            {
+                                val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
+                                if (route is AppRoute.Lyrics && previousRoute is AppRoute.SongDetail) {
+                                    userExpandedSeq = null
+                                    userCollapsedSeq = null
+                                    navigator.navigateBack()
+                                } else {
+                                    navigator.closeSubpages()
+                                }
+                            }
+                        )
+                    } else {
+                        DesktopSubpageSideSheet(
+                            sheetWidth = subpageSheetWidth,
+                            onBack = { navigator.navigateBack() },
+                            onExpand = {
+                                userExpandedSeq = navigationSeq
+                                userCollapsedSeq = null
+                            },
+                            onClose = { navigator.closeSubpages() }
+                        ) {
+                            content(route, ShellMode.TV)
+                        }
+                    }
+                }
+            }
+        }
+
+        TvNavigationRail(
+            currentRoute = currentRoute,
+            playerState = tvStatusState,
+            onSelectRoute = { navigator.switchRootTab(it) },
+            onOpenNowPlaying = onExpandNowPlaying,
+            playlists = playlists,
+            likedCount = likedCount,
+            onOpenLikedSongs = onOpenLikedSongs,
+            onOpenPlaylist = onOpenPlaylist,
+            onCreatePlaylist = onCreatePlaylist,
+            selectedItemFocusRequester = railFocusRequester,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .focusProperties { right = contentFocusRequester }
+        )
     }
 }
 

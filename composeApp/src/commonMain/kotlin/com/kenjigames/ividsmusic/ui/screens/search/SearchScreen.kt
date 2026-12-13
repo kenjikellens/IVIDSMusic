@@ -459,7 +459,7 @@ fun SearchScreen(
 }
 
 /**
- * Renders the search input (on Mobile only, since Desktop uses [DesktopTopBar]), unified text
+ * Renders the search input (on Mobile and Android TV, since Desktop uses [DesktopTopBar]), unified text
  * filter pills including the Release Year pill, and the collapsible year range panel.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -477,11 +477,12 @@ private fun SearchControlsHeader(
     onYearRangeChange: (ClosedFloatingPointRange<Float>) -> Unit
 ) {
     val strings = LocalStrings.current
+    val isTvMode = LocalLayoutMetrics.current.isTvMode
     Column(
         modifier = Modifier.padding(horizontal = gutter),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        if (isCompactMobile) {
+        if (isCompactMobile || isTvMode) {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQueryChange,
@@ -830,23 +831,26 @@ private fun LazyListScope.searchSongsListOrGrid(
 ) {
     item(key = "${keyPrefix}_header") {
         val strings = LocalStrings.current
+        val showViewToggle = !LocalLayoutMetrics.current.isTvMode
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = gutter),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(title, style = MaterialTheme.typography.headlineSmall, color = IvidsColorTokens.ChalkInk)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                IvidsSegmentChip(
-                    label = strings["view_list"],
-                    selected = !asGrid,
-                    onClick = { onToggleViewMode(false) }
-                )
-                IvidsSegmentChip(
-                    label = strings["view_grid"],
-                    selected = asGrid,
-                    onClick = { onToggleViewMode(true) }
-                )
+            if (showViewToggle) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IvidsSegmentChip(
+                        label = strings["view_list"],
+                        selected = !asGrid,
+                        onClick = { onToggleViewMode(false) }
+                    )
+                    IvidsSegmentChip(
+                        label = strings["view_grid"],
+                        selected = asGrid,
+                        onClick = { onToggleViewMode(true) }
+                    )
+                }
             }
         }
     }

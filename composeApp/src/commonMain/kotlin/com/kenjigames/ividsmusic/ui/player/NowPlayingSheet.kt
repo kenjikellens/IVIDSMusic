@@ -124,6 +124,7 @@ import com.kenjigames.ividsmusic.ui.shell.resolveHorizontalSwipeAction
 import com.kenjigames.ividsmusic.ui.shell.shouldDismissVerticalSwipe
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTextStyles
+import com.kenjigames.ividsmusic.ui.theme.LocalIsTvMode
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 import kotlin.math.roundToInt
@@ -207,7 +208,7 @@ fun NowPlayingSheet(
         )
     }
 
-    if (metrics.isTvMode) {
+    if (metrics.isTvMode || LocalIsTvMode.current) {
         val tvStage = remember(richMetadataRepository) { TvNowPlayingStage(richMetadataRepository) }
         tvStage.Render(
             playerState = playerState,
