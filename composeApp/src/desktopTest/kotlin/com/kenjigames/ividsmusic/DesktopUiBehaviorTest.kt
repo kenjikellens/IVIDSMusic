@@ -743,6 +743,32 @@ class DesktopUiBehaviorTest {
         }
     }
 
+    /**
+     * Verifies [com.kenjigames.ividsmusic.platform.DesktopWindowBoundsStore] clamps tiny/huge bounds,
+     * drops off-screen monitor coordinates, and safely falls back on corrupt JSON.
+     */
+    @Test
+    fun desktopWindowBoundsStoreClampsSizesAndRejectsCorruptOrOffscreenCoordinates() {
+        val tempFile = java.nio.file.Files.createTempFile("ivids-bounds-test", ".json").toFile()
+        try {
+            val store = com.kenjigames.ividsmusic.platform.DesktopWindowBoundsStore(tempFile)
+            tempFile.writeText("""{"widthDp":120.0,"heightDp":99999.0,"xDp":-50000.0,"yDp":-50000.0}""")
+            val clamped = store.load()
+            assertEquals(720f, clamped.widthDp)
+            assertEquals(2160f, clamped.heightDp)
+            assertEquals(null, clamped.xDp)
+            assertEquals(null, clamped.yDp)
+
+            tempFile.writeText("{corrupt-json")
+            val fallback = store.load()
+            assertEquals(1280f, fallback.widthDp)
+            assertEquals(820f, fallback.heightDp)
+            assertEquals(null, fallback.xDp)
+        } finally {
+            tempFile.delete()
+        }
+    }
+
     private class FakeAudioEngineImpl : AudioEngine {
         override val snapshot = MutableStateFlow(EngineSnapshot())
         override val externalCommands: Flow<AudioEngineCommand> = MutableSharedFlow()

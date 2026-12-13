@@ -8,6 +8,7 @@ import com.kenjigames.ividsmusic.data.di.initializeOrMigrateJdbcDatabase
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
+import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.InterestScore
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
@@ -174,5 +175,59 @@ class SqlLibraryRepositoryTest {
         } finally {
             freshDriver.close()
         }
+    }
+
+    /**
+     * Verifies [LibraryBackupManager] rejects empty/oversized JSON, strips dangerous non-HTTP URLs,
+     * and prevents CR/LF header injection in `#EXTM3U` exports.
+     */
+    @Test
+    fun backupManagerSanitizesUrlsRejectsOversizedPayloadAndPreventsM3uInjection() = runTest {
+        val scoreRepo = SqlScoreRepository(database)
+        val backupManager = LibraryBackupManager(repository, scoreRepo, clockMs = { 50_000L })
+
+        val emptyRes = backupManager.importJson("   ")
+        assertTrue(emptyRes is AppResult.Failure && emptyRes.error is DomainError.Validation)
+
+        val oversizedRes = backupManager.importJson("x".repeat(5 * 1024 * 1024 + 10))
+        assertTrue(oversizedRes is AppResult.Failure && oversizedRes.error is DomainError.Validation)
+
+        val maliciousJson = """
+            {
+              "version": 1,
+              "likedTracks": [
+                {
+                  "id": "evil1",
+                  "title": "Song\r\n#EXTINF:0,Injected",
+                  "artist": "Artist\nOne",
+                  "coverUrl": "javascript:alert(1)"
+                }
+              ],
+              "playlists": [
+                {
+                  "title": "SafeList",
+                  "tracks": [
+                    {
+                      "id": "evil1",
+                      "title": "Song\r\n#EXTINF:0,Injected",
+                      "artist": "Artist\nOne",
+                      "coverUrl": "file:///etc/passwd"
+                    }
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        val importRes = backupManager.importJson(maliciousJson)
+        assertTrue(importRes is AppResult.Success)
+
+        val restored = repository.getTrack("evil1")
+        assertEquals("", restored?.coverUrl)
+        assertFalse(restored?.title?.contains('\n') == true)
+        assertFalse(restored?.title?.contains('\r') == true)
+
+        val playlist = repository.observePlaylists().first().first { it.title == "SafeList" }
+        val m3u = (backupManager.exportPlaylistM3u(playlist.id) as AppResult.Success).data
+        assertFalse(m3u.lines().any { it.startsWith("#EXTINF:0,Injected") })
     }
 }
