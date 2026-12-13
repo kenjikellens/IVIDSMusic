@@ -70,7 +70,7 @@ val AppRoute.isSubpage: Boolean
  * Enumerates push sub-pages reachable from [AppRoute.Settings] without modal popups.
  */
 enum class SettingsSection {
-    LANGUAGE, INTERFACE_SCALE, AUDIO_QUALITY, UPDATE_MODE, ERROR_LOG
+    LANGUAGE, INTERFACE_SCALE, AUDIO_QUALITY, EQUALIZER, CROSSFADE, UPDATE_MODE, ERROR_LOG
 }
 
 /**

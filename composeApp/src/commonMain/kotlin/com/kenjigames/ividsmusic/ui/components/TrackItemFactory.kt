@@ -15,7 +15,8 @@ class TrackActionsFactory(
     private val playerViewModel: PlayerViewModel,
     private val playlistModal: TrackPlaylistModalState? = null,
     private val onOpenSongDetail: (String) -> Unit = {},
-    private val onOpenArtist: (String, String) -> Unit = { _, _ -> }
+    private val onOpenArtist: (String, String) -> Unit = { _, _ -> },
+    private val onNotInterestedTrack: ((Track) -> Unit)? = null
 ) {
     /**
      * Builds [TrackItemActions] for [track] playing within [contextQueue].
@@ -29,6 +30,10 @@ class TrackActionsFactory(
             onAddToPlaylist = playlistModal?.let { modal -> { modal.openPicker(track) } },
             onDownload = { playerViewModel.downloadTrack(track) },
             onToggleLike = { playerViewModel.toggleTrackLike(track) },
+            onNotInterested = {
+                playerViewModel.markNotInterested(track)
+                onNotInterestedTrack?.invoke(track)
+            },
             onOpenArtist = { onOpenArtist(track.artistId, track.artist) }
         )
 
@@ -54,12 +59,14 @@ fun rememberTrackActionsFactory(
     playerViewModel: PlayerViewModel,
     playlistModal: TrackPlaylistModalState? = null,
     onOpenSongDetail: (String) -> Unit = {},
-    onOpenArtist: (String, String) -> Unit = { _, _ -> }
-): TrackActionsFactory = remember(playerViewModel, playlistModal, onOpenSongDetail, onOpenArtist) {
+    onOpenArtist: (String, String) -> Unit = { _, _ -> },
+    onNotInterestedTrack: ((Track) -> Unit)? = null
+): TrackActionsFactory = remember(playerViewModel, playlistModal, onOpenSongDetail, onOpenArtist, onNotInterestedTrack) {
     TrackActionsFactory(
         playerViewModel = playerViewModel,
         playlistModal = playlistModal,
         onOpenSongDetail = onOpenSongDetail,
-        onOpenArtist = onOpenArtist
+        onOpenArtist = onOpenArtist,
+        onNotInterestedTrack = onNotInterestedTrack
     )
 }

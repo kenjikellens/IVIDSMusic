@@ -35,6 +35,7 @@ data class DownloaderUiState(
     val previewTracks: List<Track> = emptyList(),
     val selectedPreviewIds: Set<String> = emptySet(),
     val isLoadingPreview: Boolean = false,
+    val isImportingPlaylist: Boolean = false,
     val activeDownloads: List<DownloadItem> = emptyList(),
     val savedTracks: List<Track> = emptyList(),
     val storageUsedBytes: Long = 0L,
@@ -166,6 +167,60 @@ class DownloaderViewModel(
                 is AppResult.Failure -> {
                     _uiState.update { it.copy(errorMessage = res.error.message) }
                     toastController.show(res.error.message, isError = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Imports previewed tracks (or resolves [urlInput] first) into a new local IVIDS playlist
+     * without downloading audio files until requested.
+     */
+    fun importAsPlaylist(customTitle: String = "") {
+        val state = _uiState.value
+        val url = state.urlInput.trim()
+        val selected = state.previewTracks.filter { it.id in state.selectedPreviewIds }
+        if (selected.isEmpty() && url.isEmpty()) {
+            _uiState.update { it.copy(errorMessage = "Please enter a YouTube URL.") }
+            return
+        }
+        scope.launch {
+            _uiState.update { it.copy(isImportingPlaylist = true, errorMessage = null) }
+            val tracksToImport = if (selected.isNotEmpty()) {
+                selected
+            } else {
+                when (val previewRes = downloadManager.previewUrl(url)) {
+                    is AppResult.Success -> previewRes.data
+                    is AppResult.Failure -> {
+                        _uiState.update {
+                            it.copy(isImportingPlaylist = false, errorMessage = previewRes.error.message)
+                        }
+                        toastController.show(previewRes.error.message, isError = true)
+                        return@launch
+                    }
+                }
+            }
+            if (tracksToImport.isEmpty()) {
+                _uiState.update { it.copy(isImportingPlaylist = false, errorMessage = "No tracks found") }
+                return@launch
+            }
+            val resolvedTitle = customTitle.trim().ifEmpty {
+                tracksToImport.firstOrNull()?.album?.takeIf { it.isNotBlank() }
+                    ?: "Imported Playlist (${tracksToImport.size})"
+            }
+            when (val created = libraryRepository.createPlaylist(resolvedTitle, "Imported via URL")) {
+                is AppResult.Success -> {
+                    tracksToImport.forEach { track ->
+                        libraryRepository.addTrackToPlaylist(created.data.id, track)
+                    }
+                    _uiState.update { it.copy(isImportingPlaylist = false) }
+                    toastController.show("${created.data.title} (${tracksToImport.size})")
+                }
+                is AppResult.Failure -> {
+                    _uiState.update {
+                        it.copy(isImportingPlaylist = false, errorMessage = created.error.message)
+                    }
+                    toastController.show(created.error.message, isError = true)
                 }
             }
         }

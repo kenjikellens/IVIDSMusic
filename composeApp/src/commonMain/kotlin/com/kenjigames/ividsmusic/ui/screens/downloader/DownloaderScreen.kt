@@ -234,6 +234,29 @@ fun DownloaderScreen(
                                     )
                                 }
                             }
+                            IvidsTonalPill(
+                                onClick = { if (!state.isImportingPlaylist) viewModel.importAsPlaylist() },
+                                baseColor = IvidsColorTokens.RecessedTrough,
+                                hoverColor = IvidsColorTokens.GlassHover,
+                                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                            ) {
+                                if (state.isImportingPlaylist) {
+                                    IvidsLoadingIndicator(
+                                        style = IvidsLoaderStyle.Spinner(size = 15.dp),
+                                        layout = IvidsLoaderLayout.INLINE_ROW,
+                                        label = strings["loading"],
+                                        labelColor = IvidsColorTokens.ChalkInk
+                                    )
+                                } else {
+                                    Text(
+                                        text = strings["import_as_playlist"],
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = IvidsColorTokens.ChalkInk,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
                         }
                     }
                 }

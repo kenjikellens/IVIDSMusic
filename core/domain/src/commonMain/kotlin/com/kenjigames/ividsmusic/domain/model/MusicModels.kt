@@ -267,6 +267,39 @@ enum class TrackSortOption {
 }
 
 /**
+ * Era filter presets selectable in the For You screen to focus recommendations on a specific release window.
+ */
+enum class RecommendationEraFilter {
+    ALL,
+    RECENT,
+    MODERN_2010S,
+    CLASSIC_PRE_2005
+}
+
+/**
+ * Multi-band audio equalizer presets applied across Android Media3 and Desktop JavaFX playback engines.
+ */
+enum class EqualizerPreset(val bandGainsDb: List<Float>) {
+    FLAT(listOf(0f, 0f, 0f, 0f, 0f)),
+    BASS_BOOST(listOf(5.5f, 3.5f, 0f, 0.5f, 1.0f)),
+    VOCAL_CLARITY(listOf(-1.5f, 0f, 3.5f, 4.0f, 1.5f)),
+    ELECTRONIC(listOf(4.5f, 2.5f, -1.0f, 2.0f, 4.5f)),
+    ROCK(listOf(3.5f, 1.5f, -1.0f, 2.5f, 4.0f)),
+    LATE_NIGHT(listOf(2.0f, 1.0f, 0f, -1.0f, -2.0f))
+}
+
+/**
+ * Summary counts returned after restoring a JSON library and taste backup.
+ */
+data class BackupRestoreSummary(
+    val playlistsRestored: Int = 0,
+    val tracksRestored: Int = 0,
+    val likedRestored: Int = 0,
+    val albumsRestored: Int = 0,
+    val scoresRestored: Int = 0
+)
+
+/**
  * Reactive snapshot of all user-configurable application settings persisted locally in DataStore.
  * Observed by the Compose shell and DownloadManager via [com.kenjigames.ividsmusic.domain.port.PreferencesRepository].
  */
@@ -281,7 +314,11 @@ data class UserPreferences(
     val volume: Float = 1.0f,
     val isMuted: Boolean = false,
     val recentSearches: List<String> = emptyList(),
-    val autoplayEnabled: Boolean = true
+    val autoplayEnabled: Boolean = true,
+    val minimizeToTrayOnClose: Boolean = true,
+    val crossfadeSeconds: Int = 0,
+    val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,
+    val discordRichPresenceEnabled: Boolean = false
 )
 
 /**

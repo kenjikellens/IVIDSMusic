@@ -23,6 +23,7 @@ import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioEngineCommand
 import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.EngineSnapshot
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.PlaybackStatus
 import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
@@ -71,8 +72,11 @@ class AndroidAudioEngine(
     @Volatile private var controllerFuture: ListenableFuture<MediaController>? = null
     @Volatile private var controller: MediaController? = null
     @Volatile private var pollingJob: Job? = null
+    @Volatile private var fadeJob: Job? = null
     @Volatile private var activeTrackId: String = ""
     private var currentVolume: Float = 1.0f
+    private var activeEqualizerPreset: EqualizerPreset = EqualizerPreset.FLAT
+    private var crossfadeSeconds: Int = 0
 
     override val snapshot: StateFlow<EngineSnapshot>
         get() = stateMachine.snapshot
@@ -211,10 +215,15 @@ class AndroidAudioEngine(
                     return@withContext AppResult.Failure(DomainError.Cancelled("Playback superseded"))
                 }
                 val item = buildMediaItem(track = track, source = source, resolvedUri = playableUri)
-                mediaController.volume = currentVolume
+                val startVolume = if (crossfadeSeconds > 0) (currentVolume * 0.08f) else currentVolume
+                mediaController.volume = startVolume
                 mediaController.setMediaItem(item)
                 mediaController.prepare()
                 mediaController.play()
+                sendEqualizerCommand(mediaController, activeEqualizerPreset)
+                if (crossfadeSeconds > 0) {
+                    startVolumeFadeIn(generation, mediaController, startVolume)
+                }
                 AppResult.Success(Unit)
             }
         } catch (cancelled: CancellationException) {
@@ -288,6 +297,53 @@ class AndroidAudioEngine(
         if (stateMachine.isReleased()) return
         withContext(mainDispatcher) {
             controller?.volume = clamped
+        }
+    }
+
+    /**
+     * Applies [preset] to the active Media3 session hardware equalizer and stores it for future playback.
+     */
+    override suspend fun applyEqualizerPreset(preset: EqualizerPreset) {
+        activeEqualizerPreset = preset
+        val activeController = controller ?: return
+        withContext(mainDispatcher) {
+            sendEqualizerCommand(activeController, preset)
+        }
+    }
+
+    /**
+     * Configures smooth fade-in crossfade duration in seconds (`0..8`) for Android playback transitions.
+     */
+    override suspend fun setCrossfadeSeconds(seconds: Int) {
+        crossfadeSeconds = seconds.coerceIn(0, 8)
+    }
+
+    /** Sends an equalizer preset bundle to [AndroidPlaybackService]. */
+    private fun sendEqualizerCommand(mediaController: MediaController, preset: EqualizerPreset) {
+        runCatching {
+            val args = Bundle().apply {
+                putFloatArray(AndroidPlaybackService.EXTRA_EQ_GAINS_DB, preset.bandGainsDb.toFloatArray())
+            }
+            mediaController.sendCustomCommand(
+                SessionCommand(AndroidPlaybackService.ACTION_SET_EQUALIZER, Bundle.EMPTY),
+                args
+            )
+        }
+    }
+
+    /** Smoothly ramps MediaController volume from [startVolume] to [currentVolume] over [crossfadeSeconds]. */
+    private fun startVolumeFadeIn(generation: Long, mediaController: MediaController, startVolume: Float) {
+        fadeJob?.cancel()
+        val durationMs = (crossfadeSeconds * 1_000L).coerceAtLeast(250L)
+        val steps = (durationMs / 100L).toInt().coerceIn(3, 40)
+        fadeJob = engineScope.launch {
+            for (step in 1..steps) {
+                delay(durationMs / steps)
+                if (!isActive || stateMachine.currentGeneration() != generation) return@launch
+                val fraction = step.toFloat() / steps.toFloat()
+                val target = startVolume + (currentVolume - startVolume) * fraction
+                mediaController.volume = target.coerceIn(0f, 1f)
+            }
         }
     }
 

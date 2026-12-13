@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Playlist
+import com.kenjigames.ividsmusic.domain.model.RecommendationEraFilter
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
@@ -90,7 +91,8 @@ fun RecommendedScreen(
         playerViewModel = playerViewModel,
         playlistModal = playlistModal,
         onOpenSongDetail = onOpenSongDetail,
-        onOpenArtist = onOpenArtist
+        onOpenArtist = onOpenArtist,
+        onNotInterestedTrack = { track -> viewModel.hideTrack(track.id) }
     )
 
     FramedScreenContainer(
@@ -139,6 +141,35 @@ fun RecommendedScreen(
                                     color = IvidsColorTokens.ChalkInk
                                 )
                             }
+                        }
+                    }
+                }
+            }
+
+            item(key = "rec_era_filters") {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    RecommendationEraFilter.entries.forEach { filter ->
+                        val selected = state.selectedEraFilter == filter
+                        val labelKey = when (filter) {
+                            RecommendationEraFilter.ALL -> "era_filter_all"
+                            RecommendationEraFilter.RECENT -> "era_filter_recent"
+                            RecommendationEraFilter.MODERN_2010S -> "era_filter_modern"
+                            RecommendationEraFilter.CLASSIC_PRE_2005 -> "era_filter_classic"
+                        }
+                        IvidsTonalPill(
+                            onClick = { viewModel.selectEraFilter(filter) },
+                            baseColor = if (selected) IvidsColorTokens.PrimaryCyan.copy(alpha = 0.18f) else IvidsColorTokens.RecessedTrough,
+                            hoverColor = if (selected) IvidsColorTokens.PrimaryCyan.copy(alpha = 0.28f) else IvidsColorTokens.GlassHover,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = strings[labelKey],
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (selected) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk
+                            )
                         }
                     }
                 }

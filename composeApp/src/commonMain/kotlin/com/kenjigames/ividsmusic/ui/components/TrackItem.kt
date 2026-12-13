@@ -150,6 +150,7 @@ data class TrackItemActions(
     val onAddToPlaylist: (() -> Unit)? = null,
     val onDownload: (() -> Unit)? = null,
     val onToggleLike: (() -> Unit)? = null,
+    val onNotInterested: (() -> Unit)? = null,
     val onOpenArtist: (() -> Unit)? = null,
     val onMoveUp: (() -> Unit)? = null,
     val onMoveDown: (() -> Unit)? = null,
@@ -260,6 +261,7 @@ internal fun resolveOverflowMenuItems(
         add(CardContextMenuAction(strings["more_info"], actions.onOpenDetails))
         if (style.showsExtendedOverflowActions()) {
             actions.onOpenArtist?.let { add(CardContextMenuAction(strings["view_artist"], it)) }
+            actions.onNotInterested?.let { add(CardContextMenuAction(strings["not_interested"], it)) }
         }
     }
 }

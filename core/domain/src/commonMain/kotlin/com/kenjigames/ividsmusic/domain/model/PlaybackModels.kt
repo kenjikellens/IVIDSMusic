@@ -27,7 +27,9 @@ enum class PlaybackStatus {
  */
 enum class AudioEngineCommand {
     NEXT,
-    PREVIOUS
+    PREVIOUS,
+    TOGGLE_PLAY_PAUSE,
+    PAUSE
 }
 
 /**

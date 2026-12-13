@@ -13,6 +13,7 @@ import com.kenjigames.ividsmusic.data.download.AudioTranscoder
 import com.kenjigames.ividsmusic.data.download.NativeDownloadManager
 import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.local.FilePlaybackSessionRepository
+import com.kenjigames.ividsmusic.data.remote.AndroidConnectivityMonitor
 import com.kenjigames.ividsmusic.data.stream.AndroidStreamFallback
 import com.kenjigames.ividsmusic.data.stream.JvmLocalAudioLocator
 import com.kenjigames.ividsmusic.data.stream.LocalAudioLocator
@@ -20,6 +21,7 @@ import com.kenjigames.ividsmusic.data.stream.NewPipeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.PlatformStreamFallback
 import com.kenjigames.ividsmusic.data.stream.StreamTierResolver
 import com.kenjigames.ividsmusic.data.stream.YouTubeMetadataPreviewer
+import com.kenjigames.ividsmusic.domain.port.ConnectivityMonitor
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PlaybackSessionRepository
 import io.ktor.client.HttpClient
@@ -92,6 +94,8 @@ actual fun platformDataModule(directories: AppStorageDirectories): Module = modu
         val filesDir = File(directories.filesDir).apply { mkdirs() }
         FilePlaybackSessionRepository(sessionFile = File(filesDir, "session_state.json"), json = get())
     }
+
+    single<ConnectivityMonitor> { AndroidConnectivityMonitor(context = get()) }
 
     single<OfflineDownloadManager> {
         NativeDownloadManager(

@@ -8,6 +8,7 @@ import com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer
 import com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion
 import com.kenjigames.ividsmusic.domain.model.TasteSentiment
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase
 import com.kenjigames.ividsmusic.domain.usecase.CatalogNoiseFilter
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
@@ -63,11 +64,14 @@ class TasteQuizViewModel(
     private val buildQuiz: BuildTasteQuizUseCase,
     private val recommendationEngine: RecommendationEngine,
     private val discoveryRepository: MusicDiscoveryRepository? = null,
-    private val noiseFilter: CatalogNoiseFilter = CatalogNoiseFilter()
+    private val noiseFilter: CatalogNoiseFilter = CatalogNoiseFilter(),
+    private val scoreRepository: ScoreRepository? = null,
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(TasteQuizUiState())
     private val askedQuestionIds = mutableSetOf<String>()
+    private var seenIdsHydrated = false
     private var nextBatchIndex = 0
     private var artistSearchJob: Job? = null
     private var tailRebuildJob: Job? = null
@@ -92,6 +96,7 @@ class TasteQuizViewModel(
         artistSearchJob?.cancel()
         scope.launch {
             _uiState.value = TasteQuizUiState(isLoading = true)
+            hydrateSeenIdsIfNeeded()
             when (val res = buildQuiz(excludedQuestionIds = askedQuestionIds.toSet(), batchIndex = nextBatchIndex++)) {
                 is AppResult.Success -> {
                     val fresh = res.data.filter { askedQuestionIds.add(it.id) }
@@ -204,10 +209,11 @@ class TasteQuizViewModel(
     }
 
     /**
-     * Records [answer] for its question, advances to the next question, and adapts the remaining deck
-     * immediately when [answer] modifies genre or artist preferences.
+     * Records [answer] for its question, persists the question ID as seen, advances to the next question,
+     * and adapts the remaining deck immediately when [answer] modifies genre or artist preferences.
      */
     fun submitAnswer(answer: TasteQuizAnswer) {
+        persistSeenIds(listOf(answer.questionId))
         advanceToNext(updatedAnswers = _uiState.value.answers + (answer.questionId to answer))
         if (answer is TasteQuizAnswer.GenreAnswer || answer is TasteQuizAnswer.ArtistAnswer) {
             rebuildAdaptiveTail()
@@ -215,9 +221,10 @@ class TasteQuizViewModel(
     }
 
     /**
-     * Skips the active question without recording a score mutation and prefetches more endless questions if needed.
+     * Skips the active question, persists its ID so it does not repeat after restart, and prefetches more questions.
      */
     fun skipCurrent() {
+        _uiState.value.currentQuestion?.id?.let { id -> persistSeenIds(listOf(id)) }
         advanceToNext(updatedAnswers = _uiState.value.answers)
     }
 
@@ -242,6 +249,7 @@ class TasteQuizViewModel(
         scope.launch {
             _uiState.update { it.copy(isSaving = true) }
             val applied = recommendationEngine.applyTasteQuizAnswers(snapshot.answers.values.toList())
+            scoreRepository?.markQuizQuestionsSeen(snapshot.answers.keys, clockMs())
             _uiState.value = TasteQuizUiState()
             onSaved(applied)
         }
@@ -254,8 +262,26 @@ class TasteQuizViewModel(
         tailRebuildJob?.cancel()
         artistSearchJob?.cancel()
         askedQuestionIds.clear()
+        seenIdsHydrated = false
         nextBatchIndex = 0
         _uiState.value = TasteQuizUiState()
+    }
+
+    /** Hydrates persisted seen/skipped question IDs from [scoreRepository] once per lifecycle. */
+    private suspend fun hydrateSeenIdsIfNeeded() {
+        if (seenIdsHydrated || scoreRepository == null) return
+        seenIdsHydrated = true
+        runCatching { askedQuestionIds.addAll(scoreRepository.getSeenQuizQuestionIds()) }
+    }
+
+    /** Persists [questionIds] in background so skipped/answered questions stay hidden after app restarts. */
+    private fun persistSeenIds(questionIds: Collection<String>) {
+        val repo = scoreRepository ?: return
+        if (questionIds.isEmpty()) return
+        askedQuestionIds.addAll(questionIds)
+        scope.launch {
+            repo.markQuizQuestionsSeen(questionIds, clockMs())
+        }
     }
 
     /** Advances [currentIndex] cleanly and triggers background prefetching when approaching the buffer tail. */

@@ -165,12 +165,13 @@ fun HomeScreen(
             playerViewModel = pv,
             playlistModal = playlistModal,
             onOpenSongDetail = { id ->
-                val resolved = (recentTracks + state.genreSections.flatMap { it.tracks })
+                val resolved = (recentTracks + state.personalizedMix + state.offlineDownloads + state.genreSections.flatMap { it.tracks })
                     .firstOrNull { it.id == id }
                     ?: Track(id = id, title = "", artist = "")
                 onOpenTrack(resolved)
             },
-            onOpenArtist = onOpenArtist
+            onOpenArtist = onOpenArtist,
+            onNotInterestedTrack = { track -> viewModel.hideTrack(track.id) }
         )
     }
 
@@ -194,14 +195,17 @@ fun HomeScreen(
                         strings["welcome_desc"]
                     }
                     LivingAlbumHero(
-                        eyebrow = strings["trending_header"],
+                        eyebrow = if (state.isPersonalizedHero) strings["picked_for_you"] else strings["trending_header"],
                         title = hero?.title ?: strings["welcome_title"],
                         subtitle = heroSubtitle,
                         artworkUrl = hero?.coverUrl,
                         primaryActionLabel = if (hero != null) strings["play"] else strings["start_listening"],
                         onPrimaryAction = {
                             if (hero != null) {
-                                onPlayTrack(hero, state.genreSections.firstOrNull()?.tracks ?: listOf(hero))
+                                val heroQueue = state.personalizedMix.ifEmpty {
+                                    state.genreSections.firstOrNull()?.tracks ?: listOf(hero)
+                                }
+                                onPlayTrack(hero, heroQueue)
                             } else {
                                 onExploreTrends()
                             }
@@ -301,6 +305,52 @@ fun HomeScreen(
                         HomeTrackCollection(
                             sectionId = "recent",
                             tracks = recentTracks,
+                            style = state.trackDisplayStyle,
+                            sidePad = sidePad,
+                            itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
+                            likedIds = likedIds,
+                            currentTrackId = currentTrackId,
+                            buildActions = buildTrackActions
+                        )
+                    }
+                }
+            }
+
+            if (state.personalizedMix.isNotEmpty()) {
+                item(key = "personalized_mix") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings["picked_for_you"],
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = IvidsColorTokens.ChalkInk,
+                            modifier = Modifier.padding(horizontal = sidePad)
+                        )
+                        HomeTrackCollection(
+                            sectionId = "picked_for_you",
+                            tracks = state.personalizedMix,
+                            style = state.trackDisplayStyle,
+                            sidePad = sidePad,
+                            itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,
+                            likedIds = likedIds,
+                            currentTrackId = currentTrackId,
+                            buildActions = buildTrackActions
+                        )
+                    }
+                }
+            }
+
+            if (state.genreSections.isEmpty() && state.offlineDownloads.isNotEmpty()) {
+                item(key = "offline_fallback") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = strings["offline_only"],
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = IvidsColorTokens.ChalkInk,
+                            modifier = Modifier.padding(horizontal = sidePad)
+                        )
+                        HomeTrackCollection(
+                            sectionId = "offline_home",
+                            tracks = state.offlineDownloads,
                             style = state.trackDisplayStyle,
                             sidePad = sidePad,
                             itemSpacing = if (metrics.isCompactMobile) 6.dp else 8.dp,

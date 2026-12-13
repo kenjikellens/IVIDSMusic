@@ -66,6 +66,40 @@ actual class PlatformBridge(private val context: Context) {
         if (launcher != null) launcher(onPicked) else onPicked(null)
     }
 
+    /**
+     * Saves UTF-8 backup [content] to the app's external files backup folder on Android and invokes [onResult].
+     */
+    actual fun saveTextFile(
+        suggestedName: String,
+        extension: String,
+        content: String,
+        onResult: (String?) -> Unit
+    ) {
+        val path = runCatching {
+            val cleanExt = extension.trimStart('.').lowercase()
+            val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups").apply { mkdirs() }
+            val target = File(dir, "${suggestedName.ifBlank { "ivids_backup" }}.$cleanExt")
+            target.writeText(content, Charsets.UTF_8)
+            target.absolutePath
+        }.getOrNull()
+        onResult(path)
+    }
+
+    /**
+     * Reads the most recent backup file matching [extension] from the app's Android backup folder.
+     */
+    actual fun openTextFile(extension: String, onContent: (String?) -> Unit) {
+        val text = runCatching {
+            val cleanExt = extension.trimStart('.').lowercase()
+            val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "backups")
+            val latest = dir.listFiles { file ->
+                file.isFile && file.name.lowercase().endsWith(".$cleanExt")
+            }?.maxByOrNull { it.lastModified() }
+            latest?.readText(Charsets.UTF_8)
+        }.getOrNull()
+        onContent(text)
+    }
+
     companion object {
         private var imagePickerLauncher: (((String?) -> Unit) -> Unit)? = null
 

@@ -4,8 +4,10 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
+import com.kenjigames.ividsmusic.domain.port.LibraryBackupPort
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
@@ -41,6 +43,11 @@ data class SettingsUiState(
     val defaultQuality: AudioQuality = AudioQuality.Q196,
     val dynamicTintEnabled: Boolean = true,
     val autoplayEnabled: Boolean = true,
+    val minimizeToTrayOnClose: Boolean = true,
+    val crossfadeSeconds: Int = 0,
+    val equalizerPreset: EqualizerPreset = EqualizerPreset.FLAT,
+    val discordRichPresenceEnabled: Boolean = false,
+    val isDesktop: Boolean = false,
     val audioCacheBytes: Long = 0L,
     val layoutMode: LayoutMode = LayoutMode.AUTO,
     val updateMode: UpdateMode = UpdateMode.AUTO,
@@ -68,12 +75,16 @@ class SettingsViewModel(
     private val toastController: ToastController,
     private val libraryRepository: LibraryRepository? = null,
     private val discoveryRepository: MusicDiscoveryRepository? = null,
+    private val backupPort: LibraryBackupPort? = null,
     private val onDiscoveryCacheCleared: (() -> Unit)? = null,
     private val onScoresCleared: (() -> Unit)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(
-        SettingsUiState(appVersion = platformBridge.appVersion)
+        SettingsUiState(
+            appVersion = platformBridge.appVersion,
+            isDesktop = platformBridge.isDesktop
+        )
     )
 
     /** Observable settings UI state consumed by [SettingsScreen]. */
@@ -129,6 +140,90 @@ class SettingsViewModel(
     fun setAutoplayEnabled(enabled: Boolean) {
         scope.launch {
             preferencesRepository.setAutoplayEnabled(enabled)
+        }
+    }
+
+    /**
+     * Enables or disables minimizing the Desktop window to the system tray on close (`X`).
+     */
+    fun setMinimizeToTrayOnClose(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setMinimizeToTrayOnClose(enabled)
+        }
+    }
+
+    /**
+     * Persists smooth track crossfade duration in seconds (`0..8`).
+     */
+    fun setCrossfadeSeconds(seconds: Int) {
+        scope.launch {
+            preferencesRepository.setCrossfadeSeconds(seconds)
+        }
+    }
+
+    /**
+     * Persists the active multi-band [EqualizerPreset] curve.
+     */
+    fun setEqualizerPreset(preset: EqualizerPreset) {
+        scope.launch {
+            preferencesRepository.setEqualizerPreset(preset)
+        }
+    }
+
+    /**
+     * Enables or disables opt-in Discord Rich Presence IPC updates on Windows Desktop.
+     */
+    fun setDiscordRichPresenceEnabled(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setDiscordRichPresenceEnabled(enabled)
+        }
+    }
+
+    /**
+     * Exports playlists, likes, saved albums, and taste scores via [LibraryBackupPort] and [PlatformBridge].
+     */
+    fun exportLibraryBackup() {
+        val port = backupPort ?: return
+        scope.launch {
+            when (val res = port.exportJson()) {
+                is AppResult.Success -> {
+                    platformBridge.saveTextFile(
+                        suggestedName = "ivids_music_backup",
+                        extension = "json",
+                        content = res.data
+                    ) { path ->
+                        if (path != null) {
+                            toastController.show(localizationManager.strings.value["backup_exported"])
+                        }
+                    }
+                }
+                is AppResult.Failure -> toastController.show(res.error.message, isError = true)
+            }
+        }
+    }
+
+    /**
+     * Opens a JSON backup file via [PlatformBridge] and restores playlists, likes, and scores.
+     */
+    fun importLibraryBackup() {
+        val port = backupPort ?: return
+        platformBridge.openTextFile("json") { raw ->
+            if (raw.isNullOrBlank()) return@openTextFile
+            scope.launch {
+                when (val res = port.importJson(raw)) {
+                    is AppResult.Success -> {
+                        onScoresCleared?.invoke()
+                        toastController.show(
+                            localizationManager.strings.value.format(
+                                "backup_imported",
+                                "playlists" to res.data.playlistsRestored.toString(),
+                                "tracks" to res.data.tracksRestored.toString()
+                            )
+                        )
+                    }
+                    is AppResult.Failure -> toastController.show(res.error.message, isError = true)
+                }
+            }
         }
     }
 
@@ -326,6 +421,10 @@ class SettingsViewModel(
                         defaultQuality = prefs.downloadQuality,
                         dynamicTintEnabled = prefs.dynamicTintEnabled,
                         autoplayEnabled = prefs.autoplayEnabled,
+                        minimizeToTrayOnClose = prefs.minimizeToTrayOnClose,
+                        crossfadeSeconds = prefs.crossfadeSeconds,
+                        equalizerPreset = prefs.equalizerPreset,
+                        discordRichPresenceEnabled = prefs.discordRichPresenceEnabled,
                         layoutMode = prefs.layoutMode,
                         updateMode = prefs.updateMode,
                         updateState = update

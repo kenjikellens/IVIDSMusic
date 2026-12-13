@@ -223,6 +223,12 @@ expect class PlatformBridge {
     /** Opens a platform-native image picker and returns a persistent local image URI or null. */
     fun pickImageFile(onPicked: (String?) -> Unit)
 
+    /** Prompts or saves UTF-8 text [content] to a file named [suggestedName].[extension] and reports success. */
+    fun saveTextFile(suggestedName: String, extension: String, content: String, onResult: (String?) -> Unit)
+
+    /** Prompts or opens a UTF-8 text file matching [extension] and returns its text content or null. */
+    fun openTextFile(extension: String, onContent: (String?) -> Unit)
+
     /** Opens [url] in the OS default web browser without crashing if no handler exists. */
     fun openExternalUrl(url: String)
 }

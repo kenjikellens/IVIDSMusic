@@ -4,6 +4,7 @@ import com.kenjigames.ividsmusic.data.db.IvidsDatabase
 import com.kenjigames.ividsmusic.data.local.ActiveSaveDirectoryHolder
 import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.local.DataStorePreferencesRepository
+import com.kenjigames.ividsmusic.data.local.LibraryBackupManager
 import com.kenjigames.ividsmusic.data.local.SqlLibraryRepository
 import com.kenjigames.ividsmusic.data.local.SqlScoreRepository
 import com.kenjigames.ividsmusic.data.remote.CompositeMusicDiscoveryRepository
@@ -14,6 +15,7 @@ import com.kenjigames.ividsmusic.data.stream.CompositeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.InMemoryStreamTtlCache
 import com.kenjigames.ividsmusic.data.stream.InvidiousFallbackResolver
 import com.kenjigames.ividsmusic.data.stream.StreamTierResolver
+import com.kenjigames.ividsmusic.domain.port.LibraryBackupPort
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
@@ -98,6 +100,14 @@ val dataModule: Module = module {
     single { IvidsDatabase(driver = get()) }
     single<LibraryRepository> { SqlLibraryRepository(database = get(), clockMs = ::currentEpochMillis) }
     single<ScoreRepository> { SqlScoreRepository(database = get()) }
+    single<LibraryBackupPort> {
+        LibraryBackupManager(
+            libraryRepository = get(),
+            scoreRepository = get(),
+            clockMs = ::currentEpochMillis,
+            json = get()
+        )
+    }
 
     single { DataStorePreferencesRepository(dataStore = get()) }
     single<PreferencesRepository> { get<DataStorePreferencesRepository>() }

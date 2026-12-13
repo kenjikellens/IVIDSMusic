@@ -4,6 +4,7 @@ import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioEngineCommand
 import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.EngineSnapshot
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.PlaybackStatus
 import com.kenjigames.ividsmusic.domain.model.StreamSource
 import com.kenjigames.ividsmusic.domain.model.Track
@@ -56,7 +57,10 @@ class DesktopAudioEngine internal constructor(
 
     private var activeHandle: DesktopMediaHandle? = null
     private var pollingJob: Job? = null
+    private var fadeJob: Job? = null
     private var currentVolume: Float = 1.0f
+    private var activeEqualizerPreset: EqualizerPreset = EqualizerPreset.FLAT
+    private var crossfadeSeconds: Int = 0
 
     override val snapshot: StateFlow<EngineSnapshot>
         get() = stateMachine.snapshot
@@ -121,11 +125,12 @@ class DesktopAudioEngine internal constructor(
             ?: track.videoId?.takeIf { it.isNotBlank() }
             ?: track.id
 
+        val startVolume = if (crossfadeSeconds > 0) (currentVolume * 0.08f) else currentVolume
         val createResult = try {
             backend.createAndStart(
                 mediaUri = mediaUri,
                 headers = headers,
-                initialVolume = currentVolume,
+                initialVolume = startVolume,
                 callbacks = callbacks,
                 cacheKeyHint = cacheHint,
             )
@@ -147,11 +152,15 @@ class DesktopAudioEngine internal constructor(
                 disposeHandleSafely(createdHandle)
                 return@withLock AppResult.Failure(DomainError.Cancelled("Playback superseded or engine released"))
             }
-            createdHandle.setVolume(currentVolume)
+            createdHandle.applyEqualizer(activeEqualizerPreset)
+            createdHandle.setVolume(startVolume)
             if (stateMachine.snapshot.value.status == PlaybackStatus.PAUSED) {
                 createdHandle.pause()
             } else if (stateMachine.snapshot.value.status == PlaybackStatus.PLAYING) {
                 startPolling(generation)
+            }
+            if (crossfadeSeconds > 0) {
+                startVolumeFadeIn(generation, createdHandle, startVolume)
             }
             AppResult.Success(Unit)
         }
@@ -236,11 +245,47 @@ class DesktopAudioEngine internal constructor(
      * Permanently terminates the engine, stops polling, cancels coroutines, and runs `stop(); dispose()` immediately.
      * Uses [handleLock] directly so cleanup never deadlocks behind [controlMutex].
      */
+    /**
+     * Stops playback and cancels all background polling/fade timers cleanly before releasing engine resources.
+     */
     override fun release() {
         stateMachine.onReleased()
+        fadeJob?.cancel()
         stopPolling()
         swapAndDisposeActiveHandle()
         engineScope.cancel()
+    }
+
+    /**
+     * Applies [preset] immediately to the active desktop media handle and remembers it for future tracks.
+     */
+    override suspend fun applyEqualizerPreset(preset: EqualizerPreset) {
+        activeEqualizerPreset = preset
+        val handle = synchronized(handleLock) { activeHandle }
+        handle?.applyEqualizer(preset)
+    }
+
+    /**
+     * Configures smooth fade-in duration in seconds (`0..8`) applied on track transitions.
+     */
+    override suspend fun setCrossfadeSeconds(seconds: Int) {
+        crossfadeSeconds = seconds.coerceIn(0, 8)
+    }
+
+    /** Smoothly ramps playback volume from [startVolume] up to [currentVolume] over [crossfadeSeconds]. */
+    private fun startVolumeFadeIn(generation: Long, handle: DesktopMediaHandle, startVolume: Float) {
+        fadeJob?.cancel()
+        val durationMs = (crossfadeSeconds * 1_000L).coerceAtLeast(250L)
+        val steps = (durationMs / 100L).toInt().coerceIn(3, 40)
+        fadeJob = engineScope.launch {
+            for (step in 1..steps) {
+                delay(durationMs / steps)
+                if (!isActive || stateMachine.currentGeneration() != generation) return@launch
+                val fraction = step.toFloat() / steps.toFloat()
+                val target = startVolume + (currentVolume - startVolume) * fraction
+                handle.setVolume(target.coerceIn(0f, 1f))
+            }
+        }
     }
 
     /**

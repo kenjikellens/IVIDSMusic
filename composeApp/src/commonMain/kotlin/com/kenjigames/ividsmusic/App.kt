@@ -88,7 +88,8 @@ import org.koin.core.parameter.parametersOf
 fun IvidsApp(
     searchFocusTrigger: Int = 0,
     nowPlayingExpanded: Boolean? = null,
-    onNowPlayingExpandedChange: ((Boolean) -> Unit)? = null
+    onNowPlayingExpandedChange: ((Boolean) -> Unit)? = null,
+    onToggleMiniPlayer: (() -> Unit)? = null
 ) {
     val koin = getKoin()
     val preferencesRepository = remember { koin.get<PreferencesRepository>() }
@@ -96,6 +97,7 @@ fun IvidsApp(
     val discoveryRepository = remember { koin.get<MusicDiscoveryRepository>() }
     val richMetadataRepository = remember { koin.get<RichMetadataRepository>() }
     val offlineDownloadManager = remember { koin.get<OfflineDownloadManager>() }
+    val connectivityMonitor = remember { koin.getOrNull<com.kenjigames.ividsmusic.domain.port.ConnectivityMonitor>() }
     val localizationManager = remember { koin.get<LocalizationManager>() }
     val navigator = remember { koin.get<AppNavigator>() }
     val toastController = remember { koin.get<ToastController>() }
@@ -119,6 +121,7 @@ fun IvidsApp(
             list.count { it.state is com.kenjigames.ividsmusic.domain.model.DownloadState.Downloading || it.state is com.kenjigames.ividsmusic.domain.model.DownloadState.Queued }
         }.distinctUntilChanged()
     }.collectAsState(initial = 0)
+    val isOnline by connectivityMonitor?.isOnline?.collectAsState() ?: remember { mutableStateOf(true) }
     val dynamicAccent by remember(playerViewModel) {
         playerViewModel.uiState.map { it.dynamicAccent }.distinctUntilChanged()
     }.collectAsState(initial = IvidsColorTokens.ChalkInk)
@@ -146,6 +149,7 @@ fun IvidsApp(
 
     LaunchedEffect(Unit) {
         offlineDownloadManager.scanSavedDirectory()
+        connectivityMonitor?.recheck()
     }
 
     LaunchedEffect(preferencesRepository) {
@@ -286,6 +290,12 @@ fun IvidsApp(
                         },
                         activeDownloadCount = activeDownloadCount,
                         likedCount = likedTracks.size,
+                        isOnline = isOnline,
+                        onOpenOfflineLibrary = {
+                            koin.get<com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel>().toggleOfflineOnly(true)
+                            navigator.switchRootTab(AppRoute.Library)
+                        },
+                        onToggleMiniPlayer = onToggleMiniPlayer,
                         nowPlayingExpanded = nowPlayingExpanded,
                         onNowPlayingExpandedChange = onNowPlayingExpandedChange,
                         onHeaderSearchSubmit = { q ->

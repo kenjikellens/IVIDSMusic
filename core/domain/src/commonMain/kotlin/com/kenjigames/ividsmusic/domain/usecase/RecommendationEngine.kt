@@ -5,6 +5,7 @@ import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.InterestScore
+import com.kenjigames.ividsmusic.domain.model.RecommendationEraFilter
 import com.kenjigames.ividsmusic.domain.model.RecommendationFeed
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer
@@ -160,6 +161,54 @@ class RecommendationEngine(
     }
 
     /**
+     * Marks [track] as permanently "Not Interested", zeroing its score, penalizing its artist/genres,
+     * and recording a persistent dismissal entry so it stays hidden across restarts.
+     */
+    suspend fun recordNotInterested(track: Track) {
+        if (track.id.isBlank()) return
+        val genres = resolveGenresForTrack(track)
+        scoreMutex.withLock {
+            val trackKey = buildEntityKey(ScoreEntityType.TRACK, track.id)
+            scoreRepository.upsertScore(
+                InterestScore(
+                    entityKey = trackKey,
+                    entityType = ScoreEntityType.TRACK,
+                    entityId = track.id,
+                    displayName = track.title.ifBlank { track.id },
+                    score = 0,
+                    lastUpdatedMs = clockMs()
+                )
+            )
+            scoreRepository.dismissEntity(trackKey, ScoreEntityType.TRACK, track.id, clockMs())
+            if (track.artistId.isNotBlank()) {
+                adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -2)
+            }
+            applyGenreDeltaLocked(genres, totalDelta = -1)
+        }
+    }
+
+    /**
+     * Marks [artist] as permanently "Not Interested", zeroing its score and persisting a dismissal record.
+     */
+    suspend fun recordNotInterestedArtist(artist: Artist) {
+        if (artist.id.isBlank()) return
+        scoreMutex.withLock {
+            val artistKey = buildEntityKey(ScoreEntityType.ARTIST, artist.id)
+            scoreRepository.upsertScore(
+                InterestScore(
+                    entityKey = artistKey,
+                    entityType = ScoreEntityType.ARTIST,
+                    entityId = artist.id,
+                    displayName = artist.name.ifBlank { artist.id },
+                    score = 0,
+                    lastUpdatedMs = clockMs()
+                )
+            )
+            scoreRepository.dismissEntity(artistKey, ScoreEntityType.ARTIST, artist.id, clockMs())
+        }
+    }
+
+    /**
      * Penalizes [trackId] by `-1` point only when skipped earlier than 20 seconds (`listenedMs in 0 until 20_000L`).
      * Leaves [ScoreRepository] untouched when listening duration meets or exceeds the 20-second threshold.
      */
@@ -305,15 +354,18 @@ class RecommendationEngine(
 
     /**
      * Generates personalized Discovery Mix, Genre Fusion, and Taste Match rows from local scores,
-     * library signals, and remote expansions with 1-hop peer genre inheritance and noise filtering.
+     * library signals, and remote expansions with 1-hop peer genre inheritance, deep-cut albums,
+     * persistent dismissal filtering, and optional [eraFilter].
      */
     suspend fun generateRecommendations(
         savedTrackIds: Set<String> = emptySet(),
         recentPlayedTrackIds: Set<String> = emptySet(),
-        seedMetadataTracks: List<Track> = emptyList()
+        seedMetadataTracks: List<Track> = emptyList(),
+        eraFilter: RecommendationEraFilter = RecommendationEraFilter.ALL
     ): AppResult<RecommendationFeed> = try {
         val nowMs = clockMs()
         val allScores = scoreRepository.getAllScores()
+        val dismissedKeys = scoreRepository.getDismissedKeys()
         val hydration = hydrateLibraryContext(
             recentPlayedTrackIds = recentPlayedTrackIds,
             seedMetadataTracks = seedMetadataTracks
@@ -383,11 +435,14 @@ class RecommendationEngine(
                 .filter { candidate ->
                     val recordedTrackScore = trackScoreMap[candidate.id]
                     val recordedArtistScore = artistScoreMap[candidate.artistId]
+                    val notDismissed = "track:${candidate.id}" !in dismissedKeys &&
+                        (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys)
                     val notDislikedTrack = recordedTrackScore == null || recordedTrackScore > 0
                     val notDislikedArtist = recordedArtistScore == null || recordedArtistScore > 0
                     val notDislikedGenre = candidate.genres.isEmpty() ||
                         candidate.genres.any { it.trim().lowercase() !in snapshot.dislikedGenreKeys }
-                    notDislikedTrack && notDislikedArtist && notDislikedGenre
+                    val matchesEra = matchesEraFilter(candidate, eraFilter)
+                    notDismissed && notDislikedTrack && notDislikedArtist && notDislikedGenre && matchesEra
                 }
                 .map { candidate ->
                     candidate to scoreCandidate(
@@ -493,6 +548,7 @@ class RecommendationEngine(
         if (rawRelated.isEmpty() || limit <= 0) return emptyList()
         val nowMs = clockMs()
         val allScores = scoreRepository.getAllScores()
+        val dismissedKeys = scoreRepository.getDismissedKeys()
         val snapshot = TasteSignalSnapshot.from(
             scores = allScores,
             libraryTracks = listOf(seedTrack),
@@ -515,6 +571,8 @@ class RecommendationEngine(
             .filter { candidate ->
                 candidate.id !in excludedIds &&
                     normalizeMatchKey(candidate.title, candidate.artist) !in excludedMatchKeys &&
+                    "track:${candidate.id}" !in dismissedKeys &&
+                    (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys) &&
                     trackScoreMap[candidate.id] != 0 &&
                     artistScoreMap[candidate.artistId] != 0 &&
                     !(candidate.genres.isNotEmpty() && candidate.genres.all { it.trim().lowercase() in snapshot.dislikedGenreKeys }) &&
@@ -989,8 +1047,26 @@ class RecommendationEngine(
             }
         }
 
+        val deepCutAlbumJobs = resolvedArtistPairs.take(2).mapNotNull { (seed, details) ->
+            val album = details?.albums?.firstOrNull { it.trackCount >= 4 } ?: details?.albums?.firstOrNull()
+            if (album == null || album.id.isBlank()) return@mapNotNull null
+            val inferredGenres = buildList {
+                if (details?.artist?.genre?.isNotBlank() == true) add(details.artist.genre)
+                addAll(artistGenresFromSeeds[seed.entityId].orEmpty())
+            }.distinctBy { it.lowercase() }
+            async {
+                discoveryRepository.getAlbumDetails(album.id).getOrNull()?.tracks.orEmpty()
+                    .take(6)
+                    .map { track ->
+                        if (track.genres.isNotEmpty() || inferredGenres.isEmpty()) track
+                        else track.copy(genres = inferredGenres)
+                    }
+            }
+        }
+
         val warmCombined = buildList {
             addAll(directArtistTracks)
+            deepCutAlbumJobs.awaitAll().forEach(::addAll)
             relatedArtistJobs.awaitAll().forEach(::addAll)
             relatedJobs.awaitAll().forEach(::addAll)
             genreJobs.awaitAll().forEach(::addAll)
@@ -1005,6 +1081,18 @@ class RecommendationEngine(
                 !(candidate.genres.isNotEmpty() && candidate.genres.all { it.trim().lowercase() in dislikedGenreKeys })
         }
         CandidateBundle(tracks = filtered, relatedArtistWeights = relatedArtistWeights)
+    }
+
+    /** Returns `true` when [track] matches the active [eraFilter] release window (or lacks a year). */
+    private fun matchesEraFilter(track: Track, eraFilter: RecommendationEraFilter): Boolean {
+        if (eraFilter == RecommendationEraFilter.ALL) return true
+        val year = track.releaseYear ?: return false
+        return when (eraFilter) {
+            RecommendationEraFilter.ALL -> true
+            RecommendationEraFilter.RECENT -> year >= 2020
+            RecommendationEraFilter.MODERN_2010S -> year in 2005..2019
+            RecommendationEraFilter.CLASSIC_PRE_2005 -> year < 2005
+        }
     }
 
     /**

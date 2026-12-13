@@ -55,6 +55,61 @@ actual class PlatformBridge {
     }
 
     /**
+     * Opens a Swing save dialog for [suggestedName].[extension], writes UTF-8 [content], and invokes
+     * [onResult] with the saved path or `null` if cancelled or failed.
+     */
+    actual fun saveTextFile(
+        suggestedName: String,
+        extension: String,
+        content: String,
+        onResult: (String?) -> Unit
+    ) {
+        SwingUtilities.invokeLater {
+            val savedPath = runCatching {
+                val cleanExt = extension.trimStart('.').lowercase()
+                val chooser = JFileChooser().apply {
+                    dialogTitle = "Save Backup"
+                    selectedFile = File("${suggestedName.ifBlank { "ivids_backup" }}.$cleanExt")
+                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
+                }
+                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    var target = chooser.selectedFile ?: return@runCatching null
+                    if (!target.name.lowercase().endsWith(".$cleanExt")) {
+                        target = File(target.parentFile, "${target.name}.$cleanExt")
+                    }
+                    target.writeText(content, Charsets.UTF_8)
+                    target.absolutePath
+                } else {
+                    null
+                }
+            }.getOrNull()
+            onResult(savedPath)
+        }
+    }
+
+    /**
+     * Opens a Swing file picker filtered to [extension] and invokes [onContent] with the UTF-8 contents.
+     */
+    actual fun openTextFile(extension: String, onContent: (String?) -> Unit) {
+        SwingUtilities.invokeLater {
+            val text = runCatching {
+                val cleanExt = extension.trimStart('.').lowercase()
+                val chooser = JFileChooser().apply {
+                    fileSelectionMode = JFileChooser.FILES_ONLY
+                    dialogTitle = "Open Backup"
+                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
+                }
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    chooser.selectedFile?.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+                } else {
+                    null
+                }
+            }.getOrNull()
+            onContent(text)
+        }
+    }
+
+    /**
      * Opens a Swing image chooser, copies the selected image into `.ividsmusic`, and invokes [onPicked].
      */
     actual fun pickImageFile(onPicked: (String?) -> Unit) {
@@ -79,6 +134,61 @@ actual class PlatformBridge {
                 }
             }.getOrNull()
             onPicked(selected)
+        }
+    }
+
+    /**
+     * Opens a Swing save dialog for [suggestedName].[extension], writes UTF-8 [content], and invokes
+     * [onResult] with the saved path or `null` if cancelled or failed.
+     */
+    actual fun saveTextFile(
+        suggestedName: String,
+        extension: String,
+        content: String,
+        onResult: (String?) -> Unit
+    ) {
+        SwingUtilities.invokeLater {
+            val savedPath = runCatching {
+                val cleanExt = extension.trimStart('.').lowercase()
+                val chooser = JFileChooser().apply {
+                    dialogTitle = "Save Backup"
+                    selectedFile = File("${suggestedName.ifBlank { "ivids_backup" }}.$cleanExt")
+                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
+                }
+                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    var target = chooser.selectedFile ?: return@runCatching null
+                    if (!target.name.lowercase().endsWith(".$cleanExt")) {
+                        target = File(target.parentFile, "${target.name}.$cleanExt")
+                    }
+                    target.writeText(content, Charsets.UTF_8)
+                    target.absolutePath
+                } else {
+                    null
+                }
+            }.getOrNull()
+            onResult(savedPath)
+        }
+    }
+
+    /**
+     * Opens a Swing file picker filtered to [extension] and invokes [onContent] with the UTF-8 contents.
+     */
+    actual fun openTextFile(extension: String, onContent: (String?) -> Unit) {
+        SwingUtilities.invokeLater {
+            val text = runCatching {
+                val cleanExt = extension.trimStart('.').lowercase()
+                val chooser = JFileChooser().apply {
+                    fileSelectionMode = JFileChooser.FILES_ONLY
+                    dialogTitle = "Open Backup"
+                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
+                }
+                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    chooser.selectedFile?.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+                } else {
+                    null
+                }
+            }.getOrNull()
+            onContent(text)
         }
     }
 

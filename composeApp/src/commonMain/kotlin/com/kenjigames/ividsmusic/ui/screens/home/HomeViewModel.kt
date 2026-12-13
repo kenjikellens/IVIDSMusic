@@ -11,6 +11,7 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
+import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -31,8 +33,11 @@ import kotlinx.coroutines.launch
 @Immutable
 data class HomeUiState(
     val heroTrack: Track? = null,
+    val isPersonalizedHero: Boolean = false,
     val genres: List<Genre> = emptyList(),
     val continueListening: List<Track> = emptyList(),
+    val personalizedMix: List<Track> = emptyList(),
+    val offlineDownloads: List<Track> = emptyList(),
     val genreSections: List<CategoryRow> = emptyList(),
     val topArtists: List<Artist> = emptyList(),
     val topAlbums: List<Album> = emptyList(),
@@ -43,12 +48,14 @@ data class HomeUiState(
 )
 
 /**
- * Loads curated genre shelves, top artists, top albums, and recent listening history for [HomeScreen].
+ * Loads curated genre shelves, personalized recommendations, top artists, top albums, and local
+ * listening/offline library state for [HomeScreen].
  */
 @Stable
 class HomeViewModel(
     private val discoveryRepository: MusicDiscoveryRepository,
-    private val libraryRepository: LibraryRepository
+    private val libraryRepository: LibraryRepository,
+    private val recommendationEngine: RecommendationEngine? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -59,6 +66,7 @@ class HomeViewModel(
 
     init {
         observeHistory()
+        observeDownloads()
         refresh()
     }
 
@@ -148,10 +156,35 @@ class HomeViewModel(
                 }
             }
 
-            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob).forEach { it.join() }
+            val personalizedJob = launch {
+                val engine = recommendationEngine ?: return@launch
+                val downloadedIds = libraryRepository.observeDownloadedTracks().first().map { it.id }.toSet()
+                val liked = libraryRepository.observeLikedTracks().first()
+                val history = libraryRepository.observeHistory().first().map { it.track }
+                val rec = engine.generateRecommendations(
+                    savedTrackIds = downloadedIds,
+                    recentPlayedTrackIds = history.map { it.id }.toSet(),
+                    seedMetadataTracks = (liked + history).distinctBy { it.id }
+                )
+                if (rec is AppResult.Success && rec.data.discoveryMix.isNotEmpty()) {
+                    _uiState.update { state ->
+                        state.copy(
+                            personalizedMix = rec.data.discoveryMix,
+                            heroTrack = rec.data.discoveryMix.firstOrNull() ?: state.heroTrack,
+                            isPersonalizedHero = true,
+                            isLoading = false,
+                            errorMessage = null
+                        )
+                    }
+                }
+            }
+
+            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob, personalizedJob)
+                .forEach { it.join() }
 
             _uiState.update { state ->
                 val hasContent = state.genreSections.isNotEmpty() ||
+                    state.personalizedMix.isNotEmpty() ||
                     state.topArtists.isNotEmpty() ||
                     state.topAlbums.isNotEmpty() ||
                     latestChartTracks.isNotEmpty()
@@ -210,6 +243,25 @@ class HomeViewModel(
     }
 
     /**
+     * Removes a track marked Not Interested from visible Home discovery shelves immediately.
+     */
+    fun hideTrack(trackId: String) {
+        _uiState.update { state ->
+            state.copy(
+                personalizedMix = state.personalizedMix.filterNot { it.id == trackId },
+                genreSections = state.genreSections.map { row ->
+                    row.copy(tracks = row.tracks.filterNot { it.id == trackId })
+                },
+                heroTrack = if (state.heroTrack?.id == trackId) {
+                    state.personalizedMix.firstOrNull { it.id != trackId }
+                } else {
+                    state.heroTrack
+                }
+            )
+        }
+    }
+
+    /**
      * Switches the active Home track layout between [TrackDisplayStyle.CARD],
      * [TrackDisplayStyle.GRID], and [TrackDisplayStyle.LIST].
      */
@@ -232,6 +284,17 @@ class HomeViewModel(
         scope.launch {
             libraryRepository.observeHistory().collectLatest { entries ->
                 _uiState.update { it.copy(continueListening = entries.map { entry -> entry.track }) }
+            }
+        }
+    }
+
+    /**
+     * Keeps locally downloaded offline tracks synchronized so Home remains playable when offline.
+     */
+    private fun observeDownloads() {
+        scope.launch {
+            libraryRepository.observeDownloadedTracks().collectLatest { tracks ->
+                _uiState.update { it.copy(offlineDownloads = tracks) }
             }
         }
     }

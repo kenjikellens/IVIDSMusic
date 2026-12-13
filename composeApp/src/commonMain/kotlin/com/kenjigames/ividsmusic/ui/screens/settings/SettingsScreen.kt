@@ -28,14 +28,20 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ZoomOutMap
@@ -70,6 +76,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.platform.AppUpdateState
 import com.kenjigames.ividsmusic.ui.components.AppErrorLog
@@ -286,6 +293,20 @@ fun SettingsScreen(
             subtitle = state.defaultQuality.label,
             onClick = { onOpenSection(SettingsSection.AUDIO_QUALITY) }
         ),
+        SettingsItemSpec.Navigation(
+            key = "row_equalizer",
+            icon = Icons.Rounded.Equalizer,
+            title = strings["equalizer"],
+            subtitle = formatEqualizerLabel(state.equalizerPreset, strings),
+            onClick = { onOpenSection(SettingsSection.EQUALIZER) }
+        ),
+        SettingsItemSpec.Navigation(
+            key = "row_crossfade",
+            icon = Icons.Rounded.CompareArrows,
+            title = strings["crossfade"],
+            subtitle = if (state.crossfadeSeconds <= 0) strings["off"] else "${state.crossfadeSeconds}s",
+            onClick = { onOpenSection(SettingsSection.CROSSFADE) }
+        ),
         SettingsItemSpec.Toggle(
             key = "row_autoplay",
             icon = Icons.Rounded.AutoAwesome,
@@ -294,6 +315,28 @@ fun SettingsScreen(
             checked = state.autoplayEnabled,
             onCheckedChange = viewModel::setAutoplayEnabled
         ),
+        *(if (state.isDesktop) {
+            arrayOf(
+                SettingsItemSpec.Toggle(
+                    key = "row_tray_close",
+                    icon = Icons.Rounded.DesktopWindows,
+                    title = strings["minimize_to_tray"],
+                    subtitle = strings["minimize_to_tray_desc"],
+                    checked = state.minimizeToTrayOnClose,
+                    onCheckedChange = viewModel::setMinimizeToTrayOnClose
+                ),
+                SettingsItemSpec.Toggle(
+                    key = "row_discord_rpc",
+                    icon = Icons.Rounded.Sensors,
+                    title = strings["discord_rpc"],
+                    subtitle = strings["discord_rpc_desc"],
+                    checked = state.discordRichPresenceEnabled,
+                    onCheckedChange = viewModel::setDiscordRichPresenceEnabled
+                )
+            )
+        } else {
+            emptyArray()
+        }),
         SettingsItemSpec.Divider(key = "div_updates"),
         SettingsItemSpec.Header(key = "sec_updates", title = strings["update"]),
         SettingsItemSpec.Navigation(
@@ -342,6 +385,20 @@ fun SettingsScreen(
         ),
         SettingsItemSpec.Divider(key = "div_data"),
         SettingsItemSpec.Header(key = "sec_data", title = strings["data_management"]),
+        SettingsItemSpec.Action(
+            key = "row_export_backup",
+            icon = Icons.Rounded.Backup,
+            title = strings["export_backup"],
+            subtitle = strings["export_backup_desc"],
+            onClick = viewModel::exportLibraryBackup
+        ),
+        SettingsItemSpec.Action(
+            key = "row_import_backup",
+            icon = Icons.Rounded.Restore,
+            title = strings["import_backup"],
+            subtitle = strings["import_backup_desc"],
+            onClick = viewModel::importLibraryBackup
+        ),
         SettingsItemSpec.Action(
             key = "row_clear_cache",
             icon = Icons.Rounded.DeleteSweep,
@@ -463,6 +520,8 @@ fun SettingsDetailScreen(
         SettingsSection.LANGUAGE -> strings["language"]
         SettingsSection.INTERFACE_SCALE -> strings["interface_scale"]
         SettingsSection.AUDIO_QUALITY -> strings["default_quality"]
+        SettingsSection.EQUALIZER -> strings["equalizer"]
+        SettingsSection.CROSSFADE -> strings["crossfade"]
         SettingsSection.UPDATE_MODE -> strings["update_mode"]
         SettingsSection.ERROR_LOG -> strings["error_log"]
     }
@@ -539,6 +598,26 @@ fun SettingsDetailScreen(
                         },
                         horizontalPadding = rowHPad,
                         onSelect = { quality -> commitAndPop { viewModel.setDefaultDownloadQuality(quality) } }
+                    )
+                }
+                SettingsSection.EQUALIZER -> item(key = "radio_equalizer") {
+                    SettingsRadioList(
+                        options = EqualizerPreset.entries.map { preset ->
+                            SettingsOptionSpec(preset, formatEqualizerLabel(preset, strings), preset == state.equalizerPreset)
+                        },
+                        horizontalPadding = rowHPad,
+                        onSelect = { preset -> commitAndPop { viewModel.setEqualizerPreset(preset) } }
+                    )
+                }
+                SettingsSection.CROSSFADE -> item(key = "radio_crossfade") {
+                    val options = listOf(0, 2, 4, 6, 8)
+                    SettingsRadioList(
+                        options = options.map { sec ->
+                            val label = if (sec == 0) strings["off"] else "${sec}s"
+                            SettingsOptionSpec(sec, label, sec == state.crossfadeSeconds)
+                        },
+                        horizontalPadding = rowHPad,
+                        onSelect = { sec -> commitAndPop { viewModel.setCrossfadeSeconds(sec) } }
                     )
                 }
                 SettingsSection.UPDATE_MODE -> item(key = "radio_update_mode") {
@@ -926,4 +1005,14 @@ private fun formatUpdateModeLabel(mode: UpdateMode, strings: AppStrings): String
     UpdateMode.MANUAL -> strings["update_mode_manual"]
     UpdateMode.OFF -> strings["update_mode_off"]
     UpdateMode.DEVELOPER -> strings["update_mode_developer"]
+}
+
+/** Maps an [EqualizerPreset] enum value to its localized label in [AppStrings]. */
+private fun formatEqualizerLabel(preset: EqualizerPreset, strings: AppStrings): String = when (preset) {
+    EqualizerPreset.FLAT -> strings["eq_flat"]
+    EqualizerPreset.BASS_BOOST -> strings["eq_bass_boost"]
+    EqualizerPreset.VOCAL_CLARITY -> strings["eq_vocal_clarity"]
+    EqualizerPreset.ELECTRONIC -> strings["eq_electronic"]
+    EqualizerPreset.ROCK -> strings["eq_rock"]
+    EqualizerPreset.LATE_NIGHT -> strings["eq_late_night"]
 }

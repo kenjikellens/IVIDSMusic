@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.InterestScore
+import com.kenjigames.ividsmusic.domain.model.RecommendationEraFilter
 import com.kenjigames.ividsmusic.domain.model.RecommendationFeed
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
@@ -35,6 +36,7 @@ data class RecommendedUiState(
         hasHistory = false
     ),
     val topInterests: List<InterestScore> = emptyList(),
+    val selectedEraFilter: RecommendationEraFilter = RecommendationEraFilter.ALL,
     val likedIds: Set<String> = emptySet(),
     val downloadedIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
@@ -62,10 +64,36 @@ class RecommendedViewModel(
     }
 
     /**
-     * Recomputes personalized recommendations from local SQLite interest scores and downloaded IDs.
+     * Switches the active [RecommendationEraFilter] and refreshes personalized recommendations.
+     */
+    fun selectEraFilter(filter: RecommendationEraFilter) {
+        if (_uiState.value.selectedEraFilter == filter) return
+        _uiState.update { it.copy(selectedEraFilter = filter) }
+        refresh()
+    }
+
+    /**
+     * Immediately removes a track marked Not Interested from all rendered For You sections.
+     */
+    fun hideTrack(trackId: String) {
+        _uiState.update { state ->
+            state.copy(
+                feed = state.feed.copy(
+                    discoveryMix = state.feed.discoveryMix.filterNot { it.id == trackId },
+                    genreFusionTracks = state.feed.genreFusionTracks.filterNot { it.id == trackId },
+                    tasteMatchTracks = state.feed.tasteMatchTracks.filterNot { it.id == trackId }
+                )
+            )
+        }
+    }
+
+    /**
+     * Recomputes personalized recommendations from local SQLite interest scores, downloaded IDs,
+     * and the selected [RecommendationEraFilter].
      */
     fun refresh() {
         scope.launch {
+            val activeEra = _uiState.value.selectedEraFilter
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
             val scores = scoreRepository.getAllScores()
                 .filter { it.score > 0 && (it.entityType == ScoreEntityType.GENRE || it.entityType == ScoreEntityType.ARTIST) }
@@ -82,7 +110,8 @@ class RecommendedViewModel(
                 val res = recommendationEngine.generateRecommendations(
                     savedTrackIds = downloadedIds,
                     recentPlayedTrackIds = recentPlayedIds,
-                    seedMetadataTracks = seedMetadata
+                    seedMetadataTracks = seedMetadata,
+                    eraFilter = activeEra
                 )
             ) {
                 is AppResult.Success -> _uiState.update {

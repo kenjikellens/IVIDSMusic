@@ -10,6 +10,7 @@ import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.DownloadItem
 import com.kenjigames.ividsmusic.domain.model.EngineSnapshot
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.HistoryEntry
 import com.kenjigames.ividsmusic.domain.model.InterestScore
@@ -154,6 +155,12 @@ interface AudioEngine {
 
     /** Releases native player threads, audio focus, and platform handles deterministically. */
     fun release()
+
+    /** Applies a 5-band [EqualizerPreset] curve to active playback when supported by the backend. */
+    suspend fun applyEqualizerPreset(preset: EqualizerPreset) {}
+
+    /** Configures smooth track-to-track crossfade duration in seconds (`0` disables crossfade). */
+    suspend fun setCrossfadeSeconds(seconds: Int) {}
 }
 
 /**
@@ -247,6 +254,27 @@ interface ScoreRepository {
 
     /** Clears all stored recommendation interest scores locally. */
     suspend fun clearAllScores(): AppResult<Unit>
+
+    /** Returns persisted Taste Quiz question IDs previously seen or skipped across restarts. */
+    suspend fun getSeenQuizQuestionIds(): Set<String> = emptySet()
+
+    /** Records [questionIds] as seen at [timestampMs] so Taste Quiz decks stay non-repeating across restarts. */
+    suspend fun markQuizQuestionsSeen(questionIds: Collection<String>, timestampMs: Long): AppResult<Unit> =
+        AppResult.Success(Unit)
+
+    /** Clears persisted Taste Quiz seen-question history. */
+    suspend fun clearSeenQuizQuestions(): AppResult<Unit> = AppResult.Success(Unit)
+
+    /** Returns persisted `"track:<id>"` / `"artist:<id>"` keys explicitly marked Not Interested. */
+    suspend fun getDismissedKeys(): Set<String> = emptySet()
+
+    /** Persists an explicit Not Interested dismissal for [entityKey] at [timestampMs]. */
+    suspend fun dismissEntity(
+        entityKey: String,
+        entityType: ScoreEntityType,
+        entityId: String,
+        timestampMs: Long
+    ): AppResult<Unit> = AppResult.Success(Unit)
 }
 
 /**
@@ -301,6 +329,18 @@ interface PreferencesRepository {
 
     /** Enables or disables infinite radio autoplay when the active queue reaches its end. */
     suspend fun setAutoplayEnabled(enabled: Boolean): AppResult<Unit>
+
+    /** Enables or disables minimizing the Desktop window to the Windows system tray when closing (`X`). */
+    suspend fun setMinimizeToTrayOnClose(enabled: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+
+    /** Persists track crossfade duration in seconds (`0..8`). */
+    suspend fun setCrossfadeSeconds(seconds: Int): AppResult<Unit> = AppResult.Success(Unit)
+
+    /** Persists the active [EqualizerPreset] selection. */
+    suspend fun setEqualizerPreset(preset: EqualizerPreset): AppResult<Unit> = AppResult.Success(Unit)
+
+    /** Enables or disables opt-in Discord Rich Presence updates on Windows Desktop. */
+    suspend fun setDiscordRichPresenceEnabled(enabled: Boolean): AppResult<Unit> = AppResult.Success(Unit)
 }
 
 /**
@@ -395,4 +435,15 @@ interface RichMetadataRepository {
         entityType: MetadataEntityType,
         languageCode: String = "en"
     ): AppResult<String?>
+}
+
+/**
+ * Observes device network reachability without polling loops so offline-first library switching reacts promptly.
+ */
+interface ConnectivityMonitor {
+    /** Emits `true` when internet access appears available, or `false` when offline. */
+    val isOnline: StateFlow<Boolean>
+
+    /** Actively probes connectivity and updates [isOnline], returning the current state. */
+    suspend fun recheck(): Boolean
 }

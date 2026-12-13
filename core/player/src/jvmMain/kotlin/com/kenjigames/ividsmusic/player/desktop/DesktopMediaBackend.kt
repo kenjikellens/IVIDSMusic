@@ -1,5 +1,6 @@
 package com.kenjigames.ividsmusic.player.desktop
 
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import javafx.beans.value.ChangeListener
 import javafx.scene.media.Media
 import javafx.scene.media.MediaPlayer
@@ -89,6 +90,12 @@ internal interface DesktopMediaHandle {
      * Guards against JavaFX `Duration.UNKNOWN` and `Duration.INDEFINITE`.
      */
     fun durationMs(): Long
+
+    /**
+     * Applies [preset] equalizer gain bands to the active desktop audio pipeline.
+     * Default no-op for headless JVM test handles.
+     */
+    fun applyEqualizer(preset: EqualizerPreset) {}
 }
 
 /**
@@ -245,6 +252,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
         private val swapStarted = AtomicBoolean(false)
         @Volatile private var shouldBePlaying: Boolean = true
         @Volatile private var currentVolume: Float = initialVolume
+        @Volatile private var activePreset: EqualizerPreset = EqualizerPreset.FLAT
         @Volatile private var cachedPositionMs: Long = 0L
         @Volatile private var cachedDurationMs: Long = 0L
 
@@ -396,6 +404,7 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
                         player = nextPlayer
                         attachListeners(nextMedia, nextPlayer, isHead = false, initialSeekOnReadyMs = seekMs)
                         nextPlayer.volume = currentVolume.toDouble()
+                        applyEqualizerOnPlayer(nextPlayer, activePreset)
                         nextPlayer.isAutoPlay = shouldBePlaying
                         if (shouldBePlaying) {
                             nextPlayer.play()
@@ -467,6 +476,34 @@ internal class JavaFxMediaBackend : DesktopMediaBackend {
             currentVolume = volume
             JavaFxRuntime.runOnFxThread {
                 if (!disposed.get()) player.volume = volume.toDouble()
+            }
+        }
+
+        /**
+         * Applies a 5-band [EqualizerPreset] across the 10-band JavaFX `AudioEqualizer` on the FX thread.
+         */
+        override fun applyEqualizer(preset: EqualizerPreset) {
+            activePreset = preset
+            if (disposed.get()) return
+            JavaFxRuntime.runOnFxThread {
+                if (!disposed.get()) {
+                    applyEqualizerOnPlayer(player, preset)
+                }
+            }
+        }
+
+        /** Configures JavaFX `AudioEqualizer` bands cleanly from the 5 preset gain values. */
+        private fun applyEqualizerOnPlayer(targetPlayer: MediaPlayer, preset: EqualizerPreset) {
+            runCatching {
+                val eq = targetPlayer.audioEqualizer
+                eq.isEnabled = preset != EqualizerPreset.FLAT
+                val bands = eq.bands
+                if (bands.isEmpty()) return
+                val gains = preset.bandGainsDb
+                bands.forEachIndexed { idx, band ->
+                    val mappedIdx = ((idx * gains.size) / bands.size).coerceIn(0, gains.lastIndex)
+                    band.gain = gains[mappedIdx].toDouble()
+                }
             }
         }
 

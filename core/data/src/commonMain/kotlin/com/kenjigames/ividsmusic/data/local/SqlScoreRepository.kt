@@ -68,15 +68,85 @@ class SqlScoreRepository(
         }
     }
 
-    /** Deletes all stored discovery scores from SQLite. */
+    /** Deletes all stored discovery scores, seen quiz questions, and dismissed entities from SQLite. */
     override suspend fun clearAllScores(): AppResult<Unit> = withContext(ioDispatcher) {
         try {
-            queries.clearAllScores()
+            queries.transaction {
+                queries.clearAllScores()
+                queries.clearSeenQuizIds()
+                queries.clearDismissedEntities()
+            }
             AppResult.Success(Unit)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
             AppResult.Failure(DomainError.Storage(error.message ?: "Failed to clear discovery scores"))
+        }
+    }
+
+    /** Returns persisted Taste Quiz question IDs previously seen or skipped across restarts. */
+    override suspend fun getSeenQuizQuestionIds(): Set<String> = withContext(ioDispatcher) {
+        queries.selectAllSeenQuizIds().executeAsList().toSet()
+    }
+
+    /** Records [questionIds] atomically in `quiz_seen_questions` so questions stay non-repeating across restarts. */
+    override suspend fun markQuizQuestionsSeen(
+        questionIds: Collection<String>,
+        timestampMs: Long
+    ): AppResult<Unit> = withContext(ioDispatcher) {
+        val clean = questionIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (clean.isEmpty()) return@withContext AppResult.Success(Unit)
+        try {
+            queries.transaction {
+                clean.forEach { id -> queries.upsertSeenQuizId(id, timestampMs) }
+            }
+            AppResult.Success(Unit)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            AppResult.Failure(DomainError.Storage(error.message ?: "Failed to save seen quiz IDs"))
+        }
+    }
+
+    /** Clears persisted Taste Quiz seen-question history from SQLite. */
+    override suspend fun clearSeenQuizQuestions(): AppResult<Unit> = withContext(ioDispatcher) {
+        try {
+            queries.clearSeenQuizIds()
+            AppResult.Success(Unit)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            AppResult.Failure(DomainError.Storage(error.message ?: "Failed to clear seen quiz IDs"))
+        }
+    }
+
+    /** Returns persisted `"track:<id>"` / `"artist:<id>"` keys explicitly marked Not Interested. */
+    override suspend fun getDismissedKeys(): Set<String> = withContext(ioDispatcher) {
+        queries.selectAllDismissedKeys().executeAsList().toSet()
+    }
+
+    /** Persists an explicit Not Interested dismissal for [entityKey] at [timestampMs]. */
+    override suspend fun dismissEntity(
+        entityKey: String,
+        entityType: ScoreEntityType,
+        entityId: String,
+        timestampMs: Long
+    ): AppResult<Unit> = withContext(ioDispatcher) {
+        if (entityKey.isBlank() || entityId.isBlank()) {
+            return@withContext AppResult.Failure(DomainError.Validation("Entity key and ID are required"))
+        }
+        try {
+            queries.upsertDismissedEntity(
+                entity_key = entityKey,
+                entity_type = entityType.name,
+                entity_id = entityId,
+                dismissed_at_ms = timestampMs
+            )
+            AppResult.Success(Unit)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            AppResult.Failure(DomainError.Storage(error.message ?: "Failed to dismiss entity"))
         }
     }
 

@@ -20,6 +20,9 @@ import com.kenjigames.ividsmusic.domain.port.StreamPrefetcher
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
+import com.kenjigames.ividsmusic.domain.usecase.SleepTimerController
+import com.kenjigames.ividsmusic.domain.usecase.SleepTimerOption
+import com.kenjigames.ividsmusic.domain.usecase.SleepTimerState
 import com.kenjigames.ividsmusic.ui.components.AppErrorLog
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.theme.ColorExtractor
@@ -62,6 +65,7 @@ data class PlayerUiState(
     val isCurrentDownloaded: Boolean = false,
     val autoplayEnabled: Boolean = true,
     val activeQuality: AudioQuality = AudioQuality.Q196,
+    val sleepTimerState: SleepTimerState = SleepTimerState(),
     val dynamicAccent: Color = IvidsColorTokens.ChalkInk,
     val errorMessage: String? = null
 ) {
@@ -116,12 +120,14 @@ class PlayerViewModel(
     private var lastSessionSaveMs: Long = 0L
     private var lastEngineError: String? = null
     private var lastVolumeAdjustMs: Long = 0L
+    private val sleepTimer = SleepTimerController(scope)
     private val prefetchCoordinator = SmartPrefetchCoordinator(streamPrefetcher, scope)
 
     init {
         observeEngineAndQueue()
         observeExternalCommands()
         observeLibraryAndPreferences()
+        observeSleepTimer()
     }
 
     /**
@@ -417,6 +423,29 @@ class PlayerViewModel(
     }
 
     /**
+     * Arms or cancels the playback sleep timer via [SleepTimerController].
+     */
+    fun setSleepTimer(option: SleepTimerOption) {
+        sleepTimer.start(option) {
+            scope.launch {
+                audioEngine.pause()
+                toastController.show("Sleep timer paused playback")
+            }
+        }
+    }
+
+    /**
+     * Persists a permanent Not Interested dismissal for [track] via [RecommendationEngine].
+     */
+    fun markNotInterested(track: Track) {
+        scope.launch {
+            libraryRepository.setTrackLiked(track, false)
+            recommendationEngine.recordNotInterested(track)
+            toastController.show("Hidden ${track.title}")
+        }
+    }
+
+    /**
      * Enqueues the active track for offline download using [qualityOverride] or saved default quality.
      */
     fun downloadCurrent(qualityOverride: AudioQuality? = null) {
@@ -703,6 +732,9 @@ class PlayerViewModel(
         if (completedTrack.durationSeconds > 0) {
             preferencesRepository.addListeningSeconds(completedTrack.durationSeconds.toLong())
         }
+        if (sleepTimer.onTrackCompleted()) {
+            return
+        }
         val nextTrack = queueController.next(respectRepeatOne = true)
         if (nextTrack != null) {
             launchTrackPlayback(nextTrack)
@@ -729,7 +761,20 @@ class PlayerViewModel(
                 when (command) {
                     AudioEngineCommand.NEXT -> next()
                     AudioEngineCommand.PREVIOUS -> previous()
+                    AudioEngineCommand.TOGGLE_PLAY_PAUSE -> togglePlayPause()
+                    AudioEngineCommand.PAUSE -> audioEngine.pause()
                 }
+            }
+        }
+    }
+
+    /**
+     * Synchronizes [SleepTimerController.state] into [PlayerUiState.sleepTimerState].
+     */
+    private fun observeSleepTimer() {
+        scope.launch {
+            sleepTimer.state.collectLatest { timer ->
+                _uiState.update { it.copy(sleepTimerState = timer) }
             }
         }
     }
@@ -753,6 +798,8 @@ class PlayerViewModel(
                     _uiState.update { it.copy(volume = targetGain, isMuted = prefs.isMuted || targetGain <= 0.001f) }
                     audioEngine.setVolume(targetGain)
                 }
+                audioEngine.applyEqualizerPreset(prefs.equalizerPreset)
+                audioEngine.setCrossfadeSeconds(prefs.crossfadeSeconds)
                 _uiState.update { state ->
                     val id = state.currentTrack?.id
                     state.copy(

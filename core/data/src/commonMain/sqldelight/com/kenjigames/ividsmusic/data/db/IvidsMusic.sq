@@ -229,3 +229,35 @@ WHERE track_id NOT IN (
     ORDER BY updated_at_ms DESC
     LIMIT 2000
 );
+
+CREATE TABLE IF NOT EXISTS quiz_seen_questions (
+    question_id TEXT NOT NULL PRIMARY KEY,
+    seen_at_ms INTEGER NOT NULL
+);
+
+selectAllSeenQuizIds:
+SELECT question_id FROM quiz_seen_questions;
+
+upsertSeenQuizId:
+INSERT OR REPLACE INTO quiz_seen_questions(question_id, seen_at_ms)
+VALUES (?, ?);
+
+clearSeenQuizIds:
+DELETE FROM quiz_seen_questions;
+
+CREATE TABLE IF NOT EXISTS dismissed_entities (
+    entity_key TEXT NOT NULL PRIMARY KEY,
+    entity_type TEXT NOT NULL,
+    entity_id TEXT NOT NULL,
+    dismissed_at_ms INTEGER NOT NULL
+);
+
+selectAllDismissedKeys:
+SELECT entity_key FROM dismissed_entities;
+
+upsertDismissedEntity:
+INSERT OR REPLACE INTO dismissed_entities(entity_key, entity_type, entity_id, dismissed_at_ms)
+VALUES (?, ?, ?, ?);
+
+clearDismissedEntities:
+DELETE FROM dismissed_entities;

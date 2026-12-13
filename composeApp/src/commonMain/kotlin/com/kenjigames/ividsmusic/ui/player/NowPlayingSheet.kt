@@ -51,6 +51,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
@@ -62,6 +63,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.ThumbDownOffAlt
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,6 +102,8 @@ import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.RepeatMode
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.usecase.SleepTimerOption
+import com.kenjigames.ividsmusic.domain.usecase.SleepTimerState
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsHoverStyle
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
@@ -335,7 +340,9 @@ fun NowPlayingSheet(
                                     NowPlayingQueueHeader(
                                         hasItems = playerState.queue.isNotEmpty(),
                                         autoplayEnabled = playerState.autoplayEnabled,
+                                        sleepTimerState = playerState.sleepTimerState,
                                         onToggleAutoplay = playerViewModel::toggleAutoplay,
+                                        onSelectSleepTimer = playerViewModel::setSleepTimer,
                                         onClear = playerViewModel::clearQueue
                                     )
                                     HorizontalDivider(
@@ -436,7 +443,9 @@ fun NowPlayingSheet(
                                                     NowPlayingQueueHeader(
                                                         hasItems = playerState.queue.isNotEmpty(),
                                                         autoplayEnabled = playerState.autoplayEnabled,
+                                                        sleepTimerState = playerState.sleepTimerState,
                                                         onToggleAutoplay = playerViewModel::toggleAutoplay,
+                                                        onSelectSleepTimer = playerViewModel::setSleepTimer,
                                                         onClear = playerViewModel::clearQueue
                                                     )
                                                 }
@@ -515,16 +524,19 @@ private fun NowPlayingQueueList(
 }
 
 /**
- * Renders the queue section header with an Autoplay Radio toggle and Clear Queue button.
+ * Renders the queue section header with Autoplay Radio toggle, Sleep Timer picker, and Clear Queue button.
  */
 @Composable
 private fun NowPlayingQueueHeader(
     hasItems: Boolean,
     autoplayEnabled: Boolean,
+    sleepTimerState: SleepTimerState,
     onToggleAutoplay: () -> Unit,
+    onSelectSleepTimer: (SleepTimerOption) -> Unit,
     onClear: () -> Unit
 ) {
     val strings = LocalStrings.current
+    var timerMenuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -556,6 +568,59 @@ private fun NowPlayingQueueHeader(
                     style = MaterialTheme.typography.labelSmall,
                     color = if (autoplayEnabled) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
                 )
+            }
+            Box {
+                val timerLabel = when {
+                    sleepTimerState.option == SleepTimerOption.END_OF_TRACK -> strings["sleep_timer_track_end"]
+                    sleepTimerState.remainingSeconds > 0L -> "${(sleepTimerState.remainingSeconds / 60L) + 1}m"
+                    else -> strings["sleep_timer"]
+                }
+                IvidsTonalPill(
+                    onClick = { timerMenuOpen = true },
+                    baseColor = if (sleepTimerState.isActive) IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f) else IvidsColorTokens.RecessedTrough,
+                    hoverStyle = if (sleepTimerState.isActive) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Bedtime,
+                        contentDescription = null,
+                        tint = if (sleepTimerState.isActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = timerLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (sleepTimerState.isActive) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
+                    )
+                }
+                DropdownMenu(
+                    expanded = timerMenuOpen,
+                    onDismissRequest = { timerMenuOpen = false },
+                    containerColor = IvidsColorTokens.GlassSurface
+                ) {
+                    SleepTimerOption.entries.forEach { option ->
+                        val label = when (option) {
+                            SleepTimerOption.OFF -> strings["sleep_timer_off"]
+                            SleepTimerOption.MIN_15 -> "15 min"
+                            SleepTimerOption.MIN_30 -> "30 min"
+                            SleepTimerOption.MIN_45 -> "45 min"
+                            SleepTimerOption.MIN_60 -> "60 min"
+                            SleepTimerOption.END_OF_TRACK -> strings["sleep_timer_track_end"]
+                        }
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = label,
+                                    color = if (sleepTimerState.option == option) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk
+                                )
+                            },
+                            onClick = {
+                                timerMenuOpen = false
+                                onSelectSleepTimer(option)
+                            }
+                        )
+                    }
+                }
             }
         }
         if (hasItems) {

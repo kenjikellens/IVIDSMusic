@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
 import com.kenjigames.ividsmusic.domain.model.DomainError
+import com.kenjigames.ividsmusic.domain.model.EqualizerPreset
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.domain.model.UserPreferences
@@ -52,6 +53,12 @@ class DataStorePreferencesRepository(
         val rawMuted = prefs[KEY_IS_MUTED] ?: false
         val rawRecent = decodeRecentSearches(prefs[KEY_RECENT_SEARCHES])
         val rawAutoplay = prefs[KEY_AUTOPLAY_ENABLED] ?: true
+        val rawTrayClose = prefs[KEY_MINIMIZE_TO_TRAY] ?: true
+        val rawCrossfade = (prefs[KEY_CROSSFADE_SECONDS] ?: 0).coerceIn(0, MAX_CROSSFADE_SECONDS)
+        val rawEq = prefs[KEY_EQUALIZER_PRESET]?.let { name ->
+            EqualizerPreset.entries.firstOrNull { it.name == name }
+        } ?: EqualizerPreset.FLAT
+        val rawDiscord = prefs[KEY_DISCORD_RPC_ENABLED] ?: false
 
         UserPreferences(
             downloadQuality = AudioQuality.fromKbps(rawQuality),
@@ -64,7 +71,11 @@ class DataStorePreferencesRepository(
             volume = rawVolume,
             isMuted = rawMuted,
             recentSearches = rawRecent,
-            autoplayEnabled = rawAutoplay
+            autoplayEnabled = rawAutoplay,
+            minimizeToTrayOnClose = rawTrayClose,
+            crossfadeSeconds = rawCrossfade,
+            equalizerPreset = rawEq,
+            discordRichPresenceEnabled = rawDiscord
         )
     }
 
@@ -196,6 +207,26 @@ class DataStorePreferencesRepository(
         prefs[KEY_AUTOPLAY_ENABLED] = enabled
     }
 
+    /** Persists whether closing the Desktop window hides it to the Windows system tray. */
+    override suspend fun setMinimizeToTrayOnClose(enabled: Boolean): AppResult<Unit> = editPrefs { prefs ->
+        prefs[KEY_MINIMIZE_TO_TRAY] = enabled
+    }
+
+    /** Persists smooth track crossfade duration clamped to `0..8` seconds. */
+    override suspend fun setCrossfadeSeconds(seconds: Int): AppResult<Unit> = editPrefs { prefs ->
+        prefs[KEY_CROSSFADE_SECONDS] = seconds.coerceIn(0, MAX_CROSSFADE_SECONDS)
+    }
+
+    /** Persists the selected multi-band [EqualizerPreset] in DataStore. */
+    override suspend fun setEqualizerPreset(preset: EqualizerPreset): AppResult<Unit> = editPrefs { prefs ->
+        prefs[KEY_EQUALIZER_PRESET] = preset.name
+    }
+
+    /** Persists opt-in Discord Rich Presence visibility on Windows Desktop. */
+    override suspend fun setDiscordRichPresenceEnabled(enabled: Boolean): AppResult<Unit> = editPrefs { prefs ->
+        prefs[KEY_DISCORD_RPC_ENABLED] = enabled
+    }
+
     /** Reads any user-configured custom offline save directory path persisted in DataStore, or `null`. */
     suspend fun getCustomSaveDirectory(): String? =
         safeData.first()[KEY_CUSTOM_SAVE_DIR]?.takeIf { it.isNotBlank() }
@@ -238,6 +269,7 @@ class DataStorePreferencesRepository(
         private const val MAX_NAME_LENGTH = 30
         private const val MAX_BIO_LENGTH = 120
         private const val MAX_RECENT_SEARCHES = 10
+        private const val MAX_CROSSFADE_SECONDS = 8
         private const val RECENT_SEARCH_DELIMITER = '\u001F'
 
         private val KEY_DOWNLOAD_QUALITY = intPreferencesKey("download_quality_kbps")
@@ -257,5 +289,9 @@ class DataStorePreferencesRepository(
         private val KEY_YTDLP_LAST_CHECK_MS = longPreferencesKey("ytdlp_last_check_ms")
         private val KEY_RECENT_SEARCHES = stringPreferencesKey("recent_search_queries")
         private val KEY_AUTOPLAY_ENABLED = booleanPreferencesKey("autoplay_enabled")
+        private val KEY_MINIMIZE_TO_TRAY = booleanPreferencesKey("minimize_to_tray_on_close")
+        private val KEY_CROSSFADE_SECONDS = intPreferencesKey("crossfade_seconds")
+        private val KEY_EQUALIZER_PRESET = stringPreferencesKey("equalizer_preset")
+        private val KEY_DISCORD_RPC_ENABLED = booleanPreferencesKey("discord_rpc_enabled")
     }
 }

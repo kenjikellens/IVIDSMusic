@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.player.android
 import android.app.PendingIntent
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.media.audiofx.Equalizer
 import android.os.Bundle
 import android.os.Process
 import androidx.annotation.OptIn
@@ -37,6 +38,7 @@ class AndroidPlaybackService : MediaSessionService() {
     private var exoPlayer: ExoPlayer? = null
     private var mediaSession: MediaSession? = null
     private var okHttpClient: OkHttpClient? = null
+    private var hardwareEqualizer: Equalizer? = null
 
     /**
      * Initializes [OkHttpClient], singleton [AudioCacheProvider], [ExoPlayer], [MediaSession], and notifications.
@@ -81,7 +83,12 @@ class AndroidPlaybackService : MediaSessionService() {
             ),
         )
         val sessionBuilder = MediaSession.Builder(this, sessionPlayer)
-            .setCallback(IvidsMediaSessionCallback(packageName))
+            .setCallback(
+                IvidsMediaSessionCallback(
+                    hostPackageName = packageName,
+                    onApplyEqualizer = ::applyEqualizerGains
+                )
+            )
             .setBitmapLoader(bitmapLoader)
         createLaunchActivityPendingIntent()?.let { pendingIntent ->
             sessionBuilder.setSessionActivity(pendingIntent)
@@ -137,6 +144,8 @@ class AndroidPlaybackService : MediaSessionService() {
      * Prevents player, binder, and HTTP dispatcher leaks when Android tears down the service.
      */
     override fun onDestroy() {
+        runCatching { hardwareEqualizer?.release() }
+        hardwareEqualizer = null
         mediaSession?.release()
         mediaSession = null
         exoPlayer?.release()
@@ -175,9 +184,71 @@ class AndroidPlaybackService : MediaSessionService() {
      * Reconstructs playable URIs, MIME types, and HTTP header mappings for MediaItems arriving over IPC.
      * Preserves custom request headers inside [StreamHeaderRegistry] prior to ExoPlayer data-source opening.
      */
+    /**
+     * Applies a 5-band [gainsDb] curve using Android's native [Equalizer] attached to ExoPlayer's audio session.
+     */
+    private fun applyEqualizerGains(gainsDb: FloatArray) {
+        val player = exoPlayer ?: return
+        runCatching {
+            val sessionId = player.audioSessionId
+            if (sessionId <= 0) return
+            val eq = hardwareEqualizer ?: Equalizer(0, sessionId).also { hardwareEqualizer = it }
+            val numBands = eq.numberOfBands.toInt()
+            if (numBands <= 0 || gainsDb.isEmpty()) return
+            val isFlat = gainsDb.all { kotlin.math.abs(it) < 0.05f }
+            eq.enabled = !isFlat
+            val minLevel = eq.bandLevelRange[0].toInt()
+            val maxLevel = eq.bandLevelRange[1].toInt()
+            for (band in 0 until numBands) {
+                val mappedIdx = ((band * gainsDb.size) / numBands).coerceIn(0, gainsDb.lastIndex)
+                val millibels = (gainsDb[mappedIdx] * 100f).toInt().coerceIn(minLevel, maxLevel)
+                eq.setBandLevel(band.toShort(), millibels.toShort())
+            }
+        }
+    }
+
+    /**
+     * Intercepts [MediaSession] media additions and equalizer commands for self-controllers.
+     */
     private class IvidsMediaSessionCallback(
         private val hostPackageName: String,
+        private val onApplyEqualizer: (FloatArray) -> Unit
     ) : MediaSession.Callback {
+
+        /** Grants custom equalizer session commands to in-app controllers. */
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo
+        ): MediaSession.ConnectionResult {
+            val isSelf = controller.packageName == hostPackageName || controller.uid == Process.myUid()
+            val base = super.onConnect(session, controller)
+            if (!isSelf) return base
+            val sessionCommands = base.availableSessionCommands.buildUpon()
+                .add(SessionCommand(ACTION_SET_EQUALIZER, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .setAvailablePlayerCommands(base.availablePlayerCommands)
+                .build()
+        }
+
+        /** Applies custom equalizer gains sent by [AndroidAudioEngine]. */
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle
+        ): ListenableFuture<androidx.media3.session.SessionResult> {
+            val isSelf = controller.packageName == hostPackageName || controller.uid == Process.myUid()
+            if (isSelf && customCommand.customAction == ACTION_SET_EQUALIZER) {
+                val gains = args.getFloatArray(EXTRA_EQ_GAINS_DB)
+                if (gains != null) onApplyEqualizer(gains)
+                return ImmediateListenableFuture(
+                    androidx.media3.session.SessionResult(androidx.media3.session.SessionResult.RESULT_SUCCESS)
+                )
+            }
+            return super.onCustomCommand(session, controller, customCommand, args)
+        }
 
         /**
          * Rebuilds [mediaItems] with resolved request URIs and registers custom HTTP headers in [StreamHeaderRegistry]
@@ -332,6 +403,8 @@ class AndroidPlaybackService : MediaSessionService() {
     companion object {
         const val ACTION_COMMAND_NEXT: String = "com.kenjigames.ividsmusic.ACTION_NEXT"
         const val ACTION_COMMAND_PREVIOUS: String = "com.kenjigames.ividsmusic.ACTION_PREVIOUS"
+        const val ACTION_SET_EQUALIZER: String = "com.kenjigames.ividsmusic.ACTION_SET_EQUALIZER"
+        const val EXTRA_EQ_GAINS_DB: String = "eq_gains_db"
         const val NOTIFICATION_CHANNEL_ID: String = "ivids_playback"
         const val EXTRA_OPEN_NOW_PLAYING: String = "com.kenjigames.ividsmusic.EXTRA_OPEN_NOW_PLAYING"
         private val TRUSTED_MEDIA_PACKAGES: Set<String> = setOf(

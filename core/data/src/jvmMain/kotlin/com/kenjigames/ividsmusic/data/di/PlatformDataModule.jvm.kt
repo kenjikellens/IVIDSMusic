@@ -13,6 +13,7 @@ import com.kenjigames.ividsmusic.data.download.DesktopFfmpegTranscoder
 import com.kenjigames.ividsmusic.data.download.NativeDownloadManager
 import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.local.FilePlaybackSessionRepository
+import com.kenjigames.ividsmusic.data.remote.JvmConnectivityMonitor
 import com.kenjigames.ividsmusic.data.stream.DesktopNativeToolsManager
 import com.kenjigames.ividsmusic.data.stream.JvmLocalAudioLocator
 import com.kenjigames.ividsmusic.data.stream.LocalAudioLocator
@@ -21,6 +22,7 @@ import com.kenjigames.ividsmusic.data.stream.PlatformStreamFallback
 import com.kenjigames.ividsmusic.data.stream.StreamTierResolver
 import com.kenjigames.ividsmusic.data.stream.YouTubeMetadataPreviewer
 import com.kenjigames.ividsmusic.data.stream.YtDlpDesktopResolver
+import com.kenjigames.ividsmusic.domain.port.ConnectivityMonitor
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PlaybackSessionRepository
 import io.ktor.client.HttpClient
@@ -108,6 +110,8 @@ actual fun platformDataModule(directories: AppStorageDirectories): Module = modu
             json = get()
         )
     }
+
+    single<ConnectivityMonitor> { JvmConnectivityMonitor() }
 
     single<OfflineDownloadManager> {
         NativeDownloadManager(
