@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -526,6 +528,7 @@ private fun NowPlayingQueueList(
 /**
  * Renders the queue section header with Autoplay Radio toggle, Sleep Timer picker, and Clear Queue button.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun NowPlayingQueueHeader(
     hasItems: Boolean,
@@ -542,8 +545,9 @@ private fun NowPlayingQueueHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(

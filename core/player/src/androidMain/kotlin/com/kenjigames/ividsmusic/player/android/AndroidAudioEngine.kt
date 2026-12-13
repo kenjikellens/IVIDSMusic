@@ -208,6 +208,7 @@ class AndroidAudioEngine(
 
         return try {
             withContext(mainDispatcher) {
+                fadeJob?.cancel()
                 stopPolling()
                 activeTrackId = track.id
                 val mediaController = getOrConnectController()
@@ -245,6 +246,7 @@ class AndroidAudioEngine(
     override suspend fun pause() {
         if (stateMachine.isReleased()) return
         withContext(mainDispatcher) {
+            fadeJob?.cancel()
             stopPolling()
             controller?.pause()
             if (stateMachine.snapshot.value.status == PlaybackStatus.PLAYING) {
@@ -296,6 +298,7 @@ class AndroidAudioEngine(
         stateMachine.onVolumeChanged(clamped)
         if (stateMachine.isReleased()) return
         withContext(mainDispatcher) {
+            fadeJob?.cancel()
             controller?.volume = clamped
         }
     }

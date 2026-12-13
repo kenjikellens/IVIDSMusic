@@ -607,9 +607,13 @@ class TasteQuizPage(
                     } else {
                         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
                             results.forEach { artist ->
+                                val rowInteraction = remember(artist.id) { MutableInteractionSource() }
+                                val rowHovered by rowInteraction.collectIsHoveredAsState()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .hoverable(rowInteraction)
+                                        .background(if (rowHovered) IvidsColorTokens.GlassHover else androidx.compose.ui.graphics.Color.Transparent)
                                         .clickable { onAddSeed(artist) }
                                         .pointerHoverIcon(PointerIcon.Hand)
                                         .padding(horizontal = 12.dp, vertical = 8.dp),

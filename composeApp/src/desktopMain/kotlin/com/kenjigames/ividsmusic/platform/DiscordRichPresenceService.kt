@@ -16,10 +16,12 @@ import java.util.UUID
 
 /**
  * Opt-in Windows Desktop Discord Rich Presence IPC client publishing the active track, artist,
- * and playback timestamps over `\\.\pipe\discord-ipc-0..9` when Discord is running locally.
+ * and album status over `\\.\pipe\discord-ipc-0..4` when Discord is running locally and a
+ * valid Discord Application ID is configured via `-Divids.discord.appId` or `IVIDSMUSIC_DISCORD_APP_ID`.
  */
 class DiscordRichPresenceService(
-    private val json: Json = DefaultPlatformJson
+    private val json: Json = DefaultPlatformJson,
+    private val clientId: String? = resolveConfiguredClientId()
 ) {
     private var pipe: RandomAccessFile? = null
     private var enabled: Boolean = false
@@ -28,8 +30,8 @@ class DiscordRichPresenceService(
      * Enables or disables Discord Rich Presence updates, clearing any active status when disabled.
      */
     suspend fun setEnabled(enabled: Boolean, activeTrack: Track?, isPlaying: Boolean) {
-        this.enabled = enabled
-        if (!enabled) {
+        this.enabled = enabled && !clientId.isNullOrBlank()
+        if (!this.enabled) {
             clearPresence()
             disconnect()
         } else {
@@ -38,16 +40,16 @@ class DiscordRichPresenceService(
     }
 
     /**
-     * Publishes [track] and [isPlaying] state to Discord when enabled, failing silently if Discord is absent.
+     * Publishes [track] and [isPlaying] state to Discord when enabled and configured, failing safely otherwise.
      */
     suspend fun updatePresence(track: Track?, isPlaying: Boolean) {
-        if (!enabled) return
+        if (!enabled || clientId.isNullOrBlank()) return
         withContext(Dispatchers.IO) {
             if (track == null || !isPlaying) {
                 clearPresence()
                 return@withContext
             }
-            val activePipe = ensureConnected() ?: return@withContext
+            val activePipe = ensureConnected(clientId) ?: return@withContext
             val pid = resolvePid()
             val nonce = UUID.randomUUID().toString()
             val payload = buildJsonObject {
@@ -66,7 +68,7 @@ class DiscordRichPresenceService(
                 put("nonce", nonce)
             }
             val ok = sendFrame(activePipe, OP_FRAME, json.encodeToString(payload))
-            if (!ok) disconnect()
+            if (ok) drainReplyFrame(activePipe) else disconnect()
         }
     }
 
@@ -84,19 +86,19 @@ class DiscordRichPresenceService(
         withContext(Dispatchers.IO) {
             val payload = buildJsonObject {
                 put("cmd", "SET_ACTIVITY")
-                putJsonObject("args") {
-                    put("pid", resolvePid())
-                }
+                putJsonObject("args") { put("pid", resolvePid()) }
                 put("nonce", UUID.randomUUID().toString())
             }
-            if (!sendFrame(activePipe, OP_FRAME, json.encodeToString(payload))) {
+            if (sendFrame(activePipe, OP_FRAME, json.encodeToString(payload))) {
+                drainReplyFrame(activePipe)
+            } else {
                 disconnect()
             }
         }
     }
 
-    /** Opens `\\.\pipe\discord-ipc-0..4` and sends the Discord RPC v1 handshake packet. */
-    private fun ensureConnected(): RandomAccessFile? {
+    /** Opens `\\.\pipe\discord-ipc-0..4`, performs the Discord RPC v1 handshake, and validates the response frame. */
+    private fun ensureConnected(appId: String): RandomAccessFile? {
         pipe?.let { return it }
         if (!System.getProperty("os.name").orEmpty().contains("Windows", ignoreCase = true)) return null
         for (slot in 0..4) {
@@ -104,9 +106,9 @@ class DiscordRichPresenceService(
                 ?: continue
             val handshake = buildJsonObject {
                 put("v", 1)
-                put("client_id", DEFAULT_DISCORD_APP_ID)
+                put("client_id", appId)
             }
-            if (sendFrame(candidate, OP_HANDSHAKE, json.encodeToString(handshake))) {
+            if (sendFrame(candidate, OP_HANDSHAKE, json.encodeToString(handshake)) && drainReplyFrame(candidate)) {
                 pipe = candidate
                 return candidate
             }
@@ -128,6 +130,19 @@ class DiscordRichPresenceService(
         true
     }.getOrDefault(false)
 
+    /** Reads and discards a bounded Discord IPC reply frame so the pipe buffer never stalls. */
+    private fun drainReplyFrame(target: RandomAccessFile): Boolean = runCatching {
+        val header = ByteArray(8)
+        target.readFully(header)
+        val length = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN).getInt(4)
+        if (length !in 0..MAX_IPC_REPLY_BYTES) return false
+        if (length > 0) {
+            val body = ByteArray(length)
+            target.readFully(body)
+        }
+        true
+    }.getOrDefault(false)
+
     /** Closes the active IPC named pipe handle cleanly. */
     private fun disconnect() {
         runCatching { pipe?.close() }
@@ -141,6 +156,14 @@ class DiscordRichPresenceService(
     private companion object {
         const val OP_HANDSHAKE = 0
         const val OP_FRAME = 1
-        const val DEFAULT_DISCORD_APP_ID = "1290000000000000000"
+        const val MAX_IPC_REPLY_BYTES = 64 * 1024
+
+        fun resolveConfiguredClientId(): String? {
+            val raw = System.getProperty("ivids.discord.appId")
+                ?: System.getenv("IVIDSMUSIC_DISCORD_APP_ID")
+                ?: return null
+            val trimmed = raw.trim()
+            return trimmed.takeIf { it.length in 17..20 && it.all(Char::isDigit) }
+        }
     }
 }

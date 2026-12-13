@@ -150,6 +150,13 @@ class LibraryViewModel(
     }
 
     /**
+     * Explicitly enables or disables the downloaded-only filter on Liked Songs.
+     */
+    fun setOfflineOnly(enabled: Boolean) {
+        _uiState.update { it.copy(offlineOnly = enabled) }
+    }
+
+    /**
      * Shows or hides the Create Playlist modal dialog.
      */
     fun setCreatePlaylistDialogVisible(visible: Boolean) {

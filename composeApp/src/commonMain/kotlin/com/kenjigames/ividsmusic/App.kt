@@ -292,7 +292,7 @@ fun IvidsApp(
                         likedCount = likedTracks.size,
                         isOnline = isOnline,
                         onOpenOfflineLibrary = {
-                            koin.get<com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel>().toggleOfflineOnly(true)
+                            koin.get<com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel>().setOfflineOnly(true)
                             navigator.switchRootTab(AppRoute.Library)
                         },
                         onToggleMiniPlayer = onToggleMiniPlayer,

@@ -269,9 +269,10 @@ class TasteQuizViewModel(
 
     /** Hydrates persisted seen/skipped question IDs from [scoreRepository] once per lifecycle. */
     private suspend fun hydrateSeenIdsIfNeeded() {
-        if (seenIdsHydrated || scoreRepository == null) return
+        val repo = scoreRepository
+        if (seenIdsHydrated || repo == null) return
         seenIdsHydrated = true
-        runCatching { askedQuestionIds.addAll(scoreRepository.getSeenQuizQuestionIds()) }
+        runCatching { askedQuestionIds.addAll(repo.getSeenQuizQuestionIds()) }
     }
 
     /** Persists [questionIds] in background so skipped/answered questions stay hidden after app restarts. */

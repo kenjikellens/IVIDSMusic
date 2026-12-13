@@ -66,10 +66,11 @@ actual class PlatformBridge {
     ) {
         SwingUtilities.invokeLater {
             val savedPath = runCatching {
-                val cleanExt = extension.trimStart('.').lowercase()
+                val cleanExt = extension.trimStart('.').lowercase().filter(Char::isLetterOrDigit).ifEmpty { "json" }
+                val safeName = suggestedName.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('.').ifBlank { "ivids_backup" }
                 val chooser = JFileChooser().apply {
                     dialogTitle = "Save Backup"
-                    selectedFile = File("${suggestedName.ifBlank { "ivids_backup" }}.$cleanExt")
+                    selectedFile = File("$safeName.$cleanExt")
                     fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
                 }
                 if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
@@ -100,7 +101,8 @@ actual class PlatformBridge {
                     fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
                 }
                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    chooser.selectedFile?.takeIf { it.isFile }?.readText(Charsets.UTF_8)
+                    val file = chooser.selectedFile?.takeIf { it.isFile && it.length() <= MAX_BACKUP_READ_BYTES }
+                    file?.readText(Charsets.UTF_8)
                 } else {
                     null
                 }
@@ -123,6 +125,7 @@ actual class PlatformBridge {
                 }
                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                     val source = chooser.selectedFile ?: return@runCatching null
+                    if (!source.isFile || source.length() > MAX_AVATAR_BYTES) return@runCatching null
                     val ext = source.extension.lowercase().takeIf { it in setOf("png", "jpg", "jpeg", "webp") } ?: "jpg"
                     val dir = File(System.getProperty("user.home"), ".ividsmusic").apply { mkdirs() }
                     dir.listFiles { _, name -> name.startsWith("profile_avatar_") }?.forEach { it.delete() }
@@ -138,61 +141,6 @@ actual class PlatformBridge {
     }
 
     /**
-     * Opens a Swing save dialog for [suggestedName].[extension], writes UTF-8 [content], and invokes
-     * [onResult] with the saved path or `null` if cancelled or failed.
-     */
-    actual fun saveTextFile(
-        suggestedName: String,
-        extension: String,
-        content: String,
-        onResult: (String?) -> Unit
-    ) {
-        SwingUtilities.invokeLater {
-            val savedPath = runCatching {
-                val cleanExt = extension.trimStart('.').lowercase()
-                val chooser = JFileChooser().apply {
-                    dialogTitle = "Save Backup"
-                    selectedFile = File("${suggestedName.ifBlank { "ivids_backup" }}.$cleanExt")
-                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
-                }
-                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    var target = chooser.selectedFile ?: return@runCatching null
-                    if (!target.name.lowercase().endsWith(".$cleanExt")) {
-                        target = File(target.parentFile, "${target.name}.$cleanExt")
-                    }
-                    target.writeText(content, Charsets.UTF_8)
-                    target.absolutePath
-                } else {
-                    null
-                }
-            }.getOrNull()
-            onResult(savedPath)
-        }
-    }
-
-    /**
-     * Opens a Swing file picker filtered to [extension] and invokes [onContent] with the UTF-8 contents.
-     */
-    actual fun openTextFile(extension: String, onContent: (String?) -> Unit) {
-        SwingUtilities.invokeLater {
-            val text = runCatching {
-                val cleanExt = extension.trimStart('.').lowercase()
-                val chooser = JFileChooser().apply {
-                    fileSelectionMode = JFileChooser.FILES_ONLY
-                    dialogTitle = "Open Backup"
-                    fileFilter = FileNameExtensionFilter("${cleanExt.uppercase()} files", cleanExt)
-                }
-                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    chooser.selectedFile?.takeIf { it.isFile }?.readText(Charsets.UTF_8)
-                } else {
-                    null
-                }
-            }.getOrNull()
-            onContent(text)
-        }
-    }
-
-    /**
      * Opens [url] in the host desktop browser after validating an `http://` or `https://` scheme.
      */
     actual fun openExternalUrl(url: String) {
@@ -202,6 +150,11 @@ actual class PlatformBridge {
                 Desktop.getDesktop().browse(URI(url.trim()))
             }
         }
+    }
+
+    private companion object {
+        const val MAX_BACKUP_READ_BYTES = 5L * 1024L * 1024L
+        const val MAX_AVATAR_BYTES = 15L * 1024L * 1024L
     }
 }
 

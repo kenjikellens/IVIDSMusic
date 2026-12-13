@@ -53,9 +53,14 @@ class DesktopSingleInstanceGuard(
                     val client = runCatching { server.accept() }.getOrNull() ?: break
                     runCatching {
                         client.use { socket ->
-                            val line = socket.getInputStream().bufferedReader().readLine()?.trim()
-                            if (line == CMD_SHOW) {
-                                onRestoreRequested()
+                            socket.soTimeout = CLIENT_READ_TIMEOUT_MS
+                            val buffer = ByteArray(MAX_COMMAND_BYTES)
+                            val read = socket.getInputStream().read(buffer)
+                            if (read > 0) {
+                                val line = String(buffer, 0, read, Charsets.UTF_8).lineSequence().firstOrNull()?.trim()
+                                if (line == CMD_SHOW) {
+                                    onRestoreRequested()
+                                }
                             }
                         }
                     }
@@ -82,7 +87,7 @@ class DesktopSingleInstanceGuard(
     /** Connects to the active instance's loopback port and sends a `SHOW` restore signal. */
     private fun signalExistingInstance(portFile: File) {
         val port = runCatching { portFile.readText().trim().toIntOrNull() }.getOrNull() ?: return
-        if (port !in 1..65535) return
+        if (port !in 1024..65535) return
         runCatching {
             Socket(InetAddress.getLoopbackAddress(), port).use { socket ->
                 socket.soTimeout = 1_000
@@ -96,5 +101,7 @@ class DesktopSingleInstanceGuard(
         const val LOCK_FILENAME = "instance.lock"
         const val PORT_FILENAME = "instance.port"
         const val CMD_SHOW = "SHOW"
+        const val MAX_COMMAND_BYTES = 32
+        const val CLIENT_READ_TIMEOUT_MS = 500
     }
 }

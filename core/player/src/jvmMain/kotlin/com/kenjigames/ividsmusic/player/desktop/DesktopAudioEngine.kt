@@ -97,6 +97,7 @@ class DesktopAudioEngine internal constructor(
             if (stateMachine.isReleased()) {
                 return@withLock null to AppResult.Failure(DomainError.Cancelled("AudioEngine has been released"))
             }
+            fadeJob?.cancel()
             stopPolling()
             swapAndDisposeActiveHandle()
 
@@ -174,6 +175,7 @@ class DesktopAudioEngine internal constructor(
         if (stateMachine.isReleased()) return
         controlMutex.withLock {
             if (stateMachine.isReleased()) return@withLock
+            fadeJob?.cancel()
             stopPolling()
             activeHandleSnapshot()?.pause()
             stateMachine.onPaused(stateMachine.currentGeneration())
@@ -219,6 +221,7 @@ class DesktopAudioEngine internal constructor(
     override suspend fun setVolume(volume: Float) {
         val clamped = StreamSourceValidator.clampVolume(volume)
         controlMutex.withLock {
+            fadeJob?.cancel()
             currentVolume = clamped
             stateMachine.onVolumeChanged(clamped)
             if (!stateMachine.isReleased()) {
@@ -235,6 +238,7 @@ class DesktopAudioEngine internal constructor(
         if (stateMachine.isReleased()) return
         controlMutex.withLock {
             if (stateMachine.isReleased()) return@withLock
+            fadeJob?.cancel()
             stopPolling()
             stateMachine.onStopped()
             swapAndDisposeActiveHandle()

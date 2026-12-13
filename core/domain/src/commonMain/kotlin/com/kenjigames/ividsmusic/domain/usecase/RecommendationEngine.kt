@@ -1,6 +1,5 @@
 package com.kenjigames.ividsmusic.domain.usecase
 
-import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.DomainError
@@ -16,22 +15,14 @@ import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
-import kotlin.math.exp
-import kotlin.math.ln
-import kotlin.math.sqrt
 
 /**
- * Pure domain engine implementing IVIDS Music's local scoring rules (`0..100` clamped), cosine-similarity
- * recommendations, 1-hop related-artist expansion with genre inheritance, seasonal noise suppression,
- * and autoplay radio ranking with zero external telemetry.
+ * Pure domain recommendation facade coordinating local interest scoring (`0..100` clamped),
+ * [TasteVectorModeler], [CandidateDiscoveryCollector], and [RecommendationDiversifier] with zero telemetry.
  */
 class RecommendationEngine(
     private val scoreRepository: ScoreRepository,
@@ -41,10 +32,21 @@ class RecommendationEngine(
     private val clockMs: () -> Long
 ) {
     private val scoreMutex = Mutex()
+    private val vectorModeler = TasteVectorModeler()
+    private val candidateCollector = CandidateDiscoveryCollector(
+        discoveryRepository = discoveryRepository,
+        libraryRepository = libraryRepository,
+        noiseFilter = noiseFilter,
+        vectorModeler = vectorModeler,
+        clockMs = clockMs
+    )
+    private val diversifier = RecommendationDiversifier(
+        vectorModeler = vectorModeler,
+        normalizeKey = candidateCollector::normalizeMatchKey
+    )
 
     /**
      * Applies listen scoring for clicking a track: `+1` track, `+1` artist, and `+1` distributed across track genres.
-     * Serializes mutations with [scoreMutex] and lazily enriches missing genres via [MusicDiscoveryRepository.getTrackDetails].
      */
     suspend fun recordTrackClick(track: Track) {
         if (track.id.isBlank()) return
@@ -60,7 +62,6 @@ class RecommendationEngine(
 
     /**
      * Awards a `+1` completion bonus to [trackId] when playback passes 90% of the track's duration.
-     * Mutates the track's [InterestScore] clamped to `0..100` inside [ScoreRepository].
      */
     suspend fun recordTrackCompletion(trackId: String) {
         if (trackId.isBlank()) return
@@ -81,7 +82,6 @@ class RecommendationEngine(
 
     /**
      * Records a `+1` interest increment when a user opens an artist's profile or page.
-     * Mutates the artist entry inside [ScoreRepository] clamped to `0..100`.
      */
     suspend fun recordArtistClick(artistId: String, artistName: String) {
         if (artistId.isBlank()) return
@@ -92,7 +92,6 @@ class RecommendationEngine(
 
     /**
      * Applies like scoring for [track]: `+3` to the track, `+2` to its artist, and `+2` distributed across its genres.
-     * Mutates [ScoreRepository] atomically under [scoreMutex] and resolves missing genres lazily.
      */
     suspend fun recordLikeTrack(track: Track) {
         if (track.id.isBlank()) return
@@ -107,8 +106,7 @@ class RecommendationEngine(
     }
 
     /**
-     * Reverses a prior like boost for [track] (`-3` track, `-2` artist, `-2` genres clamped to `0..100`)
-     * so repeated like/unlike toggling cannot inflate local interest scores.
+     * Reverses a prior like boost for [track] (`-3` track, `-2` artist, `-2` genres clamped to `0..100`).
      */
     suspend fun recordUnlikeTrack(track: Track) {
         if (track.id.isBlank()) return
@@ -124,7 +122,6 @@ class RecommendationEngine(
 
     /**
      * Awards `+3` interest points when the user likes [artist].
-     * Mutates the artist's entry in [ScoreRepository] clamped to `0..100`.
      */
     suspend fun recordLikeArtist(artist: Artist) {
         if (artist.id.isBlank()) return
@@ -134,8 +131,7 @@ class RecommendationEngine(
     }
 
     /**
-     * Applies dislike penalties for [track]: halves the track's score (`score / 2`), subtracts `2` from its artist, and subtracts `1` from genres.
-     * Mutates track, artist, and genre entries inside [ScoreRepository] clamped to `0..100`.
+     * Applies dislike penalties for [track]: halves the track's score, subtracts `2` from its artist, and subtracts `1` from genres.
      */
     suspend fun recordDislikeTrack(track: Track) {
         if (track.id.isBlank()) return
@@ -151,7 +147,6 @@ class RecommendationEngine(
 
     /**
      * Halves [artist]'s existing local interest score (`score / 2`, or `0` when `<= 5`) when explicitly disliked.
-     * Mutates the artist entry in [ScoreRepository] clamped to `0..100`.
      */
     suspend fun recordDislikeArtist(artist: Artist) {
         if (artist.id.isBlank()) return
@@ -161,13 +156,13 @@ class RecommendationEngine(
     }
 
     /**
-     * Marks [track] as permanently "Not Interested", zeroing its score, penalizing its artist/genres,
-     * and recording a persistent dismissal entry so it stays hidden across restarts.
+     * Marks [track] as permanently "Not Interested", zeroing its track score and persisting a dismissal
+     * record without blocking the track's genres for other artists.
      */
     suspend fun recordNotInterested(track: Track) {
         if (track.id.isBlank()) return
-        val genres = resolveGenresForTrack(track)
         scoreMutex.withLock {
+            val now = clockMs()
             val trackKey = buildEntityKey(ScoreEntityType.TRACK, track.id)
             scoreRepository.upsertScore(
                 InterestScore(
@@ -176,14 +171,10 @@ class RecommendationEngine(
                     entityId = track.id,
                     displayName = track.title.ifBlank { track.id },
                     score = 0,
-                    lastUpdatedMs = clockMs()
+                    lastUpdatedMs = now
                 )
             )
-            scoreRepository.dismissEntity(trackKey, ScoreEntityType.TRACK, track.id, clockMs())
-            if (track.artistId.isNotBlank()) {
-                adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -2)
-            }
-            applyGenreDeltaLocked(genres, totalDelta = -1)
+            scoreRepository.dismissEntity(trackKey, ScoreEntityType.TRACK, track.id, now)
         }
     }
 
@@ -193,6 +184,7 @@ class RecommendationEngine(
     suspend fun recordNotInterestedArtist(artist: Artist) {
         if (artist.id.isBlank()) return
         scoreMutex.withLock {
+            val now = clockMs()
             val artistKey = buildEntityKey(ScoreEntityType.ARTIST, artist.id)
             scoreRepository.upsertScore(
                 InterestScore(
@@ -201,16 +193,15 @@ class RecommendationEngine(
                     entityId = artist.id,
                     displayName = artist.name.ifBlank { artist.id },
                     score = 0,
-                    lastUpdatedMs = clockMs()
+                    lastUpdatedMs = now
                 )
             )
-            scoreRepository.dismissEntity(artistKey, ScoreEntityType.ARTIST, artist.id, clockMs())
+            scoreRepository.dismissEntity(artistKey, ScoreEntityType.ARTIST, artist.id, now)
         }
     }
 
     /**
-     * Penalizes [trackId] by `-1` point only when skipped earlier than 20 seconds (`listenedMs in 0 until 20_000L`).
-     * Leaves [ScoreRepository] untouched when listening duration meets or exceeds the 20-second threshold.
+     * Penalizes [trackId] by `-1` point when skipped earlier than 20 seconds (`listenedMs in 0 until 20_000L`).
      */
     suspend fun recordEarlySkip(trackId: String, listenedMs: Long) {
         if (trackId.isBlank() || listenedMs < 0L || listenedMs >= EARLY_SKIP_THRESHOLD_MS) return
@@ -220,7 +211,7 @@ class RecommendationEngine(
     }
 
     /**
-     * Penalizes [track] by `-1` point when skipped earlier than 20 seconds while preserving its readable title.
+     * Penalizes [track] by `-1` point when skipped earlier than 20 seconds while preserving its title.
      */
     suspend fun recordEarlySkip(track: Track, listenedMs: Long) {
         if (track.id.isBlank() || listenedMs < 0L || listenedMs >= EARLY_SKIP_THRESHOLD_MS) return
@@ -230,9 +221,7 @@ class RecommendationEngine(
     }
 
     /**
-     * Applies graduated engagement scoring based on [listenedMs] and [totalDurationMs]:
-     * `<20s` applies `-1` track, `30s..89s` applies `+1` track & `+1` artist, and `>=90s` or `>=75%`
-     * duration applies `+2` track, `+1` artist, and `+1` distributed across genres.
+     * Applies graduated engagement scoring based on [listenedMs] and [totalDurationMs].
      */
     suspend fun recordListenMilestone(track: Track, listenedMs: Long, totalDurationMs: Long) {
         if (track.id.isBlank() || listenedMs < 0L) return
@@ -275,8 +264,8 @@ class RecommendationEngine(
     }
 
     /**
-     * Applies a batch of [TasteQuizAnswer] calibration ratings atomically under [scoreMutex] to upgrade
-     * local [ScoreRepository] weights for Genres, Artists, and Tracks. Returns the number of applied answers.
+     * Applies a batch of [TasteQuizAnswer] calibration ratings atomically under [scoreMutex] to update
+     * local [ScoreRepository] weights for Genres, Artists, and Tracks.
      */
     suspend fun applyTasteQuizAnswers(answers: List<TasteQuizAnswer>): Int {
         if (answers.isEmpty()) return 0
@@ -312,38 +301,7 @@ class RecommendationEngine(
                         val track = answer.track
                         if (track.id.isBlank()) continue
                         val genres = resolvedGenresByTrackId[track.id].orEmpty()
-                        when (answer.clampedStars()) {
-                            5 -> {
-                                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 6)
-                                if (track.artistId.isNotBlank()) {
-                                    adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = 3)
-                                }
-                                applyGenreDeltaLocked(genres, totalDelta = 3)
-                            }
-                            4 -> {
-                                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 3)
-                                if (track.artistId.isNotBlank()) {
-                                    adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = 2)
-                                }
-                                applyGenreDeltaLocked(genres, totalDelta = 2)
-                            }
-                            3 -> {
-                                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 1)
-                            }
-                            2 -> {
-                                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = -2)
-                                if (track.artistId.isNotBlank()) {
-                                    adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -1)
-                                }
-                            }
-                            else -> {
-                                halveScoreLocked(ScoreEntityType.TRACK, track.id, track.title)
-                                if (track.artistId.isNotBlank()) {
-                                    adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -2)
-                                }
-                                applyGenreDeltaLocked(genres, totalDelta = -1)
-                            }
-                        }
+                        applyTrackStarLocked(track, genres, answer.clampedStars())
                         applied++
                     }
                 }
@@ -354,8 +312,7 @@ class RecommendationEngine(
 
     /**
      * Generates personalized Discovery Mix, Genre Fusion, and Taste Match rows from local scores,
-     * library signals, and remote expansions with 1-hop peer genre inheritance, deep-cut albums,
-     * persistent dismissal filtering, and optional [eraFilter].
+     * library signals, and remote expansions filtered by [eraFilter].
      */
     suspend fun generateRecommendations(
         savedTrackIds: Set<String> = emptySet(),
@@ -366,7 +323,7 @@ class RecommendationEngine(
         val nowMs = clockMs()
         val allScores = scoreRepository.getAllScores()
         val dismissedKeys = scoreRepository.getDismissedKeys()
-        val hydration = hydrateLibraryContext(
+        val hydration = candidateCollector.hydrateLibraryContext(
             recentPlayedTrackIds = recentPlayedTrackIds,
             seedMetadataTracks = seedMetadataTracks
         )
@@ -375,14 +332,12 @@ class RecommendationEngine(
             libraryTracks = hydration.seedMetadata,
             savedAlbums = hydration.savedAlbums,
             nowMs = nowMs,
-            recencyWeight = ::recencyWeight,
+            recencyWeight = vectorModeler::recencyWeight,
             noiseFilter = noiseFilter
         )
-        val allowSeasonal = snapshot.allowsSeasonalContent()
-
         val topTracks = allScores
             .filter { it.entityType == ScoreEntityType.TRACK && it.score > 0 }
-            .sortedByDescending { it.score * recencyWeight(it.lastUpdatedMs, nowMs) }
+            .sortedByDescending { it.score * vectorModeler.recencyWeight(it.lastUpdatedMs, nowMs) }
             .take(MAX_SEED_ITEMS)
         val topArtists = buildEffectiveArtistSeeds(allScores, snapshot, nowMs)
         val topGenres = buildEffectiveGenreSeeds(allScores, snapshot, nowMs)
@@ -399,57 +354,58 @@ class RecommendationEngine(
                 )
             )
         } else {
-            val effectiveRecentIds = hydration.recentIds
-            val effectiveSeedMetadata = hydration.seedMetadata
-            val candidateBundle = collectCandidates(
+            val candidateBundle = candidateCollector.collectCandidates(
                 topTracks = topTracks,
                 topArtists = topArtists,
                 topGenres = topGenres,
-                seedMetadata = effectiveSeedMetadata,
-                userAllowsSeasonal = allowSeasonal,
+                seedMetadata = hydration.seedMetadata,
+                userAllowsSeasonal = snapshot.allowsSeasonalContent(),
                 dislikedGenreKeys = snapshot.dislikedGenreKeys
             )
             val candidatePool = candidateBundle.tracks
-            val trackScoreMap = allScores
-                .filter { it.entityType == ScoreEntityType.TRACK }
-                .associate { it.entityId to it.score }
-            val artistScoreMap = allScores
-                .filter { it.entityType == ScoreEntityType.ARTIST }
-                .associate { it.entityId to it.score }
-            val likedIds = (effectiveSeedMetadata.filter { it.isLiked }.map { it.id } + snapshot.positiveTrackIds).toSet()
+            val trackScoreMap = allScores.filter { it.entityType == ScoreEntityType.TRACK }.associate { it.entityId to it.score }
+            val artistScoreMap = allScores.filter { it.entityType == ScoreEntityType.ARTIST }.associate { it.entityId to it.score }
+            val likedIds = (hydration.seedMetadata.filter { it.isLiked }.map { it.id } + snapshot.positiveTrackIds).toSet()
             val topArtistIds = topArtists.map { it.entityId }.toSet()
 
-            val seedTracks = coalesceCandidates(effectiveSeedMetadata + candidatePool).filter { track ->
+            val seedTracks = candidateCollector.coalesceCandidates(hydration.seedMetadata + candidatePool).filter { track ->
                 (trackScoreMap[track.id] ?: 0) > 0 || track.artistId in topArtistIds
             }
-            val userVector = buildUserProfileVector(
+            val userVector = vectorModeler.buildUserProfileVector(
                 scores = allScores,
                 nowMs = nowMs,
                 seedTracks = seedTracks,
                 relatedArtistWeights = candidateBundle.relatedArtistWeights,
                 librarySnapshot = snapshot
             )
-            val negativeVector = buildNegativeProfileVector(allScores, nowMs = nowMs)
+            val negativeVector = vectorModeler.buildNegativeProfileVector(allScores, nowMs = nowMs)
 
-            val scoredEntries = candidatePool
-                .filter { candidate ->
-                    val recordedTrackScore = trackScoreMap[candidate.id]
-                    val recordedArtistScore = artistScoreMap[candidate.artistId]
-                    val notDismissed = "track:${candidate.id}" !in dismissedKeys &&
-                        (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys)
-                    val notDislikedTrack = recordedTrackScore == null || recordedTrackScore > 0
-                    val notDislikedArtist = recordedArtistScore == null || recordedArtistScore > 0
-                    val notDislikedGenre = candidate.genres.isEmpty() ||
-                        candidate.genres.any { it.trim().lowercase() !in snapshot.dislikedGenreKeys }
-                    val matchesEra = matchesEraFilter(candidate, eraFilter)
-                    notDismissed && notDislikedTrack && notDislikedArtist && notDislikedGenre && matchesEra
-                }
+            val nonDismissedCandidates = candidatePool.filter { candidate ->
+                val recordedTrackScore = trackScoreMap[candidate.id]
+                val recordedArtistScore = artistScoreMap[candidate.artistId]
+                val notDismissed = "track:${candidate.id}" !in dismissedKeys &&
+                    (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys)
+                val notDislikedTrack = recordedTrackScore == null || recordedTrackScore > 0
+                val notDislikedArtist = recordedArtistScore == null || recordedArtistScore > 0
+                val notDislikedGenre = candidate.genres.isEmpty() ||
+                    candidate.genres.any { it.trim().lowercase() !in snapshot.dislikedGenreKeys }
+                notDismissed && notDislikedTrack && notDislikedArtist && notDislikedGenre
+            }
+
+            val eraCandidates = nonDismissedCandidates.filter { diversifier.matchesEraFilter(it, eraFilter) }
+            val effectivePool = if (eraFilter != RecommendationEraFilter.ALL && eraCandidates.isEmpty()) {
+                nonDismissedCandidates.filter { it.releaseYear == null }
+            } else {
+                eraCandidates
+            }
+
+            val scoredEntries = effectivePool
                 .map { candidate ->
-                    candidate to scoreCandidate(
+                    candidate to vectorModeler.scoreCandidate(
                         track = candidate,
                         userVector = userVector,
                         negativeVector = negativeVector,
-                        recentIds = effectiveRecentIds,
+                        recentIds = hydration.recentIds,
                         likedIds = likedIds,
                         likedArtistIds = topArtistIds,
                         savedTrackIds = savedTrackIds
@@ -458,11 +414,7 @@ class RecommendationEngine(
                 .sortedByDescending { it.second }
             val scoredPool = scoredEntries.map { it.first }
 
-            val discoveryMix = rerankWithMmr(
-                scoredCandidates = scoredEntries,
-                savedTrackIds = savedTrackIds
-            )
-
+            val discoveryMix = diversifier.rerankWithMmr(scoredEntries, savedTrackIds)
             val primaryGenres = topGenres.take(2)
             val genreFusionTitle = when {
                 primaryGenres.isEmpty() -> null
@@ -474,11 +426,9 @@ class RecommendationEngine(
             } else {
                 val targets = primaryGenres.map { it.displayName.lowercase() }
                 val matched = scoredPool.filter { track ->
-                    track.genres.any { genre ->
-                        targets.any { target -> genre.lowercase().contains(target) }
-                    }
+                    track.genres.any { genre -> targets.any { target -> genre.lowercase().contains(target) } }
                 }
-                diversifyDiscoveryMix(
+                diversifier.diversifyDiscoveryMix(
                     candidates = matched,
                     savedTrackIds = savedTrackIds,
                     limit = SECTION_LIMIT,
@@ -501,7 +451,7 @@ class RecommendationEngine(
                 val matched = scoredPool.filter { track ->
                     track.artistId in targetIds || track.artist.lowercase() in targetNames
                 }
-                diversifyDiscoveryMix(
+                diversifier.diversifyDiscoveryMix(
                     candidates = matched,
                     savedTrackIds = savedTrackIds,
                     limit = SECTION_LIMIT,
@@ -536,7 +486,7 @@ class RecommendationEngine(
 
     /**
      * Ranks and diversifies [rawRelated] autoplay radio candidates relative to [seedTrack] and the listener's
-     * stored taste vector while excluding [excludedIds], normalized duplicate keys, seasonal noise, and dislikes.
+     * stored taste vector while excluding [excludedIds], duplicate keys, seasonal noise, and dislikes.
      */
     suspend fun rankAutoplayCandidates(
         seedTrack: Track,
@@ -553,31 +503,26 @@ class RecommendationEngine(
             scores = allScores,
             libraryTracks = listOf(seedTrack),
             nowMs = nowMs,
-            recencyWeight = ::recencyWeight,
+            recencyWeight = vectorModeler::recencyWeight,
             noiseFilter = noiseFilter
         )
         val allowSeasonal = snapshot.allowsSeasonalContent()
-        val trackScoreMap = allScores
-            .filter { it.entityType == ScoreEntityType.TRACK }
-            .associate { it.entityId to it.score }
-        val artistScoreMap = allScores
-            .filter { it.entityType == ScoreEntityType.ARTIST }
-            .associate { it.entityId to it.score }
-        val userVector = buildUserProfileVector(allScores, nowMs = nowMs, seedTracks = listOf(seedTrack))
-        val negativeVector = buildNegativeProfileVector(allScores, nowMs = nowMs)
-        val seedVector = createTrackVector(seedTrack)
+        val trackScoreMap = allScores.filter { it.entityType == ScoreEntityType.TRACK }.associate { it.entityId to it.score }
+        val artistScoreMap = allScores.filter { it.entityType == ScoreEntityType.ARTIST }.associate { it.entityId to it.score }
+        val userVector = vectorModeler.buildUserProfileVector(allScores, nowMs = nowMs, seedTracks = listOf(seedTrack))
+        val negativeVector = vectorModeler.buildNegativeProfileVector(allScores, nowMs = nowMs)
+        val seedVector = vectorModeler.createTrackVector(seedTrack)
 
-        val coalesced = coalesceCandidates(rawRelated)
-            .filter { candidate ->
-                candidate.id !in excludedIds &&
-                    normalizeMatchKey(candidate.title, candidate.artist) !in excludedMatchKeys &&
-                    "track:${candidate.id}" !in dismissedKeys &&
-                    (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys) &&
-                    trackScoreMap[candidate.id] != 0 &&
-                    artistScoreMap[candidate.artistId] != 0 &&
-                    !(candidate.genres.isNotEmpty() && candidate.genres.all { it.trim().lowercase() in snapshot.dislikedGenreKeys }) &&
-                    !noiseFilter.isSeasonalNoise(candidate, allowSeasonal)
-            }
+        val coalesced = candidateCollector.coalesceCandidates(rawRelated).filter { candidate ->
+            candidate.id !in excludedIds &&
+                candidateCollector.normalizeMatchKey(candidate.title, candidate.artist) !in excludedMatchKeys &&
+                "track:${candidate.id}" !in dismissedKeys &&
+                (candidate.artistId.isBlank() || "artist:${candidate.artistId}" !in dismissedKeys) &&
+                trackScoreMap[candidate.id] != 0 &&
+                artistScoreMap[candidate.artistId] != 0 &&
+                !(candidate.genres.isNotEmpty() && candidate.genres.all { it.trim().lowercase() in snapshot.dislikedGenreKeys }) &&
+                !noiseFilter.isSeasonalNoise(candidate, allowSeasonal)
+        }
 
         val ranked = coalesced
             .map { candidate ->
@@ -586,18 +531,17 @@ class RecommendationEngine(
                 } else {
                     candidate
                 }
-                val candVec = createTrackVector(enriched)
-                val userSim = calculateCosineSimilarity(userVector, candVec)
-                val seedSim = calculateCosineSimilarity(seedVector, candVec)
+                val candVec = vectorModeler.createTrackVector(enriched)
+                val userSim = vectorModeler.calculateCosineSimilarity(userVector, candVec)
+                val seedSim = vectorModeler.calculateCosineSimilarity(seedVector, candVec)
                 val negPenalty = if (negativeVector.isEmpty()) 0.0
-                else NEGATIVE_REPULSION_WEIGHT * calculateCosineSimilarity(negativeVector, candVec)
-                val blended = (0.65 * userSim) + (0.35 * seedSim) - negPenalty
-                enriched to blended
+                else TasteVectorModeler.NEGATIVE_REPULSION_WEIGHT * vectorModeler.calculateCosineSimilarity(negativeVector, candVec)
+                enriched to ((0.65 * userSim) + (0.35 * seedSim) - negPenalty)
             }
             .sortedByDescending { it.second }
             .map { it.first }
 
-        return diversifyDiscoveryMix(
+        return diversifier.diversifyDiscoveryMix(
             candidates = ranked,
             savedTrackIds = excludedIds,
             limit = limit,
@@ -606,183 +550,33 @@ class RecommendationEngine(
         )
     }
 
-    /**
-     * Constructs a Euclidean-normalized sparse feature vector over artist, genre, release-era, and popularity axes.
-     * Uses logarithmic popularity scaling so high-rank Deezer hits do not overpower genre and artist affinity.
-     */
-    fun createTrackVector(track: Track): Map<String, Double> {
-        val raw = LinkedHashMap<String, Double>()
-        if (track.artistId.isNotBlank()) {
-            raw["artist_${track.artistId}"] = 1.0
-        } else if (track.artist.isNotBlank()) {
-            raw["artist_${track.artist.trim().lowercase()}"] = 1.0
-        }
+    /** Delegates sparse track vector projection to [TasteVectorModeler]. */
+    fun createTrackVector(track: Track): Map<String, Double> = vectorModeler.createTrackVector(track)
 
-        val cleanGenres = track.genres
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-            .distinct()
-        val genrePerAxisWeight = if (cleanGenres.size > 1) 1.0 / sqrt(cleanGenres.size.toDouble()) else 1.0
-        cleanGenres.forEach { genre -> raw["genre_$genre"] = genrePerAxisWeight }
-
-        track.releaseYear?.let { year ->
-            raw[releaseYearToEraKey(year)] = ERA_FEATURE_WEIGHT
-        }
-
-        if (track.rank > 0) {
-            raw["popularity"] = logPopularityWeight(track.rank) * POPULARITY_FEATURE_WEIGHT
-        }
-
-        val magnitude = sqrt(raw.values.sumOf { it * it })
-        if (magnitude <= 0.0) return raw
-        return raw.mapValues { (_, weight) -> weight / magnitude }
-    }
-
-    /**
-     * Projects stored [InterestScore] entries into a sparse user taste coordinate vector with logarithmic
-     * non-negative weighting for `score > 0`, explicit zero-score penalties, recency decay, library seeds,
-     * 1-hop related artist affinity, and optional [seedTracks] era/popularity signals.
-     */
+    /** Delegates user taste vector projection to [TasteVectorModeler]. */
     fun buildUserProfileVector(
         scores: List<InterestScore>,
         nowMs: Long = clockMs(),
         seedTracks: List<Track> = emptyList(),
         relatedArtistWeights: Map<String, Double> = emptyMap(),
         librarySnapshot: TasteSignalSnapshot? = null
-    ): Map<String, Double> {
-        val userVector = LinkedHashMap<String, Double>()
-        for (entry in scores) {
-            val decay = recencyWeight(entry.lastUpdatedMs, nowMs)
-            val weight = when {
-                entry.score > 0 -> positiveLogWeight(entry.score) * decay
-                entry.lastUpdatedMs > 0L -> -DISLIKED_PENALTY_WEIGHT * decay
-                else -> 0.0
-            }
-            if (weight == 0.0) continue
-            when (entry.entityType) {
-                ScoreEntityType.GENRE -> {
-                    val key = "genre_${entry.entityId.trim().lowercase()}"
-                    userVector[key] = (userVector[key] ?: 0.0) + weight
-                }
-                ScoreEntityType.ARTIST -> {
-                    val key = "artist_${entry.entityId}"
-                    userVector[key] = (userVector[key] ?: 0.0) + weight
-                }
-                ScoreEntityType.TRACK -> Unit
-            }
-        }
-        if (librarySnapshot != null) {
-            for (seed in librarySnapshot.positiveArtistSeeds) {
-                val key = "artist_${seed.id}"
-                if (key !in userVector) {
-                    userVector[key] = positiveLogWeight(seed.weight.toInt().coerceAtLeast(1)) * LIBRARY_SEED_WEIGHT_FACTOR
-                }
-            }
-            for ((genreKey, genreScore) in librarySnapshot.positiveGenreScores) {
-                val key = "genre_$genreKey"
-                if (key !in userVector && genreKey !in librarySnapshot.dislikedGenreKeys) {
-                    userVector[key] = positiveLogWeight(genreScore.toInt().coerceAtLeast(1)) * LIBRARY_SEED_WEIGHT_FACTOR
-                }
-            }
-        }
-        for ((peerId, peerWeight) in relatedArtistWeights) {
-            val key = "artist_$peerId"
-            if (key !in userVector && peerWeight > 0.0) {
-                userVector[key] = peerWeight
-            }
-        }
-        if (seedTracks.isNotEmpty()) {
-            val eraAccumulator = LinkedHashMap<String, Double>()
-            var popularitySum = 0.0
-            var popularityCount = 0
-            seedTracks.forEach { track ->
-                track.releaseYear?.let { year ->
-                    val eraKey = releaseYearToEraKey(year)
-                    eraAccumulator[eraKey] = (eraAccumulator[eraKey] ?: 0.0) + 1.0
-                }
-                if (track.rank > 0) {
-                    popularitySum += logPopularityWeight(track.rank)
-                    popularityCount++
-                }
-            }
-            val totalEras = eraAccumulator.values.sum()
-            if (totalEras > 0.0) {
-                eraAccumulator.forEach { (eraKey, count) ->
-                    userVector[eraKey] = (count / totalEras) * ERA_FEATURE_WEIGHT
-                }
-            }
-            if (popularityCount > 0) {
-                userVector["popularity"] = (popularitySum / popularityCount) * POPULARITY_FEATURE_WEIGHT
-            }
-        }
-        return userVector
-    }
+    ): Map<String, Double> = vectorModeler.buildUserProfileVector(
+        scores = scores,
+        nowMs = nowMs,
+        seedTracks = seedTracks,
+        relatedArtistWeights = relatedArtistWeights,
+        librarySnapshot = librarySnapshot
+    )
 
-    /**
-     * Computes an exponential recency multiplier in `[0.25, 1.0]` with a 21-day half-life relative to [nowMs].
-     */
-    internal fun recencyWeight(lastUpdatedMs: Long, nowMs: Long): Double {
-        if (lastUpdatedMs <= 0L || nowMs <= lastUpdatedMs) return 1.0
-        val ageDays = (nowMs - lastUpdatedMs).toDouble() / MS_PER_DAY
-        return exp(-LN_2 * (ageDays / RECENCY_HALF_LIFE_DAYS)).coerceIn(MIN_RECENCY_WEIGHT, 1.0)
-    }
+    /** Delegates exponential recency decay calculation to [TasteVectorModeler]. */
+    internal fun recencyWeight(lastUpdatedMs: Long, nowMs: Long): Double =
+        vectorModeler.recencyWeight(lastUpdatedMs, nowMs)
 
-    /**
-     * Maps positive integer interest scores (`>= 1`) monotonically onto a non-negative logarithmic scale.
-     */
-    private fun positiveLogWeight(score: Int): Double =
-        ln(1.0 + score.toDouble()) / LOG_SCALE_DIVISOR
+    /** Delegates negative repulsion vector construction to [TasteVectorModeler]. */
+    internal fun buildNegativeProfileVector(allScores: List<InterestScore>, nowMs: Long): Map<String, Double> =
+        vectorModeler.buildNegativeProfileVector(allScores, nowMs)
 
-    /**
-     * Compresses raw provider rank values logarithmically onto `[0.0, 1.0]` to avoid linear popularity skew.
-     */
-    private fun logPopularityWeight(rank: Int): Double =
-        (ln(1.0 + rank.coerceAtLeast(0).toDouble()) / LOG_POPULARITY_DIVISOR).coerceIn(0.0, 1.0)
-
-    /**
-     * Buckets [year] into one of four release-era feature coordinate keys.
-     */
-    private fun releaseYearToEraKey(year: Int): String = when {
-        year < 1990 -> "era_classic"
-        year < 2005 -> "era_90s_00s"
-        year < 2018 -> "era_modern"
-        else -> "era_recent"
-    }
-
-    /**
-     * Builds a normalized negative repulsion vector from explicitly disliked (`score == 0`) artist and genre entries
-     * using matching `artist_` / `genre_` coordinate keys.
-     */
-    internal fun buildNegativeProfileVector(
-        allScores: List<InterestScore>,
-        nowMs: Long
-    ): Map<String, Double> {
-        val vector = LinkedHashMap<String, Double>()
-        for (entry in allScores) {
-            if (entry.lastUpdatedMs <= 0L || entry.score > 0) continue
-            val repulsion = 3.0 * recencyWeight(entry.lastUpdatedMs, nowMs)
-            when (entry.entityType) {
-                ScoreEntityType.ARTIST -> if (entry.entityId.isNotBlank()) {
-                    val key = "artist_${entry.entityId}"
-                    vector[key] = (vector[key] ?: 0.0) + repulsion
-                }
-                ScoreEntityType.GENRE -> {
-                    val genreName = entry.displayName.ifBlank { entry.entityId }.trim().lowercase()
-                    if (genreName.isNotEmpty()) {
-                        val key = "genre_$genreName"
-                        vector[key] = (vector[key] ?: 0.0) + repulsion
-                    }
-                }
-                ScoreEntityType.TRACK -> Unit
-            }
-        }
-        return vector
-    }
-
-    /**
-     * Computes a hybrid relevance score combining positive taste cosine similarity, negative taste repulsion,
-     * unheard liked-artist discovery bonus, logarithmic chart-popularity dampening, and recent-play novelty penalty.
-     */
+    /** Delegates hybrid candidate scoring to [TasteVectorModeler]. */
     internal fun scoreCandidate(
         track: Track,
         userVector: Map<String, Double>,
@@ -791,383 +585,43 @@ class RecommendationEngine(
         likedIds: Set<String>,
         likedArtistIds: Set<String> = emptySet(),
         savedTrackIds: Set<String> = emptySet()
-    ): Double {
-        val trackVector = createTrackVector(track)
-        val positiveSim = calculateCosineSimilarity(userVector, trackVector)
-        val negativePenalty = if (negativeVector.isEmpty()) {
-            0.0
-        } else {
-            NEGATIVE_REPULSION_WEIGHT * calculateCosineSimilarity(negativeVector, trackVector)
-        }
-        val likedArtistBonus = if (
-            track.artistId.isNotBlank() &&
-            track.artistId in likedArtistIds &&
-            track.id !in recentIds &&
-            track.id !in savedTrackIds
-        ) {
-            LIKED_ARTIST_UNHEARD_BONUS
-        } else {
-            0.0
-        }
-        val popularityDampening = POPULARITY_DAMPENING_WEIGHT *
-            ln(1.0 + track.rank.coerceAtLeast(0).toDouble() / 100_000.0)
-        val noveltyPenalty = if (track.id in recentIds && track.id !in likedIds) {
-            NOVELTY_PENALTY_WEIGHT
-        } else {
-            0.0
-        }
-        return positiveSim + likedArtistBonus - negativePenalty - popularityDampening - noveltyPenalty
-    }
+    ): Double = vectorModeler.scoreCandidate(
+        track = track,
+        userVector = userVector,
+        negativeVector = negativeVector,
+        recentIds = recentIds,
+        likedIds = likedIds,
+        likedArtistIds = likedArtistIds,
+        savedTrackIds = savedTrackIds
+    )
 
-    /**
-     * Re-ranks [scoredCandidates] using Maximal Marginal Relevance (`lambda = 0.72`) while honoring per-artist
-     * and per-genre caps to balance high relevance with catalog diversity.
-     */
+    /** Delegates MMR diversification to [RecommendationDiversifier]. */
     internal fun rerankWithMmr(
         scoredCandidates: List<Pair<Track, Double>>,
         savedTrackIds: Set<String>,
         limit: Int = DISCOVERY_MIX_LIMIT,
         maxPerArtist: Int = MAX_TRACKS_PER_ARTIST,
         maxPerPrimaryGenre: Int = MAX_TRACKS_PER_GENRE
-    ): List<Track> {
-        val eligible = scoredCandidates
-            .filterNot { it.first.id in savedTrackIds }
-            .distinctBy { normalizeMatchKey(it.first.title, it.first.artist) }
-        if (eligible.isEmpty() || limit <= 0) return emptyList()
+    ): List<Track> = diversifier.rerankWithMmr(scoredCandidates, savedTrackIds, limit, maxPerArtist, maxPerPrimaryGenre)
 
-        val remaining = eligible.map { (track, score) -> Triple(track, score, createTrackVector(track)) }.toMutableList()
-        val selected = mutableListOf<Pair<Track, Map<String, Double>>>()
-        val artistCounts = HashMap<String, Int>()
-        val genreCounts = HashMap<String, Int>()
-
-        while (selected.size < limit && remaining.isNotEmpty()) {
-            val bestIdx = remaining.indices
-                .filter { idx ->
-                    val track = remaining[idx].first
-                    val artistKey = track.artistId.ifBlank { track.artist.trim().lowercase() }
-                    val genreKey = track.genres.firstOrNull()?.trim()?.lowercase()
-                    (artistCounts[artistKey] ?: 0) < maxPerArtist &&
-                        (genreKey == null || (genreCounts[genreKey] ?: 0) < maxPerPrimaryGenre)
-                }
-                .maxByOrNull { idx ->
-                    val (_, relevance, vec) = remaining[idx]
-                    val maxRedundancy = if (selected.isEmpty()) 0.0
-                    else selected.maxOf { (_, selVec) -> calculateCosineSimilarity(vec, selVec) }
-                    MMR_LAMBDA * relevance - (1.0 - MMR_LAMBDA) * maxRedundancy
-                } ?: break
-
-            val (chosen, _, chosenVec) = remaining.removeAt(bestIdx)
-            selected += chosen to chosenVec
-            val artistKey = chosen.artistId.ifBlank { chosen.artist.trim().lowercase() }
-            val genreKey = chosen.genres.firstOrNull()?.trim()?.lowercase()
-            artistCounts[artistKey] = (artistCounts[artistKey] ?: 0) + 1
-            if (genreKey != null) genreCounts[genreKey] = (genreCounts[genreKey] ?: 0) + 1
-        }
-
-        if (selected.size < limit && remaining.isNotEmpty()) {
-            for ((track, _, vec) in remaining) {
-                if (selected.size >= limit) break
-                selected += track to vec
-            }
-        }
-        return selected.map { it.first }
-    }
-
-    /**
-     * Builds a diversified Discovery Mix from ranked [candidates], excluding [savedTrackIds], capping
-     * tracks per artist in the primary pass, and spreading genres before filling remaining slots.
-     */
+    /** Delegates artist/genre capped diversification to [RecommendationDiversifier]. */
     internal fun diversifyDiscoveryMix(
         candidates: List<Track>,
         savedTrackIds: Set<String>,
         limit: Int = DISCOVERY_MIX_LIMIT,
         maxPerArtist: Int = MAX_TRACKS_PER_ARTIST,
         maxPerPrimaryGenre: Int = MAX_TRACKS_PER_GENRE
-    ): List<Track> {
-        val eligible = candidates
-            .filterNot { it.id in savedTrackIds }
-            .distinctBy { normalizeMatchKey(it.title, it.artist) }
-        if (eligible.isEmpty() || limit <= 0) return emptyList()
+    ): List<Track> = diversifier.diversifyDiscoveryMix(candidates, savedTrackIds, limit, maxPerArtist, maxPerPrimaryGenre)
 
-        val selected = mutableListOf<Track>()
-        val selectedIds = HashSet<String>()
-        val artistCounts = HashMap<String, Int>()
-        val genreCounts = HashMap<String, Int>()
+    /** Delegates cosine similarity calculation to [TasteVectorModeler]. */
+    fun calculateCosineSimilarity(vectorA: Map<String, Double>, vectorB: Map<String, Double>): Double =
+        vectorModeler.calculateCosineSimilarity(vectorA, vectorB)
 
-        for (track in eligible) {
-            if (selected.size >= limit) break
-            val artistKey = track.artistId.ifBlank { track.artist.trim().lowercase() }
-            val genreKey = track.genres.firstOrNull()?.trim()?.lowercase()
-            val underArtistCap = (artistCounts[artistKey] ?: 0) < maxPerArtist
-            val underGenreCap = genreKey == null || (genreCounts[genreKey] ?: 0) < maxPerPrimaryGenre
-            if (underArtistCap && underGenreCap) {
-                selected += track
-                selectedIds += track.id
-                artistCounts[artistKey] = (artistCounts[artistKey] ?: 0) + 1
-                if (genreKey != null) genreCounts[genreKey] = (genreCounts[genreKey] ?: 0) + 1
-            }
-        }
-        if (selected.size < limit) {
-            for (track in eligible) {
-                if (selected.size >= limit) break
-                if (track.id in selectedIds) continue
-                val artistKey = track.artistId.ifBlank { track.artist.trim().lowercase() }
-                if ((artistCounts[artistKey] ?: 0) < maxPerArtist) {
-                    selected += track
-                    selectedIds += track.id
-                    artistCounts[artistKey] = (artistCounts[artistKey] ?: 0) + 1
-                }
-            }
-        }
-        if (selected.size < limit) {
-            for (track in eligible) {
-                if (selected.size >= limit) break
-                if (selectedIds.add(track.id)) {
-                    selected += track
-                }
-            }
-        }
-        return selected
-    }
+    /** Delegates candidate coalescing to [CandidateDiscoveryCollector]. */
+    internal fun coalesceCandidates(tracks: List<Track>): List<Track> =
+        candidateCollector.coalesceCandidates(tracks)
 
-    /**
-     * Computes angular cosine similarity (`-1.0..1.0`) between two sparse feature vectors [vectorA] and [vectorB].
-     * Returns `0.0` when either vector has zero magnitude.
-     */
-    fun calculateCosineSimilarity(
-        vectorA: Map<String, Double>,
-        vectorB: Map<String, Double>
-    ): Double {
-        if (vectorA.isEmpty() || vectorB.isEmpty()) return 0.0
-        var dot = 0.0
-        var sumSqA = 0.0
-        var sumSqB = 0.0
-        for ((key, valA) in vectorA) {
-            sumSqA += valA * valA
-            val valB = vectorB[key] ?: 0.0
-            dot += valA * valB
-        }
-        for (valB in vectorB.values) {
-            sumSqB += valB * valB
-        }
-        val denom = sqrt(sumSqA) * sqrt(sumSqB)
-        return if (denom <= 0.0) 0.0 else dot / denom
-    }
-
-    /**
-     * Fetches candidate tracks in parallel from track radio, top artists (plus 1-hop related artists with
-     * propagated genres), and top genres, falling back to charts only when the pool is sparse, then filters
-     * seasonal noise and coalesces duplicates.
-     */
-    private suspend fun collectCandidates(
-        topTracks: List<InterestScore>,
-        topArtists: List<InterestScore>,
-        topGenres: List<InterestScore>,
-        seedMetadata: List<Track>,
-        userAllowsSeasonal: Boolean,
-        dislikedGenreKeys: Set<String>
-    ): CandidateBundle = coroutineScope {
-        val artistGenresFromSeeds = buildMap<String, List<String>> {
-            seedMetadata.forEach { track ->
-                if (track.artistId.isNotBlank() && track.genres.isNotEmpty()) {
-                    val existing = this[track.artistId].orEmpty()
-                    put(track.artistId, (existing + track.genres).distinctBy { it.lowercase() })
-                }
-            }
-        }
-
-        val relatedJobs = topTracks.map { seed ->
-            async { discoveryRepository.getRelatedTracks(seed.entityId, limit = 10).getOrNull().orEmpty() }
-        }
-        val artistDetailsJobs = topArtists.map { seed ->
-            async {
-                seed to discoveryRepository.getArtistDetails(seed.entityId, seed.displayName).getOrNull()
-            }
-        }
-        val genreJobs = topGenres.map { seed ->
-            async {
-                val tracks = discoveryRepository.getGenreTracks(seed.displayName, limit = 15)
-                    .getOrNull().orEmpty()
-                tracks.map { track ->
-                    val hasGenre = track.genres.any { it.equals(seed.displayName, ignoreCase = true) }
-                    if (hasGenre) track else track.copy(genres = (track.genres + seed.displayName).distinct())
-                }
-            }
-        }
-
-        val resolvedArtistPairs = artistDetailsJobs.awaitAll()
-        val seededArtistIds = topArtists.map { it.entityId }.toSet()
-        val nowMs = clockMs()
-
-        val directArtistTracks = resolvedArtistPairs.flatMap { (seed, details) ->
-            if (details == null) return@flatMap emptyList()
-            val inferredGenres = buildList {
-                if (details.artist.genre.isNotBlank()) add(details.artist.genre)
-                addAll(artistGenresFromSeeds[seed.entityId].orEmpty())
-            }.distinctBy { it.lowercase() }
-            details.topTracks.map { track ->
-                if (track.genres.isNotEmpty() || inferredGenres.isEmpty()) track
-                else track.copy(genres = inferredGenres)
-            }
-        }
-
-        val relatedArtistsWithParent = resolvedArtistPairs
-            .flatMap { (seed, details) ->
-                if (details == null) return@flatMap emptyList()
-                val parentGenres = buildList {
-                    if (details.artist.genre.isNotBlank()) add(details.artist.genre)
-                    addAll(artistGenresFromSeeds[seed.entityId].orEmpty())
-                }.distinctBy { it.lowercase() }
-                val parentWeight = positiveLogWeight(seed.score.coerceAtLeast(1)) * recencyWeight(seed.lastUpdatedMs, nowMs)
-                details.relatedArtists.map { peer ->
-                    Triple(peer, parentGenres, parentWeight * RELATED_ARTIST_AFFINITY_RATIO)
-                }
-            }
-            .filter { (peer, _, _) ->
-                peer.id.isNotBlank() &&
-                    peer.id !in seededArtistIds &&
-                    !noiseFilter.isNoisyArtist(peer, userAllowsSeasonal)
-            }
-            .distinctBy { it.first.id }
-            .take(MAX_RELATED_ARTIST_SEEDS)
-
-        val relatedArtistWeights = relatedArtistsWithParent.associate { (peer, _, weight) -> peer.id to weight }
-        val relatedArtistJobs = relatedArtistsWithParent.map { (peer, parentGenres, _) ->
-            async {
-                val details = discoveryRepository.getArtistDetails(peer.id, peer.name).getOrNull()
-                val peerGenres = buildList {
-                    if (details?.artist?.genre?.isNotBlank() == true) add(details.artist.genre)
-                    if (peer.genre.isNotBlank()) add(peer.genre)
-                    addAll(parentGenres)
-                }.distinctBy { it.lowercase() }
-                details?.topTracks.orEmpty().take(RELATED_ARTIST_TRACK_LIMIT).map { track ->
-                    if (track.genres.isNotEmpty() || peerGenres.isEmpty()) track
-                    else track.copy(genres = peerGenres)
-                }
-            }
-        }
-
-        val deepCutAlbumJobs = resolvedArtistPairs.take(2).mapNotNull { (seed, details) ->
-            val album = details?.albums?.firstOrNull { it.trackCount >= 4 } ?: details?.albums?.firstOrNull()
-            if (album == null || album.id.isBlank()) return@mapNotNull null
-            val inferredGenres = buildList {
-                if (details?.artist?.genre?.isNotBlank() == true) add(details.artist.genre)
-                addAll(artistGenresFromSeeds[seed.entityId].orEmpty())
-            }.distinctBy { it.lowercase() }
-            async {
-                discoveryRepository.getAlbumDetails(album.id).getOrNull()?.tracks.orEmpty()
-                    .take(6)
-                    .map { track ->
-                        if (track.genres.isNotEmpty() || inferredGenres.isEmpty()) track
-                        else track.copy(genres = inferredGenres)
-                    }
-            }
-        }
-
-        val warmCombined = buildList {
-            addAll(directArtistTracks)
-            deepCutAlbumJobs.awaitAll().forEach(::addAll)
-            relatedArtistJobs.awaitAll().forEach(::addAll)
-            relatedJobs.awaitAll().forEach(::addAll)
-            genreJobs.awaitAll().forEach(::addAll)
-        }
-        val withFallbackCharts = if (warmCombined.size < MIN_CANDIDATE_POOL) {
-            warmCombined + discoveryRepository.getChartTracks(limit = 20).getOrNull().orEmpty()
-        } else {
-            warmCombined
-        }
-        val filtered = coalesceCandidates(withFallbackCharts).filter { candidate ->
-            !noiseFilter.isSeasonalNoise(candidate, userAllowsSeasonal) &&
-                !(candidate.genres.isNotEmpty() && candidate.genres.all { it.trim().lowercase() in dislikedGenreKeys })
-        }
-        CandidateBundle(tracks = filtered, relatedArtistWeights = relatedArtistWeights)
-    }
-
-    /** Returns `true` when [track] matches the active [eraFilter] release window (or lacks a year). */
-    private fun matchesEraFilter(track: Track, eraFilter: RecommendationEraFilter): Boolean {
-        if (eraFilter == RecommendationEraFilter.ALL) return true
-        val year = track.releaseYear ?: return false
-        return when (eraFilter) {
-            RecommendationEraFilter.ALL -> true
-            RecommendationEraFilter.RECENT -> year >= 2020
-            RecommendationEraFilter.MODERN_2010S -> year in 2005..2019
-            RecommendationEraFilter.CLASSIC_PRE_2005 -> year < 2005
-        }
-    }
-
-    /**
-     * Merges duplicate [tracks] sharing either the same `id` or `(title, artist)` match key, uniting genre
-     * tags and retaining the richest available year, rank, cover URL, and artist/album identifiers.
-     */
-    internal fun coalesceCandidates(tracks: List<Track>): List<Track> {
-        if (tracks.isEmpty()) return emptyList()
-        val byId = LinkedHashMap<String, Track>(tracks.size)
-        val matchToId = HashMap<String, String>(tracks.size)
-
-        for (track in tracks) {
-            if (track.id.isBlank()) continue
-            val matchKey = normalizeMatchKey(track.title, track.artist)
-            val existingId = if (byId.containsKey(track.id)) track.id else matchToId[matchKey]
-            val existing = existingId?.let { byId[it] }
-            if (existing == null) {
-                byId[track.id] = track
-                if (matchKey.isNotEmpty()) matchToId[matchKey] = track.id
-            } else {
-                val mergedGenres = (existing.genres + track.genres)
-                    .map { it.trim() }
-                    .filter { it.isNotEmpty() }
-                    .distinctBy { it.lowercase() }
-                byId[existing.id] = existing.copy(
-                    artistId = existing.artistId.ifBlank { track.artistId },
-                    album = existing.album.ifBlank { track.album },
-                    albumId = existing.albumId.ifBlank { track.albumId },
-                    coverUrl = existing.coverUrl.ifBlank { track.coverUrl },
-                    durationSeconds = if (existing.durationSeconds > 0) existing.durationSeconds else track.durationSeconds,
-                    genres = mergedGenres,
-                    releaseYear = existing.releaseYear ?: track.releaseYear,
-                    rank = maxOf(existing.rank, track.rank),
-                    isLiked = existing.isLiked || track.isLiked
-                )
-            }
-        }
-        return byId.values.toList()
-    }
-
-    /**
-     * Hydrates recent history IDs, liked/playlist seed track metadata, and saved albums from [libraryRepository].
-     */
-    private suspend fun hydrateLibraryContext(
-        recentPlayedTrackIds: Set<String>,
-        seedMetadataTracks: List<Track>
-    ): LibraryHydrationResult {
-        val repo = libraryRepository ?: return LibraryHydrationResult(recentPlayedTrackIds, seedMetadataTracks)
-        return try {
-            val historyTracks = repo.observeHistory().first().map { it.track }
-            val likedTracks = repo.observeLikedTracks().first()
-            val playlistTracks = repo.observePlaylists().first().flatMap { it.tracks }
-            val savedAlbums = repo.observeSavedAlbums().first()
-            val effectiveRecent = recentPlayedTrackIds.ifEmpty { historyTracks.map { it.id }.toSet() }
-            val libraryPool = (likedTracks + playlistTracks + historyTracks).distinctBy { it.id }
-            val effectiveSeeds = if (seedMetadataTracks.isNotEmpty()) {
-                (seedMetadataTracks + playlistTracks).distinctBy { it.id }
-            } else {
-                libraryPool
-            }
-            LibraryHydrationResult(
-                recentIds = effectiveRecent,
-                seedMetadata = effectiveSeeds,
-                savedAlbums = savedAlbums
-            )
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            LibraryHydrationResult(recentPlayedTrackIds, seedMetadataTracks)
-        }
-    }
-
-    /**
-     * Merges persisted artist [InterestScore] seeds with implicit library artist affinity up to [MAX_SEED_ITEMS].
-     */
+    /** Merges persisted artist [InterestScore] seeds with implicit library artist affinity up to [MAX_SEED_ITEMS]. */
     private fun buildEffectiveArtistSeeds(
         allScores: List<InterestScore>,
         snapshot: TasteSignalSnapshot,
@@ -1175,7 +629,7 @@ class RecommendationEngine(
     ): List<InterestScore> {
         val persisted = allScores
             .filter { it.entityType == ScoreEntityType.ARTIST && it.score > 0 }
-            .sortedByDescending { it.score * recencyWeight(it.lastUpdatedMs, nowMs) }
+            .sortedByDescending { it.score * vectorModeler.recencyWeight(it.lastUpdatedMs, nowMs) }
             .take(MAX_SEED_ITEMS)
         if (persisted.size >= MAX_SEED_ITEMS) return persisted
         val existingIds = persisted.map { it.entityId }.toSet()
@@ -1195,10 +649,7 @@ class RecommendationEngine(
         return persisted + libraryFill
     }
 
-    /**
-     * Merges persisted genre [InterestScore] seeds with library-inferred genres up to [MAX_GENRE_SEEDS],
-     * excluding always-excluded non-music categories.
-     */
+    /** Merges persisted genre [InterestScore] seeds with library-inferred genres up to [MAX_GENRE_SEEDS]. */
     private fun buildEffectiveGenreSeeds(
         allScores: List<InterestScore>,
         snapshot: TasteSignalSnapshot,
@@ -1210,7 +661,7 @@ class RecommendationEngine(
                     it.score > 0 &&
                     !noiseFilter.isExcludedGenre(it.displayName, userAllowsGenre = true)
             }
-            .sortedByDescending { it.score * recencyWeight(it.lastUpdatedMs, nowMs) }
+            .sortedByDescending { it.score * vectorModeler.recencyWeight(it.lastUpdatedMs, nowMs) }
             .take(MAX_GENRE_SEEDS)
         if (persisted.size >= MAX_GENRE_SEEDS) return persisted
         val existingKeys = persisted.map { it.entityId.trim().lowercase() }.toSet()
@@ -1235,17 +686,39 @@ class RecommendationEngine(
         return persisted + libraryFill
     }
 
-    /**
-     * Produces a canonical lowercase `title|artist` deduplication key without mutating inputs.
-     */
-    private fun normalizeMatchKey(title: String, artist: String): String =
-        "${title.trim().lowercase()}|${artist.trim().lowercase()}"
+    /** Applies 1..5 star quiz ratings across track, artist, and genre entries while holding [scoreMutex]. */
+    private suspend fun applyTrackStarLocked(track: Track, genres: List<String>, stars: Int) {
+        when (stars) {
+            5 -> {
+                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 6)
+                if (track.artistId.isNotBlank()) adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = 3)
+                applyGenreDeltaLocked(genres, totalDelta = 3)
+            }
+            4 -> {
+                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 3)
+                if (track.artistId.isNotBlank()) adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = 2)
+                applyGenreDeltaLocked(genres, totalDelta = 2)
+            }
+            3 -> adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = 1)
+            2 -> {
+                adjustScoreLocked(ScoreEntityType.TRACK, track.id, track.title, delta = -2)
+                if (track.artistId.isNotBlank()) adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -1)
+            }
+            else -> {
+                halveScoreLocked(ScoreEntityType.TRACK, track.id, track.title)
+                if (track.artistId.isNotBlank()) adjustScoreLocked(ScoreEntityType.ARTIST, track.artistId, track.artist, delta = -2)
+                applyGenreDeltaLocked(genres, totalDelta = -1)
+            }
+        }
+    }
 
+    /** Lazily enriches track genre metadata when missing via [MusicDiscoveryRepository.getTrackDetails]. */
     private suspend fun resolveGenresForTrack(track: Track): List<String> {
         if (track.genres.isNotEmpty()) return track.genres
         return discoveryRepository.getTrackDetails(track.id).getOrNull()?.genres.orEmpty()
     }
 
+    /** Distributes [totalDelta] evenly across normalized [genres] while holding [scoreMutex]. */
     private suspend fun applyGenreDeltaLocked(genres: List<String>, totalDelta: Int) {
         val normalized = genres.map { it.trim() }.filter { it.isNotEmpty() }.distinctBy { it.lowercase() }
         if (normalized.isEmpty() || totalDelta == 0) return
@@ -1256,6 +729,7 @@ class RecommendationEngine(
         }
     }
 
+    /** Mutates a score safely under [scoreMutex]; negative deltas never fabricate a brand-new `0` row for unrated entities. */
     private suspend fun adjustScoreLocked(
         type: ScoreEntityType,
         entityId: String,
@@ -1264,6 +738,7 @@ class RecommendationEngine(
     ) {
         val key = buildEntityKey(type, entityId)
         val existing = scoreRepository.getScore(key)
+        if (delta < 0 && (existing == null || existing.score <= 0)) return
         val currentScore = existing?.score ?: 0
         val nextScore = (currentScore + delta).coerceIn(MIN_SCORE, MAX_SCORE)
         val resolvedName = displayName.takeIf { it.isNotBlank() && it != entityId }
@@ -1281,6 +756,7 @@ class RecommendationEngine(
         )
     }
 
+    /** Halves an entity's stored score under [scoreMutex] (`score / 2` clamped to `0..100`). */
     private suspend fun halveScoreLocked(
         type: ScoreEntityType,
         entityId: String,
@@ -1303,9 +779,7 @@ class RecommendationEngine(
         )
     }
 
-    /**
-     * Zeroes out an explicitly disliked entity when its existing score is `<= 5`, or halves higher scores.
-     */
+    /** Zeroes out an explicitly disliked entity when its existing score is `<= 5`, or halves higher scores. */
     private suspend fun dislikeEntityLocked(
         type: ScoreEntityType,
         entityId: String,
@@ -1328,17 +802,7 @@ class RecommendationEngine(
         )
     }
 
-    private data class CandidateBundle(
-        val tracks: List<Track>,
-        val relatedArtistWeights: Map<String, Double>
-    )
-
-    private data class LibraryHydrationResult(
-        val recentIds: Set<String>,
-        val seedMetadata: List<Track>,
-        val savedAlbums: List<Album> = emptyList()
-    )
-
+    /** Builds canonical [ScoreRepository] storage keys by [type]. */
     private fun buildEntityKey(type: ScoreEntityType, entityId: String): String = when (type) {
         ScoreEntityType.TRACK -> "track:$entityId"
         ScoreEntityType.ARTIST -> "artist:$entityId"
@@ -1353,30 +817,11 @@ class RecommendationEngine(
         const val DEEP_LISTEN_MS = 90_000L
         private const val MAX_SEED_ITEMS = 8
         private const val MAX_GENRE_SEEDS = 4
-        private const val MAX_RELATED_ARTIST_SEEDS = 8
-        private const val RELATED_ARTIST_TRACK_LIMIT = 6
         private const val TASTE_MATCH_ARTIST_COUNT = 4
-        private const val MIN_CANDIDATE_POOL = 24
         private const val DISCOVERY_MIX_LIMIT = 12
         private const val MAX_TRACKS_PER_ARTIST = 2
         private const val MAX_TRACKS_PER_GENRE = 4
         private const val SECTION_LIMIT = 10
         private const val DISLIKE_ZERO_THRESHOLD = 5
-        private const val LIKED_ARTIST_UNHEARD_BONUS = 0.18
-        private const val RELATED_ARTIST_AFFINITY_RATIO = 0.45
-        private const val LIBRARY_SEED_WEIGHT_FACTOR = 0.65
-        private const val NOVELTY_PENALTY_WEIGHT = 0.22
-        private const val NEGATIVE_REPULSION_WEIGHT = 0.45
-        private const val POPULARITY_DAMPENING_WEIGHT = 0.08
-        private const val MMR_LAMBDA = 0.72
-        private const val DISLIKED_PENALTY_WEIGHT = 0.25
-        private const val ERA_FEATURE_WEIGHT = 0.35
-        private const val POPULARITY_FEATURE_WEIGHT = 0.15
-        private const val RECENCY_HALF_LIFE_DAYS = 21.0
-        private const val MIN_RECENCY_WEIGHT = 0.25
-        private const val MS_PER_DAY = 86_400_000.0
-        private val LN_2 = ln(2.0)
-        private val LOG_SCALE_DIVISOR = ln(31.0)
-        private val LOG_POPULARITY_DIVISOR = ln(1_000_001.0)
     }
 }
