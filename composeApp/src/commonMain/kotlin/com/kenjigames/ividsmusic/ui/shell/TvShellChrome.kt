@@ -182,19 +182,19 @@ internal fun TvNavigationRail(
                 contentPadding = PaddingValues(
                     start = 12.dp + metrics.tvOverscanHorizontal,
                     end = 12.dp,
-                    top = 14.dp + metrics.tvOverscanVertical,
-                    bottom = 14.dp + metrics.tvOverscanVertical
+                    top = 12.dp + metrics.tvOverscanVertical,
+                    bottom = 12.dp + metrics.tvOverscanVertical
                 ),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 item(key = "tv_brand_header") {
                     IvidsBrandMark(
                         size = IvidsBrandSize.COMPACT,
                         isTv = true,
                         showWordmark = railHasFocus,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
 
                 items(primaryEntries, key = { "tv_primary_${it.labelKey}" }) { entry ->
@@ -216,7 +216,7 @@ internal fun TvNavigationRail(
                 item(key = "tv_divider_utility") {
                     HorizontalDivider(
                         color = IvidsColorTokens.HairlineSubtle,
-                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                        modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
                     )
                 }
 
@@ -240,7 +240,7 @@ internal fun TvNavigationRail(
                     item(key = "tv_rail_now_playing") {
                         HorizontalDivider(
                             color = IvidsColorTokens.HairlineSubtle,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
                         )
                         TvRailDestinationRow(
                             label = if (railHasFocus) activeTrack.title else strings["now_playing"],
@@ -257,7 +257,7 @@ internal fun TvNavigationRail(
                     item(key = "tv_playlists_header") {
                         HorizontalDivider(
                             color = IvidsColorTokens.HairlineSubtle,
-                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
                         )
                         Row(
                             modifier = Modifier
@@ -355,7 +355,7 @@ private fun TvRailDestinationRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(40.dp)
             .clip(RoundedCornerShape(12.dp))
             .tvFocusable(shape = RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),

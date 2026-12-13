@@ -7,6 +7,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AlbumDetails
 import com.kenjigames.ividsmusic.domain.model.AppResult
@@ -51,6 +52,7 @@ import com.kenjigames.ividsmusic.ui.player.NowPlayingSheet
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTheme
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -58,6 +60,9 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -182,6 +187,20 @@ class TvModeBehaviorTest {
                 }
             )
             try {
+                val tvMetrics = resolveLayoutMetrics(ShellMode.TV)
+                assertEquals(36.dp, tvMetrics.contentBottomClearance)
+
+                var emittedStageOpen = false
+                runBlocking {
+                    val job = launch(start = CoroutineStart.UNDISPATCHED) {
+                        playerVm.playbackStartedEvents.first()
+                        emittedStageOpen = true
+                    }
+                    playerVm.playTrack(track)
+                    job.join()
+                }
+                assertTrue(emittedStageOpen, "Expected playbackStartedEvents to notify TV shell")
+
                 val stageImg = stageScene.render(nanoTime = 2_000_000_000L)
                 assertTrue(stageImg.width == 1920 && stageImg.height == 1080)
             } finally {

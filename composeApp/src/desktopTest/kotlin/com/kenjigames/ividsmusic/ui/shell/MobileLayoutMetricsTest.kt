@@ -9,6 +9,7 @@ import kotlin.test.assertTrue
 
 class MobileLayoutMetricsTest {
 
+    /** Verifies layout spacing, card widths, and bottom clearance across Mobile, Desktop, and TV modes. */
     @Test
     fun resolveLayoutMetricsAdaptsMobileWhilePreservingDesktopAndTvDefaults() {
         val mobile = resolveLayoutMetrics(ShellMode.MOBILE)
@@ -33,7 +34,7 @@ class MobileLayoutMetricsTest {
         assertTrue(tv.isTvMode)
         assertFalse(tv.useDesktopPointerStyle)
         assertEquals(28.dp, tv.screenHorizontalPadding)
-        assertEquals(96.dp, tv.contentBottomClearance)
+        assertEquals(36.dp, tv.contentBottomClearance)
         assertEquals(172.dp, tv.cardWidth)
         assertEquals(18.dp, tv.tvOverscanHorizontal)
         assertEquals(10.dp, tv.tvOverscanVertical)
