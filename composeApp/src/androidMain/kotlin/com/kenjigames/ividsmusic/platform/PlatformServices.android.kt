@@ -59,12 +59,22 @@ actual class PlatformBridge(private val context: Context) {
     }
 
     /**
-     * Launches the registered Android photo picker via [MainActivity] and invokes [onPicked] with a local URI.
+     * Launches the registered Android photo picker via [MainActivity] when a document handler exists
+     * on the device (avoiding crashes on TV ROMs without `DocumentsUI`) and invokes [onPicked].
      */
     actual fun pickImageFile(onPicked: (String?) -> Unit) {
+        val probe = Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+        if (!hasActivityForIntent(probe)) {
+            onPicked(null)
+            return
+        }
         val launcher = imagePickerLauncher
         if (launcher != null) launcher(onPicked) else onPicked(null)
     }
+
+    /** Returns `true` when at least one Android system Activity can handle [intent]. */
+    private fun hasActivityForIntent(intent: Intent): Boolean =
+        context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null
 
     /**
      * Saves UTF-8 backup [content] to the app's external files backup folder on Android and invokes [onResult].

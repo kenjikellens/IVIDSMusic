@@ -87,16 +87,27 @@ internal enum class HorizontalSwipeAction { NONE, SKIP_NEXT, SKIP_PREVIOUS }
  * while tightening paddings, card widths, and touch affordances on compact phones.
  */
 internal fun resolveLayoutMetrics(shellMode: ShellMode): IvidsLayoutMetrics =
-    if (shellMode == ShellMode.MOBILE) {
-        IvidsLayoutMetrics(
+    when (shellMode) {
+        ShellMode.MOBILE -> IvidsLayoutMetrics(
             isCompactMobile = true,
             screenHorizontalPadding = 16.dp,
             contentBottomClearance = 136.dp,
             cardWidth = 148.dp,
-            showTouchPlayFab = true
+            showTouchPlayFab = true,
+            useDesktopPointerStyle = false
         )
-    } else {
-        IvidsLayoutMetrics()
+        ShellMode.TV -> IvidsLayoutMetrics(
+            isCompactMobile = false,
+            isTvMode = true,
+            screenHorizontalPadding = 40.dp,
+            contentBottomClearance = 120.dp,
+            cardWidth = 200.dp,
+            tvOverscanHorizontal = 28.dp,
+            tvOverscanVertical = 20.dp,
+            showTouchPlayFab = false,
+            useDesktopPointerStyle = false
+        )
+        ShellMode.DESKTOP -> IvidsLayoutMetrics()
     }
 
 /**
@@ -310,6 +321,10 @@ fun AdaptiveAppShell(
                             .navigationBarsPadding()
                             .displayCutoutPadding()
                             .imePadding()
+                            .padding(
+                                horizontal = layoutMetrics.tvOverscanHorizontal,
+                                vertical = layoutMetrics.tvOverscanVertical
+                            )
                     ) {
                         val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
                         val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)
@@ -353,6 +368,7 @@ fun AdaptiveAppShell(
                                             } else {
                                                 canNavigateBack
                                             },
+                                            isTv = shellMode == ShellMode.TV,
                                             searchFocusTrigger = searchFocusTrigger,
                                             syncedQuery = headerSearchQuery,
                                             onSearchQueryChange = onHeaderSearchQueryChange,
@@ -482,6 +498,11 @@ fun AdaptiveAppShell(
                                 queueOpen = currentRoute is AppRoute.Queue,
                                 lyricsOpen = currentRoute is AppRoute.Lyrics,
                                 onToggleMiniPlayer = onToggleMiniPlayer,
+                                onOpenNowPlayingStage = if (shellMode == ShellMode.TV) {
+                                    { setNowPlayingExpanded(true) }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier
                                     .focusRequester(deckFocusRequester)
                                     .focusProperties { up = contentFocusRequester },
@@ -531,7 +552,7 @@ fun AdaptiveAppShell(
             }
 
             AnimatedVisibility(
-                visible = shellMode == ShellMode.MOBILE && isNowPlayingExpanded,
+                visible = (shellMode == ShellMode.MOBILE || shellMode == ShellMode.TV) && isNowPlayingExpanded,
                 enter = slideInVertically { it } + fadeIn(),
                 exit = slideOutVertically { it } + fadeOut()
             ) {
@@ -590,6 +611,7 @@ private fun DesktopPlayerHost(
     onOpenSongDetail: (trackId: String) -> Unit,
     onOpenLyrics: (trackId: String) -> Unit,
     onToggleMiniPlayer: (() -> Unit)? = null,
+    onOpenNowPlayingStage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
@@ -602,6 +624,7 @@ private fun DesktopPlayerHost(
         onOpenSongDetail = onOpenSongDetail,
         onOpenLyrics = onOpenLyrics,
         onToggleMiniPlayer = onToggleMiniPlayer,
+        onOpenNowPlayingStage = onOpenNowPlayingStage,
         playerViewModel = playerViewModel,
         modifier = modifier
     )

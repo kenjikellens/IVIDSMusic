@@ -4,8 +4,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -63,6 +65,11 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
@@ -508,6 +515,7 @@ fun TrackListSection(
  * Renders a compact horizontal grid tile with artwork, title/artist, Play button, Like heart toggle,
  * and 3-dots overflow menu on a borderless neutral charcoal surface.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackGridTilePresentation(
     state: TrackItemState,
@@ -531,8 +539,6 @@ private fun TrackGridTilePresentation(
     val delayedDetails = rememberDelayedOnClick(delayMs = 80L, onClick = actions.onOpenDetails)
 
     Surface(
-        onClick = delayedDetails,
-        interactionSource = interactionSource,
         shape = tileShape,
         color = if (state.isCurrentlyPlaying) Color(0xFF222222) else Color(0xFF181818),
         modifier = modifier
@@ -540,9 +546,23 @@ private fun TrackGridTilePresentation(
             .height(60.dp)
             .clip(tileShape)
             .onSecondaryClick { menuExpanded = true }
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Menu) {
+                    menuExpanded = true
+                    true
+                } else {
+                    false
+                }
+            }
             .ividsTouchFeedback(interactionSource = interactionSource, pressedScale = 0.975f)
             .pointerHoverIcon(PointerIcon.Hand)
             .tvFocusable(shape = tileShape)
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(IvidsHoverStyle.NEUTRAL),
+                onClick = delayedDetails,
+                onLongClick = { menuExpanded = true }
+            )
     ) {
         Row(
             modifier = Modifier
@@ -787,6 +807,7 @@ private fun TrackCardPresentation(
  * Renders a horizontal track row shared across `LIST` (with duration, Like, 3-dots) and `QUEUE`
  * (with active equalizer, move-up/down, and remove controls).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TrackRowPresentation(
     state: TrackItemState,
@@ -839,18 +860,35 @@ private fun TrackRowPresentation(
     )
 
     Surface(
-        onClick = delayedPlay,
-        interactionSource = interactionSource,
         modifier = modifier
             .fillMaxWidth()
+            .clip(rowShape)
             .then(if (style.showsOverflowMenu()) Modifier.onSecondaryClick { menuExpanded = true } else Modifier)
+            .onPreviewKeyEvent { keyEvent ->
+                if (style.showsOverflowMenu() && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.Menu) {
+                    menuExpanded = true
+                    true
+                } else {
+                    false
+                }
+            }
             .ividsTouchFeedback(
                 interactionSource = interactionSource,
                 enabled = !metrics.isCompactMobile && !isQueue,
                 pressedScale = 0.985f
             )
             .pointerHoverIcon(PointerIcon.Hand)
-            .tvFocusable(shape = RoundedCornerShape(12.dp)),
+            .tvFocusable(shape = RoundedCornerShape(12.dp))
+            .combinedClickable(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(IvidsHoverStyle.NEUTRAL),
+                onClick = delayedPlay,
+                onLongClick = if (style.showsOverflowMenu()) {
+                    { menuExpanded = true }
+                } else {
+                    null
+                }
+            ),
         shape = rowShape,
         color = rowBg
     ) {

@@ -1,14 +1,64 @@
-<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape android:shape="rectangle">
-            <solid android:color="#121212" /> <!-- Dark background -->
-            <size android:width="320dp" android:height="180dp" />
-        </shape>
-    </item>
-    <item
-        android:drawable="@drawable/ic_launcher_foreground"
-        android:gravity="center"
-        android:top="20dp"
-        android:bottom="20dp" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#090909"
+        android:pathData="M0,0H320V180H0Z" />
+    <path android:pathData="M0,0H320V180H0Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="116"
+                android:centerY="90"
+                android:gradientRadius="128"
+                android:type="radial">
+                <item
+                    android:color="#334DD0E1"
+                    android:offset="0.0" />
+                <item
+                    android:color="#00090909"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Stylized Vinyl Disc Emblem -->
+    <path
+        android:fillColor="#141414"
+        android:pathData="M116,90m-44,0a44,44 0,1 1,88 0a44,44 0,1 1,-88 0"
+        android:strokeColor="#2A2A2A"
+        android:strokeWidth="1.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M116,90m-33,0a33,33 0,1 1,66 0a33,33 0,1 1,-66 0"
+        android:strokeColor="#26FFFFFF"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M116,90m-23,0a23,23 0,1 1,46 0a23,23 0,1 1,-46 0"
+        android:strokeColor="#1FFFFFFF"
+        android:strokeWidth="1" />
+    <path
+        android:fillColor="#4DD0E1"
+        android:pathData="M116,90m-14,0a14,14 0,1 1,28 0a14,14 0,1 1,-28 0" />
+    <path
+        android:fillColor="#090909"
+        android:pathData="M116,90m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <!-- Vector Wordmark Bars + Clean Signal Accent -->
+    <path
+        android:fillColor="#F4F4F4"
+        android:pathData="M178,72H183.5V108H178Z" />
+    <path
+        android:fillColor="#F4F4F4"
+        android:pathData="M191,72H197L204.5,99.5L212,72H218L207.8,108H201.2Z" />
+    <path
+        android:fillColor="#F4F4F4"
+        android:pathData="M223,72H228.5V108H223Z" />
+    <path
+        android:fillColor="#F4F4F4"
+        android:pathData="M236,72H248C257,72 263,78.5 263,90C263,101.5 257,108 248,108H236ZM241.5,77V103H247.5C253.5,103 257.2,98.2 257.2,90C257.2,81.8 253.5,77 247.5,77Z" />
+    <path
+        android:fillColor="#4DD0E1"
+        android:pathData="M269,99C269,96.5 271,95 274.5,93.8L278,92.5C280,91.8 281,90.8 281,89.4C281,87.4 279.2,86 276.6,86C274,86 272.2,87.3 271.5,89.3L266.8,87.8C268.2,83.6 271.8,81 276.8,81C282.5,81 286.6,84.4 286.6,89.2C286.6,93.2 284.2,95.5 279.8,97L276.5,98.1C274.7,98.7 274,99.5 274,100.7C274,102.5 275.8,103.6 278.4,103.6C281.2,103.6 283.1,102.3 284,100.2L288.6,102C287,106 283.2,108.5 278.2,108.5C272.2,108.5 269,104.8 269,99Z" />
+</vector>

@@ -44,12 +44,14 @@ fun Modifier.tvFocusable(
     val isTv = LocalIsTvMode.current
     val isKeyboardInput = LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val showFocusRing = isTv || isKeyboardInput
+    val resolvedScale = if (isTv && scaleOnFocus == 1.03f) 1.04f else scaleOnFocus
+    val resolvedBorderWidth = if (isTv && borderWidth == 2.dp) 2.5.dp else borderWidth
 
     var isFocused by remember { mutableStateOf(false) }
     val showFocusedState = showFocusRing && isFocused
 
     val scale by animateFloatAsState(
-        targetValue = if (showFocusedState) scaleOnFocus else 1f,
+        targetValue = if (showFocusedState) resolvedScale else 1f,
         animationSpec = tween(durationMillis = 150),
         label = "TvFocusScale"
     )
@@ -72,7 +74,7 @@ fun Modifier.tvFocusable(
                 Modifier
             }
         )
-        .border(width = borderWidth, color = borderColor, shape = shape)
+        .border(width = resolvedBorderWidth, color = borderColor, shape = shape)
         .onFocusChanged { focusState ->
             isFocused = focusState.isFocused
             if (focusState.isFocused) {

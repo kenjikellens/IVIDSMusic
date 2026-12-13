@@ -67,6 +67,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -78,6 +79,11 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -114,6 +120,7 @@ fun IvidsScrubber(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
+    var isFocused by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
     var widthPx by remember { mutableStateOf(1f) }
 
@@ -123,10 +130,10 @@ fun IvidsScrubber(
 
     val span = (valueRange.endInclusive - valueRange.start).coerceAtLeast(1e-5f)
     val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-    val activeInteraction = enabled && (isHovered || isDragging || alwaysShowThumb)
+    val activeInteraction = enabled && (isHovered || isDragging || isFocused || alwaysShowThumb)
 
     val animatedTrackHeight by animateDpAsState(
-        targetValue = if (enabled && (isHovered || isDragging)) trackHeight + 2.dp else trackHeight,
+        targetValue = if (enabled && (isHovered || isDragging || isFocused)) trackHeight + 2.dp else trackHeight,
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "ScrubberTrackHeight"
     )
@@ -144,11 +151,38 @@ fun IvidsScrubber(
         latestOnValueChange(nextValue)
     }
 
+    /** Steps scrubber value by [deltaFraction] (`-0.05f` or `+0.05f`) for D-Pad remote keys. */
+    fun stepByFraction(deltaFraction: Float) {
+        val range = latestRange
+        val rangeSpan = (range.endInclusive - range.start).coerceAtLeast(1e-5f)
+        val next = (value + rangeSpan * deltaFraction).coerceIn(range.start, range.endInclusive)
+        latestOnValueChange(next)
+        latestOnFinished()
+    }
+
     Box(
         modifier = modifier
             .height(24.dp)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .hoverable(interactionSource, enabled = enabled)
+            .onFocusChanged { isFocused = it.isFocused }
+            .tvFocusable(enabled = enabled, shape = RoundedCornerShape(8.dp), addFocusableNode = true)
+            .onPreviewKeyEvent { keyEvent ->
+                if (!enabled || !isFocused || keyEvent.type != KeyEventType.KeyDown) {
+                    return@onPreviewKeyEvent false
+                }
+                when (keyEvent.key) {
+                    Key.DirectionLeft -> {
+                        stepByFraction(-0.05f)
+                        true
+                    }
+                    Key.DirectionRight -> {
+                        stepByFraction(0.05f)
+                        true
+                    }
+                    else -> false
+                }
+            }
             .onSizeChanged { size -> widthPx = size.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(enabled) {
                 if (!enabled) return@pointerInput
@@ -187,7 +221,7 @@ fun IvidsScrubber(
             val thumbPx = animatedThumbRadius.toPx()
             val fillWidth = (size.width * fraction).coerceIn(0f, size.width)
             val activeAccent = when {
-                enabled && (isHovered || isDragging) -> IvidsColorTokens.PrimaryCyan
+                enabled && (isHovered || isDragging || isFocused) -> IvidsColorTokens.PrimaryCyan
                 translucentFill -> IvidsColorTokens.ChalkInk.copy(alpha = 0.76f)
                 else -> IvidsColorTokens.ChalkInk
             }
@@ -212,7 +246,7 @@ fun IvidsScrubber(
                 val thumbX = fillWidth.coerceIn(thumbPx, (size.width - thumbPx).coerceAtLeast(thumbPx))
                 val centerY = size.height / 2f
                 drawCircle(
-                    color = if (isHovered || isDragging) {
+                    color = if (isHovered || isDragging || isFocused) {
                         IvidsColorTokens.PrimaryCyan.copy(alpha = 0.28f)
                     } else {
                         Color(0x33FFFFFF)

@@ -60,9 +60,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -100,7 +107,6 @@ import org.jetbrains.compose.resources.painterResource
  * Pure neutral dark borderless sidebar navigation rail rendered on Desktop (`>= 600dp`) and Android TV,
  * including a scrollable Spotify-style playlists section when expanded.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun SidebarNavigationRail(
     currentRoute: AppRoute,
@@ -134,7 +140,7 @@ internal fun SidebarNavigationRail(
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(if (expanded) 236.dp else 78.dp)
+            .width(if (isTv) 248.dp else if (expanded) 236.dp else 78.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
             .tvFocusGroup(isTvMode = isTv)
@@ -177,7 +183,7 @@ internal fun SidebarNavigationRail(
                 )
             }
 
-            if (expanded && !isTv) {
+            if (expanded || isTv) {
                 HorizontalDivider(
                     color = IvidsColorTokens.HairlineSubtle,
                     modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
@@ -205,7 +211,7 @@ internal fun SidebarNavigationRail(
                     }
                 }
                 LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth().tvFocusGroup(isTvMode = isTv),
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     item(key = "sidebar_liked_songs") {
@@ -422,7 +428,6 @@ private fun SidebarNavButton(
  * Frameless Desktop & TV header anchoring back navigation on the far left and keeping the 440dp
  * search pill centered via [onBack], [onSearchQueryChange], and [onSearchSubmit].
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopTopBar(
     canNavigateBack: Boolean,
@@ -430,12 +435,19 @@ internal fun DesktopTopBar(
     syncedQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
     onBack: () -> Unit,
-    onSearchSubmit: (String) -> Unit
+    onSearchSubmit: (String) -> Unit,
+    isTv: Boolean = LocalLayoutMetrics.current.isTvMode
 ) {
     val strings = LocalStrings.current
+    val focusManager = LocalFocusManager.current
     var query by remember { mutableStateOf(syncedQuery) }
     var searchFocused by remember { mutableStateOf(false) }
+    var tvSearchArmed by remember { mutableStateOf(!isTv) }
     val searchFocusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(isTv) {
+        tvSearchArmed = !isTv
+    }
 
     LaunchedEffect(syncedQuery) {
         if (syncedQuery != query) {
@@ -445,6 +457,7 @@ internal fun DesktopTopBar(
 
     LaunchedEffect(searchFocusTrigger) {
         if (searchFocusTrigger > 0) {
+            tvSearchArmed = true
             runCatching { searchFocusRequester.requestFocus() }
         }
     }
@@ -493,7 +506,17 @@ internal fun DesktopTopBar(
                     .widthIn(min = 240.dp, max = 440.dp)
                     .fillMaxWidth()
                     .height(42.dp)
-                    .tvFocusable(shape = CircleShape)
+                    .tvFocusable(shape = CircleShape, addFocusableNode = isTv && !tvSearchArmed)
+                    .then(
+                        if (isTv && !tvSearchArmed) {
+                            Modifier.clickable {
+                                tvSearchArmed = true
+                                runCatching { searchFocusRequester.requestFocus() }
+                            }
+                        } else {
+                            Modifier
+                        }
+                    )
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
@@ -512,31 +535,48 @@ internal fun DesktopTopBar(
                     ) {
                         if (query.isEmpty()) {
                             Text(
-                                text = strings["search_placeholder"],
+                                text = if (isTv && !tvSearchArmed) strings["tv_search_activate"] else strings["search_placeholder"],
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = IvidsColorTokens.SlateMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        BasicTextField(
-                            value = query,
-                            onValueChange = {
-                                query = it
-                                onSearchQueryChange(it)
-                            },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvidsColorTokens.ChalkInk),
-                            cursorBrush = SolidColor(IvidsColorTokens.ChalkInk),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(onSearch = {
-                                if (query.isNotBlank()) onSearchSubmit(query.trim())
-                            }),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .focusRequester(searchFocusRequester)
-                                .onFocusChanged { searchFocused = it.isFocused }
-                        )
+                        if (!isTv || tvSearchArmed) {
+                            BasicTextField(
+                                value = query,
+                                onValueChange = {
+                                    query = it
+                                    onSearchQueryChange(it)
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(color = IvidsColorTokens.ChalkInk),
+                                cursorBrush = SolidColor(IvidsColorTokens.ChalkInk),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(onSearch = {
+                                    if (query.isNotBlank()) onSearchSubmit(query.trim())
+                                    if (isTv) {
+                                        tvSearchArmed = false
+                                        focusManager.moveFocus(FocusDirection.Down)
+                                    }
+                                }),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFocusRequester)
+                                    .onPreviewKeyEvent { keyEvent ->
+                                        if (isTv && keyEvent.type == KeyEventType.KeyDown && keyEvent.key == Key.DirectionDown) {
+                                            tvSearchArmed = false
+                                            focusManager.moveFocus(FocusDirection.Down)
+                                        } else {
+                                            false
+                                        }
+                                    }
+                                    .onFocusChanged {
+                                        searchFocused = it.isFocused
+                                        if (isTv && !it.isFocused) tvSearchArmed = false
+                                    }
+                            )
+                        }
                     }
                     if (query.isNotEmpty()) {
                         IconButton(
@@ -553,7 +593,7 @@ internal fun DesktopTopBar(
                                 modifier = Modifier.size(16.dp)
                             )
                         }
-                    } else {
+                    } else if (!isTv) {
                         Surface(
                             shape = RoundedCornerShape(6.dp),
                             color = Color(0x12FFFFFF)
@@ -630,7 +670,6 @@ internal fun DesktopSubpageHeaderBar(
  * Right-hand docked drawer hosting Desktop subpages (`SettingsDetail`, `AlbumDetail`, `ArtistDetail`,
  * `SongDetail`, `PlaylistDetail`) with immediate inline Back, Expand-to-full-view, and Close buttons.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopSubpageSideSheet(
     sheetWidth: androidx.compose.ui.unit.Dp,

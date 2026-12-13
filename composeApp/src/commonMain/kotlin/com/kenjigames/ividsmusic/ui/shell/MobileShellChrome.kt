@@ -149,7 +149,6 @@ internal fun MobileTopHeader(
  * Renders the 5-destination compact bottom navigation dock for Mobile viewports (`< 600dp`) with
  * the YouTube-style pill indicator (`48.dp` × `30.dp`), crisp labels, and dedicated nav-bar insets.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun MobileBottomBar(
     currentRoute: AppRoute,

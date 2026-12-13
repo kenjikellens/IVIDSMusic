@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
@@ -54,13 +55,13 @@ import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.player.TransportBarStyle
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.tvFocusable
 
 /**
  * Persistent 88dp hi-fi player deck across Desktop and Android TV featuring blurred cover-artwork
  * backdrop, shared [PlaybackTransportControls], and volume/queue utility controls.
  */
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun DesktopPlayerDeck(
     playerState: PlayerUiState,
@@ -72,9 +73,11 @@ internal fun DesktopPlayerDeck(
     lyricsOpen: Boolean = false,
     onOpenLyrics: (String) -> Unit = {},
     onToggleMiniPlayer: (() -> Unit)? = null,
+    onOpenNowPlayingStage: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
+    val isTvMode = LocalLayoutMetrics.current.isTvMode
     val track = playerState.currentTrack
     val hasPlayable = track != null || playerState.queue.isNotEmpty()
 
@@ -113,7 +116,13 @@ internal fun DesktopPlayerDeck(
                         .background(IvidsColorTokens.GlassSurface)
                         .then(if (track != null) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
                         .tvFocusable(shape = RoundedCornerShape(10.dp))
-                        .clickable(enabled = track != null) { track?.let { onOpenSongDetail(it.id) } },
+                        .clickable(enabled = track != null) {
+                            if (isTvMode && onOpenNowPlayingStage != null) {
+                                onOpenNowPlayingStage()
+                            } else {
+                                track?.let { onOpenSongDetail(it.id) }
+                            }
+                        },
                     contentAlignment = Alignment.Center
                 ) {
                     if (track != null && track.coverUrl.isNotBlank()) {
@@ -288,7 +297,21 @@ internal fun DesktopPlayerDeck(
                         )
                     }
                 }
-                if (onToggleMiniPlayer != null) {
+                if (onOpenNowPlayingStage != null && isTvMode) {
+                    IvidsIconButton(
+                        onClick = onOpenNowPlayingStage,
+                        size = 36.dp,
+                        enabled = track != null,
+                        tooltip = strings["tv_open_stage"]
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fullscreen,
+                            contentDescription = strings["tv_open_stage"],
+                            tint = IvidsColorTokens.ChalkInk,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                } else if (onToggleMiniPlayer != null && !isTvMode) {
                     IvidsIconButton(
                         onClick = onToggleMiniPlayer,
                         size = 34.dp,
