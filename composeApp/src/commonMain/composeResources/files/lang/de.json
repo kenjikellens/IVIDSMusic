@@ -364,5 +364,10 @@
   "backup_imported": "{playlists} Playlists & {tracks} Titel wiederhergestellt",
   "mini_player": "Mini Player",
   "tray_open": "IVIDS Music öffnen",
-  "tray_quit": "Beenden"
+  "tray_quit": "Beenden",
+  "tv_back_confirm_exit": "Zum Beenden erneut Zurück drücken",
+  "tv_search_activate": "OK drücken zum Suchen",
+  "tv_file_picker_unavailable": "Dateiauswahl ist auf diesem TV-Gerät nicht verfügbar",
+  "tv_menu_actions_hint": "OK halten oder Menü drücken für Optionen",
+  "tv_open_stage": "TV-Wiedergabeansicht öffnen"
 }

@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "IVIDS Music Aç",
-  "tray_quit": "Çıkış"
+  "tray_quit": "Çıkış",
+  "tv_back_confirm_exit": "Çıkmak için tekrar Geri tuşuna basın",
+  "tv_search_activate": "Arama yapmak için Tamam tuşuna basın",
+  "tv_file_picker_unavailable": "Bu TV cihazında dosya seçici kullanılamıyor",
+  "tv_menu_actions_hint": "Seçenekler için Tamam tuşuna basılı tutun veya Menüye basın",
+  "tv_open_stage": "TV Oynatıcı Ekranını Aç"
 }

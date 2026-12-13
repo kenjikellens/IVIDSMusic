@@ -303,6 +303,7 @@ fun IvidsApp(
                             navigator.switchRootTab(AppRoute.Search(q))
                         },
                         onCreatePlaylist = { showCreatePlaylistModal = true },
+                        richMetadataRepository = richMetadataRepository,
                         subpagePreviewContent = { route, sheetWidth, onBack, onExpand, onClose ->
                             DesktopSubpagePreviewHost(
                                 route = route,

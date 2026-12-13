@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "IVIDS Music खोलें",
-  "tray_quit": "बंद करें"
+  "tray_quit": "बंद करें",
+  "tv_back_confirm_exit": "बाहर निकलने के लिए फिर से बैक दबाएँ",
+  "tv_search_activate": "खोजने के लिए OK दबाएँ",
+  "tv_file_picker_unavailable": "इस टीवी डिवाइस पर फ़ाइल पिकर उपलब्ध नहीं है",
+  "tv_menu_actions_hint": "विकल्पों के लिए OK दबाए रखें या मेनू दबाएँ",
+  "tv_open_stage": "टीवी प्लेयर स्क्रीन खोलें"
 }

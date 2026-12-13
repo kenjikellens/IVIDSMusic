@@ -364,5 +364,10 @@
   "backup_imported": "{playlists} playlists et {tracks} titres restaurés",
   "mini_player": "Mini Player",
   "tray_open": "Ouvrir IVIDS Music",
-  "tray_quit": "Quitter"
+  "tray_quit": "Quitter",
+  "tv_back_confirm_exit": "Appuyez encore sur Retour pour quitter",
+  "tv_search_activate": "Appuyez sur OK pour rechercher",
+  "tv_file_picker_unavailable": "Sélecteur de fichiers indisponible sur ce téléviseur",
+  "tv_menu_actions_hint": "Maintenez OK ou appuyez sur Menu pour les options",
+  "tv_open_stage": "Ouvrir l’écran lecteur TV"
 }

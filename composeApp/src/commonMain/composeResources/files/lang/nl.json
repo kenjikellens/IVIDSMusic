@@ -364,5 +364,10 @@
   "backup_imported": "{playlists} afspeellijsten & {tracks} nummers hersteld",
   "mini_player": "Minispeler",
   "tray_open": "IVIDS Music openen",
-  "tray_quit": "Afsluiten"
+  "tray_quit": "Afsluiten",
+  "tv_back_confirm_exit": "Druk nogmaals op Terug om af te sluiten",
+  "tv_search_activate": "Druk op OK om te zoeken",
+  "tv_file_picker_unavailable": "Bestandskiezer wordt niet ondersteund op deze TV",
+  "tv_menu_actions_hint": "Houd OK ingedrukt of druk op Menu voor opties",
+  "tv_open_stage": "Open TV-afspeelscherm"
 }

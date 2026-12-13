@@ -212,7 +212,12 @@ data class AppStrings(
             "backup_imported" to "Restored {playlists} playlists & {tracks} tracks",
             "mini_player" to "Mini Player",
             "tray_open" to "Open IVIDS Music",
-            "tray_quit" to "Quit"
+            "tray_quit" to "Quit",
+            "tv_back_confirm_exit" to "Press Back again to exit",
+            "tv_search_activate" to "Press OK to type a search",
+            "tv_file_picker_unavailable" to "File picker is unavailable on this TV device",
+            "tv_menu_actions_hint" to "Hold OK or press Menu for options",
+            "tv_open_stage" to "Open TV Player Stage"
         )
     }
 }

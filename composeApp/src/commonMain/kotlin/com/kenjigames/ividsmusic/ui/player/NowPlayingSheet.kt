@@ -102,6 +102,7 @@ import coil3.compose.AsyncImage
 import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.RepeatMode
 import com.kenjigames.ividsmusic.domain.model.Track
+import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.domain.usecase.SleepTimerOption
 import com.kenjigames.ividsmusic.domain.usecase.SleepTimerState
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
@@ -159,6 +160,7 @@ fun NowPlayingSheet(
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
     onOpenSongDetail: (trackId: String) -> Unit,
     onDismiss: () -> Unit,
+    richMetadataRepository: RichMetadataRepository? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -203,6 +205,20 @@ fun NowPlayingSheet(
             },
             onDismiss = { showPlaylistPicker = false }
         )
+    }
+
+    if (metrics.isTvMode) {
+        val tvStage = remember(richMetadataRepository) { TvNowPlayingStage(richMetadataRepository) }
+        tvStage.Render(
+            playerState = playerState,
+            playerViewModel = playerViewModel,
+            onOpenArtist = onOpenArtist,
+            onOpenSongDetail = onOpenSongDetail,
+            onOpenPlaylistPicker = { showPlaylistPicker = true },
+            onDismiss = onDismiss,
+            modifier = modifier
+        )
+        return
     }
 
     val sheetFocusRequester = remember { FocusRequester() }

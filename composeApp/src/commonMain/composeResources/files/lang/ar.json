@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "فتح IVIDS Music",
-  "tray_quit": "خروج"
+  "tray_quit": "خروج",
+  "tv_back_confirm_exit": "اضغط رجوع مرة أخرى للخروج",
+  "tv_search_activate": "اضغط موافق للبحث",
+  "tv_file_picker_unavailable": "منتقي الملفات غير متوفر على هذا التلفاز",
+  "tv_menu_actions_hint": "اضغط مطولاً على موافق أو القائمة للخيارات",
+  "tv_open_stage": "فتح شاشة مشغل التلفاز"
 }

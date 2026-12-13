@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "IVIDS Music 열기",
-  "tray_quit": "종료"
+  "tray_quit": "종료",
+  "tv_back_confirm_exit": "종료하려면 뒤로를 한 번 더 누르세요",
+  "tv_search_activate": "확인 버튼을 눌러 검색하세요",
+  "tv_file_picker_unavailable": "이 TV 기기에서는 파일 선택기를 사용할 수 없습니다",
+  "tv_menu_actions_hint": "확인을 길게 누르거나 메뉴를 눌러 옵션 보기",
+  "tv_open_stage": "TV 재생 화면 열기"
 }

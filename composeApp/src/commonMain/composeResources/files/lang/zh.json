@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "打开 IVIDS Music",
-  "tray_quit": "退出"
+  "tray_quit": "退出",
+  "tv_back_confirm_exit": "再按一次返回退出",
+  "tv_search_activate": "按确认键输入搜索内容",
+  "tv_file_picker_unavailable": "此电视设备不支持文件选择器",
+  "tv_menu_actions_hint": "长按确认键或按菜单键查看选项",
+  "tv_open_stage": "打开电视播放界面"
 }

@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "IVIDS Music を開く",
-  "tray_quit": "終了"
+  "tray_quit": "終了",
+  "tv_back_confirm_exit": "終了するにはもう一度戻るを押してください",
+  "tv_search_activate": "決定キーで検索入力",
+  "tv_file_picker_unavailable": "このTVではファイル選択を利用できません",
+  "tv_menu_actions_hint": "決定長押しまたはメニューでオプション表示",
+  "tv_open_stage": "TV再生ステージを開く"
 }

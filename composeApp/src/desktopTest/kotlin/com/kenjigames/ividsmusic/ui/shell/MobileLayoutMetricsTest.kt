@@ -20,12 +20,24 @@ class MobileLayoutMetricsTest {
 
         val desktop = resolveLayoutMetrics(ShellMode.DESKTOP)
         assertFalse(desktop.isCompactMobile)
+        assertFalse(desktop.isTvMode)
+        assertTrue(desktop.useDesktopPointerStyle)
         assertEquals(32.dp, desktop.screenHorizontalPadding)
         assertEquals(104.dp, desktop.contentBottomClearance)
         assertEquals(176.dp, desktop.cardWidth)
+        assertEquals(0.dp, desktop.tvOverscanHorizontal)
         assertFalse(desktop.showTouchPlayFab)
 
-        assertEquals(desktop, resolveLayoutMetrics(ShellMode.TV))
+        val tv = resolveLayoutMetrics(ShellMode.TV)
+        assertFalse(tv.isCompactMobile)
+        assertTrue(tv.isTvMode)
+        assertFalse(tv.useDesktopPointerStyle)
+        assertEquals(40.dp, tv.screenHorizontalPadding)
+        assertEquals(120.dp, tv.contentBottomClearance)
+        assertEquals(200.dp, tv.cardWidth)
+        assertEquals(28.dp, tv.tvOverscanHorizontal)
+        assertEquals(20.dp, tv.tvOverscanVertical)
+        assertFalse(tv.showTouchPlayFab)
     }
 
     @Test

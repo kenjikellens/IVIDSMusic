@@ -203,6 +203,7 @@ fun AdaptiveAppShell(
     onNowPlayingExpandedChange: ((Boolean) -> Unit)? = null,
     onOpenLikedSongs: () -> Unit = { navigator.switchRootTab(AppRoute.Library) },
     onOpenPlaylist: (Long) -> Unit = { navigator.navigateTo(AppRoute.PlaylistDetail(it)) },
+    richMetadataRepository: com.kenjigames.ividsmusic.domain.port.RichMetadataRepository? = null,
     subpagePreviewContent: (@Composable (route: AppRoute, sheetWidth: Dp, onBack: () -> Unit, onExpand: () -> Unit, onClose: () -> Unit) -> Unit)? = null,
     content: @Composable (AppRoute, ShellMode) -> Unit
 ) {
@@ -559,6 +560,7 @@ fun AdaptiveAppShell(
                 NowPlayingSheetHost(
                     playerViewModel = playerViewModel,
                     playlists = playlists,
+                    richMetadataRepository = richMetadataRepository,
                     onCreatePlaylist = onCreatePlaylist,
                     onOpenArtist = { id, name -> navigator.navigateTo(AppRoute.ArtistDetail(id, name)) },
                     onOpenSongDetail = { id ->
@@ -687,6 +689,7 @@ private fun OfflineStatusStrip(
 private fun NowPlayingSheetHost(
     playerViewModel: PlayerViewModel,
     playlists: List<Playlist>,
+    richMetadataRepository: com.kenjigames.ividsmusic.domain.port.RichMetadataRepository? = null,
     onCreatePlaylist: () -> Unit,
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
     onOpenSongDetail: (trackId: String) -> Unit,
@@ -697,6 +700,7 @@ private fun NowPlayingSheetHost(
         playerState = liveState,
         playlists = playlists,
         playerViewModel = playerViewModel,
+        richMetadataRepository = richMetadataRepository,
         onCreatePlaylist = onCreatePlaylist,
         onOpenArtist = onOpenArtist,
         onOpenSongDetail = onOpenSongDetail,

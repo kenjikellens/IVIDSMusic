@@ -364,5 +364,10 @@
   "backup_imported": "Restored {playlists} playlists & {tracks} tracks",
   "mini_player": "Mini Player",
   "tray_open": "Deschide IVIDS Music",
-  "tray_quit": "Ieșire"
+  "tray_quit": "Ieșire",
+  "tv_back_confirm_exit": "Apasă Înapoi din nou pentru a ieși",
+  "tv_search_activate": "Apasă OK pentru a căuta",
+  "tv_file_picker_unavailable": "Selectorul de fișiere nu este disponibil pe acest TV",
+  "tv_menu_actions_hint": "Ține apăsat OK sau apasă Meniu pentru opțiuni",
+  "tv_open_stage": "Deschide ecranul player TV"
 }
