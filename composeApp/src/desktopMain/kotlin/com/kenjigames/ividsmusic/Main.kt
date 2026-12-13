@@ -29,8 +29,13 @@ import com.kenjigames.ividsmusic.data.stream.DesktopNativeToolsManager
 import com.kenjigames.ividsmusic.data.stream.NewPipeStreamResolver
 import com.kenjigames.ividsmusic.data.stream.YtDlpDesktopResolver
 import com.kenjigames.ividsmusic.di.initKoin
+import com.kenjigames.ividsmusic.domain.model.AudioEngineCommand
 import com.kenjigames.ividsmusic.domain.port.AudioEngine
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
+import com.kenjigames.ividsmusic.platform.DesktopSingleInstanceGuard
+import com.kenjigames.ividsmusic.platform.DesktopTrayCoordinator
+import com.kenjigames.ividsmusic.platform.DiscordRichPresenceService
+import com.kenjigames.ividsmusic.platform.WindowsSmtcBridge
 import com.kenjigames.ividsmusic.player.desktop.DesktopAudioPrefetcher
 import com.kenjigames.ividsmusic.resources.Res
 import com.kenjigames.ividsmusic.resources.ic_ivids_brand
@@ -39,10 +44,13 @@ import com.kenjigames.ividsmusic.ui.input.TextInputShortcutGuard
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
+import com.kenjigames.ividsmusic.ui.shell.DesktopMiniPlayerWindow
+import com.kenjigames.ividsmusic.ui.shell.applyWindowsDarkTitleBar
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -132,6 +140,11 @@ private fun configureDesktopRenderingHints() {
 fun main() {
     configureDesktopRenderingHints()
     val directories = resolveDesktopDirectories()
+    var restoreMainWindowCallback: (() -> Unit)? = null
+    val singleInstanceGuard = DesktopSingleInstanceGuard(File(directories.filesDir))
+    if (!singleInstanceGuard.acquireOrSignalExisting { restoreMainWindowCallback?.invoke() }) {
+        return
+    }
     val koinApp = initKoin(directories)
     val koin = koinApp.koin
     val preferencesRepository = koin.get<PreferencesRepository>()
@@ -160,11 +173,17 @@ fun main() {
 
     val boundsFile = File(directories.filesDir, "window_bounds.json")
     val initialBounds = loadWindowBounds(boundsFile)
+    val trayCoordinator = DesktopTrayCoordinator()
+    val smtcBridge = WindowsSmtcBridge()
+    val discordRpc = DiscordRichPresenceService()
 
     application {
         var searchFocusTrigger by remember { mutableIntStateOf(0) }
         var nowPlayingExpanded by remember { mutableStateOf(false) }
         var windowVisible by remember { mutableStateOf(false) }
+        var miniPlayerOpen by remember { mutableStateOf(false) }
+        var minimizeToTrayOnClose by remember { mutableStateOf(true) }
+        var activeSwingWindow by remember { mutableStateOf<java.awt.Window?>(null) }
         val windowState = rememberWindowState(
             placement = WindowPlacement.Maximized,
             width = initialBounds.widthDp.dp,
@@ -176,12 +195,33 @@ fun main() {
             }
         )
 
+        /** Restores and focuses the main Desktop window from system tray or duplicate launch signals. */
+        fun showMainWindow() {
+            javax.swing.SwingUtilities.invokeLater {
+                windowVisible = true
+                miniPlayerOpen = false
+                activeSwingWindow?.let { win ->
+                    if (win is java.awt.Frame && (win.extendedState and java.awt.Frame.ICONIFIED) != 0) {
+                        win.extendedState = win.extendedState and java.awt.Frame.ICONIFIED.inv()
+                    }
+                    win.isVisible = true
+                    win.toFront()
+                    win.requestFocus()
+                }
+            }
+        }
+        restoreMainWindowCallback = ::showMainWindow
+
         /** Persists floating window bounds and playback session before tearing down Koin and exiting. */
         fun requestAppShutdown() {
             if (windowState.placement == WindowPlacement.Floating) {
                 saveWindowBounds(boundsFile, windowState.size.width, windowState.size.height, windowState.position)
             }
             runCatching { runBlocking { playerViewModel.saveSessionNow() } }
+            runCatching { runBlocking { discordRpc.clearAndDisconnect() } }
+            runCatching { smtcBridge.stop() }
+            runCatching { trayCoordinator.dispose() }
+            runCatching { singleInstanceGuard.release() }
             runCatching { backgroundScope.cancel() }
             runCatching { audioEngine.release() }
             runCatching { stopKoin() }
@@ -189,8 +229,79 @@ fun main() {
             exitProcess(0)
         }
 
+        /** Hides the main window to the system tray when enabled, or triggers full shutdown otherwise. */
+        fun handleWindowCloseRequest() {
+            if (minimizeToTrayOnClose && trayCoordinator.isInstalled) {
+                if (windowState.placement == WindowPlacement.Floating) {
+                    saveWindowBounds(boundsFile, windowState.size.width, windowState.size.height, windowState.position)
+                }
+                runCatching { runBlocking { playerViewModel.saveSessionNow() } }
+                windowVisible = false
+            } else {
+                requestAppShutdown()
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            val strings = localizationManager.strings.value
+            trayCoordinator.install(
+                openLabel = strings["tray_open"],
+                playPauseLabel = strings["play"],
+                nextLabel = strings["next"],
+                previousLabel = strings["previous"],
+                quitLabel = strings["tray_quit"],
+                onShowWindow = ::showMainWindow,
+                onTogglePlayPause = playerViewModel::togglePlayPause,
+                onNext = playerViewModel::next,
+                onPrevious = playerViewModel::previous,
+                onQuit = ::requestAppShutdown
+            )
+            smtcBridge.start { command ->
+                when (command) {
+                    AudioEngineCommand.TOGGLE_PLAY_PAUSE -> playerViewModel.togglePlayPause()
+                    AudioEngineCommand.NEXT -> playerViewModel.next()
+                    AudioEngineCommand.PREVIOUS -> playerViewModel.previous()
+                    AudioEngineCommand.PAUSE -> if (playerViewModel.uiState.value.isPlaying) {
+                        playerViewModel.togglePlayPause()
+                    }
+                }
+            }
+        }
+
+        LaunchedEffect(preferencesRepository) {
+            preferencesRepository.preferences.collectLatest { prefs ->
+                minimizeToTrayOnClose = prefs.minimizeToTrayOnClose
+                val live = playerViewModel.uiState.value
+                discordRpc.setEnabled(prefs.discordRichPresenceEnabled, live.currentTrack, live.isPlaying)
+            }
+        }
+
+        LaunchedEffect(playerViewModel) {
+            playerViewModel.uiState.collectLatest { state ->
+                val strings = localizationManager.strings.value
+                trayCoordinator.updatePlaybackState(
+                    title = state.currentTrack?.title,
+                    artist = state.currentTrack?.artist,
+                    isPlaying = state.isPlaying,
+                    playLabel = strings["play"],
+                    pauseLabel = strings["pause"]
+                )
+                discordRpc.updatePresence(state.currentTrack, state.isPlaying)
+            }
+        }
+
+        if (miniPlayerOpen) {
+            KoinContext(context = koin) {
+                DesktopMiniPlayerWindow(
+                    playerViewModel = playerViewModel,
+                    onRestoreMainWindow = ::showMainWindow,
+                    onCloseMiniPlayer = { miniPlayerOpen = false }
+                )
+            }
+        }
+
         Window(
-            onCloseRequest = ::requestAppShutdown,
+            onCloseRequest = ::handleWindowCloseRequest,
             visible = windowVisible,
             title = "IVIDS Music",
             state = windowState,
@@ -297,6 +408,7 @@ fun main() {
                 window.layeredPane?.let { if (it.background != obsidianAwt) it.background = obsidianAwt }
             }
             LaunchedEffect(window) {
+                activeSwingWindow = window
                 applyWindowsDarkTitleBar(window)
                 windowVisible = true
             }
@@ -304,7 +416,8 @@ fun main() {
                 IvidsApp(
                     searchFocusTrigger = searchFocusTrigger,
                     nowPlayingExpanded = nowPlayingExpanded,
-                    onNowPlayingExpandedChange = { nowPlayingExpanded = it }
+                    onNowPlayingExpandedChange = { nowPlayingExpanded = it },
+                    onToggleMiniPlayer = { miniPlayerOpen = !miniPlayerOpen }
                 )
             }
         }

@@ -16,9 +16,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutoutPadding
@@ -30,8 +32,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -57,7 +66,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.LayoutMode
 import com.kenjigames.ividsmusic.domain.model.Playlist
+import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
+import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
 import com.kenjigames.ividsmusic.ui.navigation.NavTransitionType
@@ -175,6 +186,9 @@ fun AdaptiveAppShell(
     onHeaderSearchQueryChange: (String) -> Unit = {},
     activeDownloadCount: Int = 0,
     likedCount: Int = 0,
+    isOnline: Boolean = true,
+    onOpenOfflineLibrary: () -> Unit = { navigator.switchRootTab(AppRoute.Library) },
+    onToggleMiniPlayer: (() -> Unit)? = null,
     nowPlayingExpanded: Boolean? = null,
     onNowPlayingExpandedChange: ((Boolean) -> Unit)? = null,
     onOpenLikedSongs: () -> Unit = { navigator.switchRootTab(AppRoute.Library) },
@@ -211,6 +225,9 @@ fun AdaptiveAppShell(
                                 currentRoute = currentRoute,
                                 onBack = { navigator.navigateBack() }
                             )
+                        }
+                        if (!isOnline) {
+                            OfflineStatusStrip(onOpenOfflineLibrary = onOpenOfflineLibrary)
                         }
                         Box(modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                             AnimatedContent(
@@ -343,6 +360,9 @@ fun AdaptiveAppShell(
                                             onBack = { navigator.navigateBack() },
                                             onSearchSubmit = onHeaderSearchSubmit
                                         )
+                                        if (!isOnline) {
+                                            OfflineStatusStrip(onOpenOfflineLibrary = onOpenOfflineLibrary)
+                                        }
                                         @OptIn(ExperimentalComposeUiApi::class)
                                         Box(
                                             modifier = Modifier
@@ -463,6 +483,7 @@ fun AdaptiveAppShell(
                                 playerViewModel = playerViewModel,
                                 queueOpen = currentRoute is AppRoute.Queue,
                                 lyricsOpen = currentRoute is AppRoute.Lyrics,
+                                onToggleMiniPlayer = onToggleMiniPlayer,
                                 modifier = Modifier
                                     .focusRequester(deckFocusRequester)
                                     .focusProperties { up = contentFocusRequester },
@@ -570,6 +591,7 @@ private fun DesktopPlayerHost(
     onOpenArtist: (artistId: String, artistName: String) -> Unit,
     onOpenSongDetail: (trackId: String) -> Unit,
     onOpenLyrics: (trackId: String) -> Unit,
+    onToggleMiniPlayer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val liveState by playerViewModel.uiState.collectAsState()
@@ -581,9 +603,60 @@ private fun DesktopPlayerHost(
         onOpenArtist = onOpenArtist,
         onOpenSongDetail = onOpenSongDetail,
         onOpenLyrics = onOpenLyrics,
+        onToggleMiniPlayer = onToggleMiniPlayer,
         playerViewModel = playerViewModel,
         modifier = modifier
     )
+}
+
+/**
+ * Displays a compact offline-mode indicator strip with a quick button to jump to downloaded tracks.
+ */
+@Composable
+private fun OfflineStatusStrip(
+    onOpenOfflineLibrary: () -> Unit
+) {
+    val strings = LocalStrings.current
+    Surface(
+        color = IvidsColorTokens.RecessedTrough,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                    tint = IvidsColorTokens.WarningAmber,
+                    modifier = Modifier.size(16.dp)
+                )
+                Text(
+                    text = strings["offline_mode_banner"],
+                    style = MaterialTheme.typography.labelMedium,
+                    color = IvidsColorTokens.ChalkInk
+                )
+            }
+            IvidsTonalPill(
+                onClick = onOpenOfflineLibrary,
+                baseColor = IvidsColorTokens.GlassSurface,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = strings["offline_only"],
+                    style = MaterialTheme.typography.labelSmall,
+                    color = IvidsColorTokens.PrimaryCyan
+                )
+            }
+        }
+    }
 }
 
 /**

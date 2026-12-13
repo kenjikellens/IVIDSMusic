@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,7 @@ internal fun DesktopPlayerDeck(
     playerViewModel: PlayerViewModel,
     lyricsOpen: Boolean = false,
     onOpenLyrics: (String) -> Unit = {},
+    onToggleMiniPlayer: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -285,6 +287,20 @@ internal fun DesktopPlayerDeck(
                             imageVector = Icons.Rounded.Lyrics,
                             contentDescription = strings["lyrics"],
                             tint = if (lyricsOpen) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                if (onToggleMiniPlayer != null) {
+                    IvidsIconButton(
+                        onClick = onToggleMiniPlayer,
+                        size = 34.dp,
+                        tooltip = strings["mini_player"]
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureInPictureAlt,
+                            contentDescription = strings["mini_player"],
+                            tint = IvidsColorTokens.SlateMuted,
                             modifier = Modifier.size(18.dp)
                         )
                     }
