@@ -174,7 +174,12 @@ data class AppStrings(
             "taste_quiz_save_finish" to "Save & Upgrade",
             "taste_quiz_progress" to "Question {current} of {total}",
             "taste_quiz_saved_toast" to "Algorithm upgraded with {count} ratings",
-            "taste_quiz_preview" to "Preview track"
+            "taste_quiz_preview" to "Preview track",
+            "taste_quiz_search_artists_hint" to "Search artists you like...",
+            "taste_quiz_seed_artists_label" to "Your favorite artists",
+            "taste_quiz_no_artists_found" to "No matching artists found",
+            "taste_quiz_remove_seed" to "Remove artist",
+            "best_of_artists_more" to "Best of {artist1}, {artist2} & more"
         )
     }
 }

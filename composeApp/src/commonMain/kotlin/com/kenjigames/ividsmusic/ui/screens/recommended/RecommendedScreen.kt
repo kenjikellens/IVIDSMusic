@@ -213,7 +213,8 @@ fun RecommendedScreen(
                     }
                     val tmArtists = state.feed.tasteMatchArtists
                     val tmTitle = when {
-                        tmArtists.size >= 2 -> strings.format("best_of_artists", "artist1" to tmArtists[0], "artist2" to tmArtists[1])
+                        tmArtists.size > 2 -> strings.format("best_of_artists_more", "artist1" to tmArtists[0], "artist2" to tmArtists[1])
+                        tmArtists.size == 2 -> strings.format("best_of_artists", "artist1" to tmArtists[0], "artist2" to tmArtists[1])
                         tmArtists.size == 1 -> strings.format("more_from_artist", "artist" to tmArtists[0])
                         else -> state.feed.tasteMatchTitle
                     }
@@ -225,8 +226,8 @@ fun RecommendedScreen(
                     com.kenjigames.ividsmusic.ui.components.TrackListSection(
                         tracks = tracks,
                         currentTrackId = playerState.currentTrack?.id,
-                        likedIds = emptySet(),
-                        downloadedIds = emptySet(),
+                        likedIds = state.likedIds,
+                        downloadedIds = state.downloadedIds,
                         trackActions = trackActions,
                         title = title,
                         style = displayStyle,

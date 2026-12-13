@@ -1,12 +1,15 @@
 package com.kenjigames.ividsmusic.ui.screens.recommended
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,10 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -33,6 +39,7 @@ import androidx.compose.material.icons.rounded.ThumbDown
 import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,10 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer
 import com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion
 import com.kenjigames.ividsmusic.domain.model.TasteSentiment
@@ -64,6 +74,7 @@ import com.kenjigames.ividsmusic.ui.components.IvidsPlayCircleButton
 import com.kenjigames.ividsmusic.ui.components.IvidsPrimaryButton
 import com.kenjigames.ividsmusic.ui.components.IvidsTonalPill
 import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
+import com.kenjigames.ividsmusic.ui.components.ividsSearchFieldColors
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerUiState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
@@ -164,6 +175,17 @@ class TasteQuizPage(
                         }
                     }
                 }
+
+                RenderArtistSeedSearchSection(
+                    query = state.artistSearchQuery,
+                    results = state.artistSearchResults,
+                    isSearching = state.isSearchingArtists,
+                    addedSeeds = state.addedSeedArtists,
+                    onQueryChange = viewModel::updateArtistSearchQuery,
+                    onClearQuery = viewModel::clearArtistSearch,
+                    onAddSeed = viewModel::addSeedArtist,
+                    onRemoveSeed = viewModel::removeSeedArtist
+                )
 
                 when {
                     state.isLoading -> IvidsLoadingIndicator(
@@ -496,6 +518,172 @@ class TasteQuizPage(
                                     contentDescription = "$star / 5",
                                     tint = if (active) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
                                     modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Renders the inline artist search bar, borderless live search dropdown, and pinned seed artist chips
+     * so listeners can immediately steer the adaptive calibration deck toward artists they love.
+     */
+    @OptIn(ExperimentalLayoutApi::class)
+    @Composable
+    private fun RenderArtistSeedSearchSection(
+        query: String,
+        results: List<Artist>,
+        isSearching: Boolean,
+        addedSeeds: List<Artist>,
+        onQueryChange: (String) -> Unit,
+        onClearQuery: () -> Unit,
+        onAddSeed: (Artist) -> Unit,
+        onRemoveSeed: (String) -> Unit
+    ) {
+        val strings = LocalStrings.current
+        Column(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 560.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = {
+                    Text(
+                        text = strings["taste_quiz_search_artists_hint"],
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = IvidsColorTokens.SlateMuted,
+                        modifier = Modifier.size(20.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (isSearching) {
+                        IvidsLoadingIndicator(
+                            style = IvidsLoaderStyle.Spinner(size = 16.dp, color = IvidsColorTokens.PrimaryCyan),
+                            layout = IvidsLoaderLayout.INLINE_ROW
+                        )
+                    } else if (query.isNotEmpty()) {
+                        IvidsIconButton(onClick = onClearQuery, size = 32.dp) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = strings["close"],
+                                tint = IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp),
+                colors = ividsSearchFieldColors(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (query.trim().length >= 2 && !isSearching) {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = IvidsColorTokens.GlassSurface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    if (results.isEmpty()) {
+                        Text(
+                            text = strings["taste_quiz_no_artists_found"],
+                            style = MaterialTheme.typography.bodySmall,
+                            color = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                            results.forEach { artist ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onAddSeed(artist) }
+                                        .pointerHoverIcon(PointerIcon.Hand)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clip(CircleShape)
+                                            .background(IvidsColorTokens.RecessedTrough),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        IvidsArtworkImage(
+                                            artworkUrl = artist.coverUrl,
+                                            contentDescription = artist.name,
+                                            loaderSize = 18.dp,
+                                            fallbackIcon = Icons.Rounded.Person,
+                                            fallbackIconSize = 20.dp,
+                                            modifier = Modifier.matchParentSize()
+                                        )
+                                    }
+                                    Text(
+                                        text = artist.name,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                        color = IvidsColorTokens.ChalkInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = strings["taste_quiz_like"],
+                                        tint = IvidsColorTokens.PrimaryCyan,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (addedSeeds.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = strings["taste_quiz_seed_artists_label"],
+                        style = MaterialTheme.typography.labelMedium,
+                        color = IvidsColorTokens.SlateMuted
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        addedSeeds.forEach { artist ->
+                            IvidsTonalPill(
+                                onClick = { onRemoveSeed(artist.id) },
+                                baseColor = IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f),
+                                hoverColor = IvidsColorTokens.PrimaryCyan.copy(alpha = 0.26f),
+                                hoverStyle = IvidsHoverStyle.PRIMARY_ACCENT,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = IvidsColorTokens.PrimaryCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = strings["taste_quiz_remove_seed"],
+                                    tint = IvidsColorTokens.PrimaryCyan,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
                         }

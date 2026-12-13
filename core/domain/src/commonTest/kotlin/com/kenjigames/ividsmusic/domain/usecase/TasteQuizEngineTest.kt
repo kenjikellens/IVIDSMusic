@@ -142,13 +142,15 @@ class TasteQuizEngineTest {
         val allScores = scores.getAllScores()
         val userVec = engine.buildUserProfileVector(allScores, nowMs = 100_000L)
         val negVec = engine.buildNegativeProfileVector(allScores, nowMs = 100_000L)
-        assertTrue(negVec.containsKey("genre:rock"))
+        assertTrue(negVec.containsKey("genre_rock"))
 
         val electronicTrack = Track("e1", "Neon", "ArtistE", artistId = "ae", genres = listOf("Electronic"), rank = 10_000)
         val rockTrack = Track("r1", "Stone", "ArtistR", artistId = "ar", genres = listOf("Rock"), rank = 900_000)
         val electronicScore = engine.scoreCandidate(electronicTrack, userVec, negVec, emptySet(), emptySet())
         val rockScore = engine.scoreCandidate(rockTrack, userVec, negVec, emptySet(), emptySet())
+        val rockScoreWithoutNeg = engine.scoreCandidate(rockTrack, userVec, emptyMap(), emptySet(), emptySet())
         assertTrue(electronicScore > rockScore)
+        assertTrue(rockScore < rockScoreWithoutNeg)
 
         val sameArtistTracks = listOf(
             Track("s1", "One", "Same", artistId = "same", genres = listOf("Electronic")) to 0.9,
@@ -159,6 +161,132 @@ class TasteQuizEngineTest {
         val reranked = engine.rerankWithMmr(sameArtistTracks, savedTrackIds = emptySet(), limit = 3, maxPerArtist = 2)
         assertEquals(3, reranked.size)
         assertTrue(reranked.any { it.artistId == "other" })
+    }
+
+    /**
+     * Verifies [CatalogNoiseFilter] suppresses seasonal holiday tracks and non-music genres while
+     * preserving regular artist names like Noel Gallagher and respecting explicit seasonal likes.
+     */
+    @Test
+    fun catalogNoiseFilterSuppressesChristmasAndNonMusicSafely() {
+        val filter = CatalogNoiseFilter()
+        val xmasTrack = Track("x1", "All I Want for Christmas Is You", "Mariah Carey", genres = listOf("Pop"))
+        val kerstTrack = Track("x2", "Kerstliedjes Medley", "Koor")
+        val normalTrack = Track("n1", "Don't Look Back in Anger", "Noel Gallagher", genres = listOf("Rock"))
+        val karaokeTrack = Track("k1", "Hit Song (Karaoke Version)", "Studio Group")
+
+        assertTrue(filter.isSeasonalNoise(xmasTrack, userAllowsSeasonal = false))
+        assertTrue(filter.isSeasonalNoise(kerstTrack, userAllowsSeasonal = false))
+        assertTrue(!filter.isSeasonalNoise(xmasTrack, userAllowsSeasonal = true))
+        assertTrue(!filter.isSeasonalNoise(normalTrack, userAllowsSeasonal = false))
+        assertTrue(filter.isSeasonalNoise(karaokeTrack, userAllowsSeasonal = true))
+        assertTrue(filter.isExcludedGenre("Kids"))
+        assertTrue(filter.isExcludedGenre("Audiobooks"))
+        assertTrue(!filter.isExcludedGenre("Electronic"))
+    }
+
+    /**
+     * Verifies [BuildTasteQuizUseCase] adapts to in-session artist seeds, surfaces 1-hop peers and
+     * liked-artist tracks, and strips Christmas charts and disliked genres.
+     */
+    @Test
+    fun buildTasteQuizAdaptsToInSessionSeedsAndFiltersNoise() = runTest {
+        val scores = InMemoryScoreRepo()
+        val favArtist = Artist(id = "fav1", name = "Sub Zero Project", genre = "Hardstyle")
+        val peerArtist = Artist(id = "peer1", name = "Headhunterz", genre = "Hardstyle")
+        val favTrack = Track("tf1", "Halo", "Sub Zero Project", artistId = "fav1")
+        val peerTrack = Track("tp1", "Dragonborn", "Headhunterz", artistId = "peer1")
+        val xmasChart = Track("xmas1", "Last Christmas", "Wham!", artistId = "w1", genres = listOf("Pop"))
+
+        val baseDiscovery = FakeQuizDiscoveryRepo()
+        val richDiscovery = object : MusicDiscoveryRepository by baseDiscovery {
+            override suspend fun getGenres() = AppResult.Success(
+                listOf(Genre("1", "Kids"), Genre("2", "Christmas"), Genre("3", "Electronic"), Genre("4", "Rock"))
+            )
+            override suspend fun getChartTracks(limit: Int) = AppResult.Success(listOf(xmasChart))
+            override suspend fun getArtistDetails(artistId: String, artistNameHint: String) = when (artistId) {
+                "fav1" -> AppResult.Success(
+                    ArtistDetails(
+                        artist = favArtist,
+                        topTracks = listOf(favTrack),
+                        albums = emptyList(),
+                        relatedArtists = listOf(peerArtist)
+                    )
+                )
+                "peer1" -> AppResult.Success(
+                    ArtistDetails(
+                        artist = peerArtist,
+                        topTracks = listOf(peerTrack),
+                        albums = emptyList()
+                    )
+                )
+                else -> AppResult.Failure(DomainError.StreamNotFound("none"))
+            }
+        }
+
+        val useCase = BuildTasteQuizUseCase(richDiscovery, scores)
+        val res = useCase(
+            maxQuestions = 9,
+            inSessionAnswers = listOf(
+                TasteQuizAnswer.ArtistAnswer("seed_artist_fav1", favArtist, TasteSentiment.LIKE),
+                TasteQuizAnswer.GenreAnswer("quiz_genre_rock", "Rock", TasteSentiment.DISLIKE)
+            )
+        )
+        assertTrue(res is AppResult.Success)
+        val questions = res.data
+        assertTrue(questions.filterIsInstance<TasteQuizQuestion.GenreQuestion>().none {
+            it.genreName in setOf("Kids", "Christmas", "Rock")
+        })
+        assertTrue(questions.filterIsInstance<TasteQuizQuestion.ArtistQuestion>().any { it.artist.id == "peer1" })
+        val trackIds = questions.filterIsInstance<TasteQuizQuestion.TrackRatingQuestion>().map { it.track.id }
+        assertTrue("tf1" in trackIds || "tp1" in trackIds)
+        assertTrue("xmas1" !in trackIds)
+    }
+
+    /**
+     * Verifies [RecommendationEngine] propagates parent genres onto 1-hop peer tracks and
+     * suppresses seasonal Christmas chart tracks when generating recommendations.
+     */
+    @Test
+    fun recommendationEnginePropagatesPeerGenresAndFiltersChristmasCharts() = runTest {
+        val scores = InMemoryScoreRepo()
+        val favArtist = Artist(id = "fav1", name = "Daft Punk", genre = "Electronic")
+        val peerArtist = Artist(id = "peer1", name = "Justice")
+        val favTrack = Track("f1", "Veridis Quo", "Daft Punk", artistId = "fav1")
+        val peerTrack = Track("p1", "Genesis", "Justice", artistId = "peer1")
+        val xmasChart = Track("x1", "All I Want for Christmas Is You", "Mariah Carey", artistId = "m1", genres = listOf("Pop"), rank = 999_999)
+
+        val baseDiscovery = FakeQuizDiscoveryRepo()
+        val richDiscovery = object : MusicDiscoveryRepository by baseDiscovery {
+            override suspend fun getChartTracks(limit: Int) = AppResult.Success(listOf(xmasChart))
+            override suspend fun getArtistDetails(artistId: String, artistNameHint: String) = when (artistId) {
+                "fav1" -> AppResult.Success(
+                    ArtistDetails(
+                        artist = favArtist,
+                        topTracks = listOf(favTrack),
+                        albums = emptyList(),
+                        relatedArtists = listOf(peerArtist)
+                    )
+                )
+                "peer1" -> AppResult.Success(
+                    ArtistDetails(
+                        artist = peerArtist,
+                        topTracks = listOf(peerTrack),
+                        albums = emptyList()
+                    )
+                )
+                else -> AppResult.Failure(DomainError.StreamNotFound("none"))
+            }
+        }
+
+        val engine = RecommendationEngine(scores, richDiscovery) { 10_000L }
+        engine.recordLikeArtist(favArtist)
+        val feed = (engine.generateRecommendations() as AppResult.Success).data
+        assertTrue(feed.hasHistory)
+        assertTrue(feed.discoveryMix.any { it.id == "f1" })
+        assertTrue(feed.discoveryMix.any { it.id == "p1" })
+        assertTrue(feed.discoveryMix.none { it.id == "x1" })
+        assertTrue(feed.tasteMatchTracks.any { it.id == "f1" })
     }
 
     private class InMemoryScoreRepo : ScoreRepository {

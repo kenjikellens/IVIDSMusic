@@ -326,5 +326,10 @@
   "tracks_from_same_album": "من نفس الألبوم",
   "other_albums_from_artist": "ألبومات أخرى لـ {artist}",
   "other_songs_from_artist": "أغاني أخرى لـ {artist}",
-  "similar_albums": "ألبومات مشابهة"
+  "similar_albums": "ألبومات مشابهة",
+  "taste_quiz_search_artists_hint": "ابحث عن الفنانين الذين تحبهم...",
+  "taste_quiz_seed_artists_label": "فنانوك المفضلون",
+  "taste_quiz_no_artists_found": "لم يتم العثور على فنانين",
+  "taste_quiz_remove_seed": "إزالة الفنان",
+  "best_of_artists_more": "أفضل أعمال {artist1} و{artist2} والمزيد"
 }

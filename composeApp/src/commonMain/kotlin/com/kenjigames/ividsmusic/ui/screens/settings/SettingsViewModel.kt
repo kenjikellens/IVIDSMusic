@@ -68,7 +68,8 @@ class SettingsViewModel(
     private val toastController: ToastController,
     private val libraryRepository: LibraryRepository? = null,
     private val discoveryRepository: MusicDiscoveryRepository? = null,
-    private val onDiscoveryCacheCleared: (() -> Unit)? = null
+    private val onDiscoveryCacheCleared: (() -> Unit)? = null,
+    private val onScoresCleared: (() -> Unit)? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(
@@ -261,13 +262,16 @@ class SettingsViewModel(
     }
 
     /**
-     * Purges all local recommendation interest scores in [ScoreRepository].
+     * Purges all local recommendation interest scores in [ScoreRepository] and notifies [onScoresCleared].
      */
     fun confirmResetScores() {
         _uiState.update { it.copy(showResetScoresConfirm = false) }
         scope.launch {
             when (val res = scoreRepository.clearAllScores()) {
-                is AppResult.Success -> toastController.show(localizationManager.strings.value["scores_cleared"])
+                is AppResult.Success -> {
+                    onScoresCleared?.invoke()
+                    toastController.show(localizationManager.strings.value["scores_cleared"])
+                }
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
         }

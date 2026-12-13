@@ -466,6 +466,111 @@ class DesktopUiBehaviorTest {
     }
 
     /**
+     * Verifies [TasteQuizViewModel] live artist seed search, adding/removing seed chips,
+     * adaptive tail replacement, and [TasteQuizPage] rendering with search state.
+     */
+    @Test
+    fun tasteQuizViewModelSearchesAndAddsSeedArtistsAdaptively() = runBlocking {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        val mainDispatcher = UnconfinedTestDispatcher()
+        Dispatchers.setMain(mainDispatcher)
+        try {
+            val baseTrack = Track(id = "t1", title = "Midnight City", artist = "M83", artistId = "a1", genres = listOf("Electronic"))
+            val searchedArtist = Artist(id = "a_seed", name = "Daft Punk", genre = "Electronic")
+            val peerArtist = Artist(id = "a_peer", name = "Justice", genre = "Electronic")
+            val seedTrack = Track(id = "t_seed", title = "Voyager", artist = "Daft Punk", artistId = "a_seed", genres = listOf("Electronic"))
+
+            val baseDiscovery = FakeDiscoveryRepo(baseTrack)
+            val discovery = object : MusicDiscoveryRepository by baseDiscovery {
+                override suspend fun searchArtists(query: String, limit: Int, offset: Int) =
+                    if (query.contains("Daft", ignoreCase = true)) AppResult.Success(listOf(searchedArtist))
+                    else AppResult.Success(emptyList())
+
+                override suspend fun getArtistDetails(artistId: String, artistNameHint: String) =
+                    if (artistId == "a_seed") {
+                        AppResult.Success(
+                            ArtistDetails(
+                                artist = searchedArtist,
+                                topTracks = listOf(seedTrack),
+                                albums = emptyList(),
+                                relatedArtists = listOf(peerArtist)
+                            )
+                        )
+                    } else {
+                        baseDiscovery.getArtistDetails(artistId, artistNameHint)
+                    }
+            }
+            val library = FakeLibraryRepo(baseTrack)
+            val scores = FakeScoreRepo()
+            val engine = RecommendationEngine(scores, discovery) { 5_000L }
+            val playerVm = PlayerViewModel(
+                audioEngine = FakeAudioEngineImpl(),
+                queueController = PlaybackQueueController(),
+                resolveStream = ResolveTrackStreamUseCase(library, FakeStreamResolverImpl()),
+                libraryRepository = library,
+                recommendationEngine = engine,
+                preferencesRepository = FakePrefsRepo(),
+                offlineDownloadManager = FakeDownloadMgr(),
+                toastController = ToastController()
+            )
+            val vm = com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizViewModel(
+                buildQuiz = com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase(discovery, scores, library),
+                recommendationEngine = engine,
+                discoveryRepository = discovery
+            )
+            vm.startFreshSession()
+            vm.updateArtistSearchQuery("Daft")
+            mainDispatcher.scheduler.advanceTimeBy(350L)
+            mainDispatcher.scheduler.runCurrent()
+            assertEquals(listOf(searchedArtist), vm.uiState.value.artistSearchResults)
+
+            vm.addSeedArtist(searchedArtist)
+            assertEquals(listOf(searchedArtist), vm.uiState.value.addedSeedArtists)
+            assertTrue(vm.uiState.value.artistSearchQuery.isEmpty())
+            assertTrue(vm.uiState.value.canSave)
+            assertTrue(
+                vm.uiState.value.questions.drop(1).any { q ->
+                    (q as? com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion.ArtistQuestion)?.artist?.id == "a_peer" ||
+                        (q as? com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion.TrackRatingQuestion)?.track?.id == "t_seed"
+                }
+            )
+
+            val page = com.kenjigames.ividsmusic.ui.screens.recommended.TasteQuizPage(
+                viewModel = vm,
+                playerViewModel = playerVm,
+                onCompleted = {}
+            )
+            val scene = ImageComposeScene(
+                width = 440,
+                height = 720,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
+                                page.Render(isSidebar = true, modifier = Modifier)
+                            }
+                        }
+                    }
+                }
+            )
+            try {
+                val img = scene.render(nanoTime = 1_000_000_000L)
+                assertTrue(img.width == 440 && img.height == 720)
+            } finally {
+                scene.close()
+            }
+
+            vm.removeSeedArtist("a_seed")
+            assertTrue(vm.uiState.value.addedSeedArtists.isEmpty())
+            vm.dispose()
+            playerVm.dispose()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    /**
      * Verifies [ContextualSidebarCoordinator.openInCompanionSidebar], [IvidsTrackCollection] across
      * `CARD`/`GRID`/`LIST`, and [SongDetailViewModel] search fallback when artist details return empty.
      */

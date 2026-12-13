@@ -326,5 +326,10 @@
   "tracks_from_same_album": "来自同一张专辑",
   "other_albums_from_artist": "{artist} 的其他专辑",
   "other_songs_from_artist": "{artist} 的其他歌曲",
-  "similar_albums": "相似专辑"
+  "similar_albums": "相似专辑",
+  "taste_quiz_search_artists_hint": "搜索你喜欢的歌手...",
+  "taste_quiz_seed_artists_label": "你喜欢的歌手",
+  "taste_quiz_no_artists_found": "未找到匹配的歌手",
+  "taste_quiz_remove_seed": "移除歌手",
+  "best_of_artists_more": "{artist1}、{artist2} 等精选"
 }

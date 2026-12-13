@@ -326,5 +326,10 @@
   "tracks_from_same_album": "Aynı albümden",
   "other_albums_from_artist": "{artist} diğer albümleri",
   "other_songs_from_artist": "{artist} diğer şarkıları",
-  "similar_albums": "Benzer albümler"
+  "similar_albums": "Benzer albümler",
+  "taste_quiz_search_artists_hint": "Sevdiğin sanatçıları ara...",
+  "taste_quiz_seed_artists_label": "Favori sanatçıların",
+  "taste_quiz_no_artists_found": "Eşleşen sanatçı bulunamadı",
+  "taste_quiz_remove_seed": "Sanatçıyı kaldır",
+  "best_of_artists_more": "{artist1}, {artist2} ve daha fazlası"
 }

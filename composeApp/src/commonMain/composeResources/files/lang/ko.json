@@ -326,5 +326,10 @@
   "tracks_from_same_album": "같은 앨범 수록곡",
   "other_albums_from_artist": "{artist}의 다른 앨범",
   "other_songs_from_artist": "{artist}의 다른 곡",
-  "similar_albums": "비슷한 앨범"
+  "similar_albums": "비슷한 앨범",
+  "taste_quiz_search_artists_hint": "좋아하는 아티스트 검색...",
+  "taste_quiz_seed_artists_label": "좋아하는 아티스트",
+  "taste_quiz_no_artists_found": "일치하는 아티스트가 없습니다",
+  "taste_quiz_remove_seed": "아티스트 제거",
+  "best_of_artists_more": "{artist1}, {artist2} 외 인기곡"
 }

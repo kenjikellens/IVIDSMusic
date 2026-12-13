@@ -326,5 +326,10 @@
   "tracks_from_same_album": "同じアルバムから",
   "other_albums_from_artist": "{artist} の他のアルバム",
   "other_songs_from_artist": "{artist} の他の曲",
-  "similar_albums": "類似のアルバム"
+  "similar_albums": "類似のアルバム",
+  "taste_quiz_search_artists_hint": "好きなアーティストを検索...",
+  "taste_quiz_seed_artists_label": "お気に入りのアーティスト",
+  "taste_quiz_no_artists_found": "一致するアーティストが見つかりません",
+  "taste_quiz_remove_seed": "アーティストを削除",
+  "best_of_artists_more": "{artist1}、{artist2} などのベスト"
 }

@@ -20,6 +20,7 @@ import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.domain.port.StreamResolver
+import com.kenjigames.ividsmusic.domain.usecase.CatalogNoiseFilter
 import com.kenjigames.ividsmusic.domain.usecase.PlaybackQueueController
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import com.kenjigames.ividsmusic.domain.usecase.ResolveTrackStreamUseCase
@@ -101,12 +102,14 @@ val dataModule: Module = module {
     single { DataStorePreferencesRepository(dataStore = get()) }
     single<PreferencesRepository> { get<DataStorePreferencesRepository>() }
 
+    single { CatalogNoiseFilter() }
     single { PlaybackQueueController() }
     single {
         RecommendationEngine(
             scoreRepository = get(),
             discoveryRepository = get(),
             libraryRepository = get(),
+            noiseFilter = get(),
             clockMs = ::currentEpochMillis
         )
     }

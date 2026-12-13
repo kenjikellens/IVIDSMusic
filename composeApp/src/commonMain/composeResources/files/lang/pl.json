@@ -326,5 +326,10 @@
   "tracks_from_same_album": "Z tego samego albumu",
   "other_albums_from_artist": "Inne albumy {artist}",
   "other_songs_from_artist": "Inne utwory {artist}",
-  "similar_albums": "Podobne albumy"
+  "similar_albums": "Podobne albumy",
+  "taste_quiz_search_artists_hint": "Szukaj ulubionych wykonawców...",
+  "taste_quiz_seed_artists_label": "Twoi ulubieni wykonawcy",
+  "taste_quiz_no_artists_found": "Nie znaleziono wykonawców",
+  "taste_quiz_remove_seed": "Usuń wykonawcę",
+  "best_of_artists_more": "Najlepsze: {artist1}, {artist2} i więcej"
 }

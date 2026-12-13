@@ -326,5 +326,10 @@
   "tracks_from_same_album": "С этого же альбома",
   "other_albums_from_artist": "Другие альбомы {artist}",
   "other_songs_from_artist": "Другие треки {artist}",
-  "similar_albums": "Похожие альбомы"
+  "similar_albums": "Похожие альбомы",
+  "taste_quiz_search_artists_hint": "Найдите любимых исполнителей...",
+  "taste_quiz_seed_artists_label": "Ваши любимые исполнители",
+  "taste_quiz_no_artists_found": "Исполнители не найдены",
+  "taste_quiz_remove_seed": "Удалить исполнителя",
+  "best_of_artists_more": "Лучшее: {artist1}, {artist2} и др."
 }

@@ -326,5 +326,10 @@
   "tracks_from_same_album": "De pe același album",
   "other_albums_from_artist": "Alte albume de {artist}",
   "other_songs_from_artist": "Alte piese de {artist}",
-  "similar_albums": "Albume similare"
+  "similar_albums": "Albume similare",
+  "taste_quiz_search_artists_hint": "Caută artiști care îți plac...",
+  "taste_quiz_seed_artists_label": "Artiștii tăi preferați",
+  "taste_quiz_no_artists_found": "Niciun artist găsit",
+  "taste_quiz_remove_seed": "Elimină artistul",
+  "best_of_artists_more": "Cele mai bune de la {artist1}, {artist2} și alții"
 }

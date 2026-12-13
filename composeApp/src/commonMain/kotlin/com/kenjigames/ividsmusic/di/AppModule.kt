@@ -79,7 +79,14 @@ fun uiModule(): Module = module {
             toastController = get()
         )
     } onClose { it?.dispose() }
-    single { BuildTasteQuizUseCase(discoveryRepository = get(), scoreRepository = get()) }
+    single {
+        BuildTasteQuizUseCase(
+            discoveryRepository = get(),
+            scoreRepository = get(),
+            libraryRepository = get(),
+            noiseFilter = get()
+        )
+    }
     single {
         RecommendedViewModel(
             recommendationEngine = get(),
@@ -90,7 +97,9 @@ fun uiModule(): Module = module {
     single {
         TasteQuizViewModel(
             buildQuiz = get(),
-            recommendationEngine = get()
+            recommendationEngine = get(),
+            discoveryRepository = get(),
+            noiseFilter = get()
         )
     } onClose { it?.dispose() }
     single {
@@ -107,6 +116,10 @@ fun uiModule(): Module = module {
             onDiscoveryCacheCleared = {
                 get<HomeViewModel>().refresh()
                 get<SearchViewModel>().refreshDiscovery()
+            },
+            onScoresCleared = {
+                get<RecommendedViewModel>().refresh()
+                get<TasteQuizViewModel>().resetAfterScoresCleared()
             }
         )
     } onClose { it?.dispose() }

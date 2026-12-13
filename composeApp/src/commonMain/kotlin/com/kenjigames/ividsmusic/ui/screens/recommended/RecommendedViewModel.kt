@@ -35,6 +35,8 @@ data class RecommendedUiState(
         hasHistory = false
     ),
     val topInterests: List<InterestScore> = emptyList(),
+    val likedIds: Set<String> = emptySet(),
+    val downloadedIds: Set<String> = emptySet(),
     val isLoading: Boolean = true,
     val errorMessage: String? = null
 )
@@ -71,6 +73,7 @@ class RecommendedViewModel(
                 .take(10)
             val downloadedIds = libraryRepository.observeDownloadedTracks().first().map { it.id }.toSet()
             val likedTracks = libraryRepository.observeLikedTracks().first()
+            val likedIds = likedTracks.map { it.id }.toSet()
             val historyTracks = libraryRepository.observeHistory().first().map { it.track }
             val recentPlayedIds = historyTracks.map { it.id }.toSet()
             val seedMetadata = (likedTracks + historyTracks).distinctBy { it.id }
@@ -86,6 +89,8 @@ class RecommendedViewModel(
                     it.copy(
                         feed = res.data,
                         topInterests = scores,
+                        likedIds = likedIds,
+                        downloadedIds = downloadedIds,
                         isLoading = false,
                         errorMessage = null
                     )
@@ -93,6 +98,8 @@ class RecommendedViewModel(
                 is AppResult.Failure -> _uiState.update {
                     it.copy(
                         topInterests = scores,
+                        likedIds = likedIds,
+                        downloadedIds = downloadedIds,
                         isLoading = false,
                         errorMessage = res.error.message
                     )

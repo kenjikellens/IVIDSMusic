@@ -3,14 +3,20 @@ package com.kenjigames.ividsmusic.ui.screens.recommended
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.AppResult
+import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer
 import com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion
+import com.kenjigames.ividsmusic.domain.model.TasteSentiment
+import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase
+import com.kenjigames.ividsmusic.domain.usecase.CatalogNoiseFilter
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +34,10 @@ data class TasteQuizUiState(
     val questions: List<TasteQuizQuestion> = emptyList(),
     val currentIndex: Int = 0,
     val answers: Map<String, TasteQuizAnswer> = emptyMap(),
+    val artistSearchQuery: String = "",
+    val artistSearchResults: List<Artist> = emptyList(),
+    val isSearchingArtists: Boolean = false,
+    val addedSeedArtists: List<Artist> = emptyList(),
     val errorMessage: String? = null
 ) {
     /** Returns the active [TasteQuizQuestion] at [currentIndex], or `null` when empty or out of bounds. */
@@ -44,19 +54,23 @@ data class TasteQuizUiState(
 }
 
 /**
- * Coordinates the endless interactive taste calibration page lifecycle: fetching non-repeating question batches
- * via [BuildTasteQuizUseCase], collecting Like/Dislike and 1..5 star ratings, and applying them via
- * [RecommendationEngine.applyTasteQuizAnswers].
+ * Coordinates the endless interactive taste calibration page lifecycle: fetching adaptive question
+ * batches via [BuildTasteQuizUseCase], supporting live artist seed search, adapting upcoming cards
+ * in-session after genre/artist ratings, and persisting answers via [RecommendationEngine].
  */
 @Stable
 class TasteQuizViewModel(
     private val buildQuiz: BuildTasteQuizUseCase,
-    private val recommendationEngine: RecommendationEngine
+    private val recommendationEngine: RecommendationEngine,
+    private val discoveryRepository: MusicDiscoveryRepository? = null,
+    private val noiseFilter: CatalogNoiseFilter = CatalogNoiseFilter()
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _uiState = MutableStateFlow(TasteQuizUiState())
     private val askedQuestionIds = mutableSetOf<String>()
     private var nextBatchIndex = 0
+    private var artistSearchJob: Job? = null
+    private var tailRebuildJob: Job? = null
 
     /** Observable quiz state consumed by [TasteQuizPage]. */
     val uiState: StateFlow<TasteQuizUiState> = _uiState.asStateFlow()
@@ -74,6 +88,8 @@ class TasteQuizViewModel(
      * Clears previous session answers and fetches a fresh batch of never-before-asked questions via [BuildTasteQuizUseCase].
      */
     fun startFreshSession() {
+        tailRebuildJob?.cancel()
+        artistSearchJob?.cancel()
         scope.launch {
             _uiState.value = TasteQuizUiState(isLoading = true)
             when (val res = buildQuiz(excludedQuestionIds = askedQuestionIds.toSet(), batchIndex = nextBatchIndex++)) {
@@ -99,10 +115,103 @@ class TasteQuizViewModel(
     }
 
     /**
-     * Records [answer] for its question, advances to the next question, and prefetches more endless questions if needed.
+     * Updates the live artist search query and debounces a remote [MusicDiscoveryRepository.searchArtists] lookup.
+     */
+    fun updateArtistSearchQuery(query: String) {
+        artistSearchJob?.cancel()
+        _uiState.update { it.copy(artistSearchQuery = query) }
+        val trimmed = query.trim()
+        if (trimmed.length < MIN_ARTIST_SEARCH_CHARS || discoveryRepository == null) {
+            _uiState.update { it.copy(artistSearchResults = emptyList(), isSearchingArtists = false) }
+            return
+        }
+        artistSearchJob = scope.launch {
+            _uiState.update { it.copy(isSearchingArtists = true) }
+            delay(SEARCH_DEBOUNCE_MS)
+            val addedIds = _uiState.value.addedSeedArtists.map { it.id }.toSet()
+            val results = when (val res = discoveryRepository.searchArtists(trimmed, limit = ARTIST_SEARCH_LIMIT)) {
+                is AppResult.Success -> res.data
+                    .filter { artist ->
+                        artist.id.isNotBlank() &&
+                            artist.name.isNotBlank() &&
+                            artist.id !in addedIds &&
+                            !noiseFilter.isNoisyArtist(artist, userAllowsSeasonal = false)
+                    }
+                    .take(MAX_VISIBLE_SEARCH_RESULTS)
+                is AppResult.Failure -> emptyList()
+            }
+            _uiState.update { state ->
+                if (state.artistSearchQuery.trim() == trimmed) {
+                    state.copy(artistSearchResults = results, isSearchingArtists = false)
+                } else {
+                    state
+                }
+            }
+        }
+    }
+
+    /**
+     * Clears the inline artist seed search query and dropdown results.
+     */
+    fun clearArtistSearch() {
+        artistSearchJob?.cancel()
+        _uiState.update {
+            it.copy(artistSearchQuery = "", artistSearchResults = emptyList(), isSearchingArtists = false)
+        }
+    }
+
+    /**
+     * Pins [artist] as an in-session liked seed, clears the search dropdown, and immediately adapts
+     * upcoming quiz questions around [artist] and its 1-hop peers.
+     */
+    fun addSeedArtist(artist: Artist) {
+        if (artist.id.isBlank()) return
+        artistSearchJob?.cancel()
+        val seedAnswer = TasteQuizAnswer.ArtistAnswer(
+            questionId = "seed_artist_${artist.id}",
+            artist = artist,
+            sentiment = TasteSentiment.LIKE
+        )
+        _uiState.update { state ->
+            val updatedSeeds = if (state.addedSeedArtists.any { it.id == artist.id }) {
+                state.addedSeedArtists
+            } else {
+                state.addedSeedArtists + artist
+            }
+            state.copy(
+                answers = state.answers + (seedAnswer.questionId to seedAnswer),
+                addedSeedArtists = updatedSeeds,
+                artistSearchQuery = "",
+                artistSearchResults = emptyList(),
+                isSearchingArtists = false
+            )
+        }
+        rebuildAdaptiveTail()
+    }
+
+    /**
+     * Removes a previously searched seed artist by [artistId] and re-adapts the upcoming deck.
+     */
+    fun removeSeedArtist(artistId: String) {
+        if (artistId.isBlank()) return
+        _uiState.update { state ->
+            state.copy(
+                answers = state.answers - "seed_artist_$artistId",
+                addedSeedArtists = state.addedSeedArtists.filterNot { it.id == artistId }
+            )
+        }
+        rebuildAdaptiveTail()
+    }
+
+    /**
+     * Records [answer] for its question, advances to the next question, and adapts the remaining deck
+     * immediately when [answer] modifies genre or artist preferences.
      */
     fun submitAnswer(answer: TasteQuizAnswer) {
         advanceToNext(updatedAnswers = _uiState.value.answers + (answer.questionId to answer))
+        if (answer is TasteQuizAnswer.GenreAnswer || answer is TasteQuizAnswer.ArtistAnswer) {
+            rebuildAdaptiveTail()
+        }
     }
 
     /**
@@ -128,12 +237,25 @@ class TasteQuizViewModel(
     fun saveAndFinish(onSaved: (appliedCount: Int) -> Unit) {
         val snapshot = _uiState.value
         if (!snapshot.canSave) return
+        tailRebuildJob?.cancel()
+        artistSearchJob?.cancel()
         scope.launch {
             _uiState.update { it.copy(isSaving = true) }
             val applied = recommendationEngine.applyTasteQuizAnswers(snapshot.answers.values.toList())
             _uiState.value = TasteQuizUiState()
             onSaved(applied)
         }
+    }
+
+    /**
+     * Resets session history and cached question exclusions after local scores are cleared in Settings.
+     */
+    fun resetAfterScoresCleared() {
+        tailRebuildJob?.cancel()
+        artistSearchJob?.cancel()
+        askedQuestionIds.clear()
+        nextBatchIndex = 0
+        _uiState.value = TasteQuizUiState()
     }
 
     /** Advances [currentIndex] cleanly and triggers background prefetching when approaching the buffer tail. */
@@ -150,12 +272,48 @@ class TasteQuizViewModel(
         if (shouldLoadMore) loadMoreQuestions()
     }
 
+    /** Rebuilds the unanswered question tail beyond [TasteQuizUiState.currentIndex] using live session answers. */
+    private fun rebuildAdaptiveTail() {
+        val stateSnapshot = _uiState.value
+        if (stateSnapshot.isLoading || stateSnapshot.isSaving) return
+        tailRebuildJob?.cancel()
+        tailRebuildJob = scope.launch {
+            val currentState = _uiState.value
+            val prefixCount = if (currentState.questions.isEmpty()) 0 else (currentState.currentIndex + 1).coerceAtMost(currentState.questions.size)
+            val prefix = currentState.questions.take(prefixCount)
+            val prefixIds = prefix.map { it.id }.toSet()
+            val excluded = askedQuestionIds + prefixIds
+            val res = buildQuiz(
+                excludedQuestionIds = excluded,
+                batchIndex = nextBatchIndex++,
+                inSessionAnswers = currentState.answers.values.toList()
+            )
+            if (res is AppResult.Success) {
+                val freshTail = res.data.filter { it.id !in prefixIds && askedQuestionIds.add(it.id) }
+                if (freshTail.isNotEmpty()) {
+                    _uiState.update { latest ->
+                        val safePrefixCount = if (latest.questions.isEmpty()) 0 else (latest.currentIndex + 1).coerceAtMost(latest.questions.size)
+                        val latestPrefix = latest.questions.take(safePrefixCount)
+                        val latestPrefixIds = latestPrefix.map { it.id }.toSet()
+                        val filteredTail = freshTail.filter { it.id !in latestPrefixIds }
+                        latest.copy(questions = latestPrefix + filteredTail)
+                    }
+                }
+            }
+        }
+    }
+
     /** Appends a deduplicated batch of new questions to the endless deck without resetting current progress. */
     private fun loadMoreQuestions() {
         if (_uiState.value.isLoadingMore) return
         scope.launch {
             _uiState.update { it.copy(isLoadingMore = true) }
-            val res = buildQuiz(excludedQuestionIds = askedQuestionIds.toSet(), batchIndex = nextBatchIndex++)
+            val currentAnswers = _uiState.value.answers.values.toList()
+            val res = buildQuiz(
+                excludedQuestionIds = askedQuestionIds.toSet(),
+                batchIndex = nextBatchIndex++,
+                inSessionAnswers = currentAnswers
+            )
             when (res) {
                 is AppResult.Success -> {
                     val fresh = res.data.filter { askedQuestionIds.add(it.id) }
@@ -183,5 +341,9 @@ class TasteQuizViewModel(
 
     private companion object {
         const val PREFETCH_THRESHOLD = 4
+        const val MIN_ARTIST_SEARCH_CHARS = 2
+        const val SEARCH_DEBOUNCE_MS = 280L
+        const val ARTIST_SEARCH_LIMIT = 8
+        const val MAX_VISIBLE_SEARCH_RESULTS = 5
     }
 }

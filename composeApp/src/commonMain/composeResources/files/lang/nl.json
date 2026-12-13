@@ -326,5 +326,10 @@
   "tracks_from_same_album": "Nummers van hetzelfde album",
   "other_albums_from_artist": "Andere albums van {artist}",
   "other_songs_from_artist": "Andere nummers van {artist}",
-  "similar_albums": "Gelijkaardige albums"
+  "similar_albums": "Gelijkaardige albums",
+  "taste_quiz_search_artists_hint": "Zoek artiesten die je leuk vindt...",
+  "taste_quiz_seed_artists_label": "Jouw favoriete artiesten",
+  "taste_quiz_no_artists_found": "Geen artiesten gevonden",
+  "taste_quiz_remove_seed": "Artiest verwijderen",
+  "best_of_artists_more": "Beste van {artist1}, {artist2} & meer"
 }

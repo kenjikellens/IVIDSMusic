@@ -326,5 +326,10 @@
   "tracks_from_same_album": "इसी एल्बम से",
   "other_albums_from_artist": "{artist} के अन्य एल्बम",
   "other_songs_from_artist": "{artist} के अन्य गाने",
-  "similar_albums": "समान एल्बम"
+  "similar_albums": "समान एल्बम",
+  "taste_quiz_search_artists_hint": "अपनी पसंद के कलाकार खोजें...",
+  "taste_quiz_seed_artists_label": "आपके पसंदीदा कलाकार",
+  "taste_quiz_no_artists_found": "कोई मिलता-जुलता कलाकार नहीं मिला",
+  "taste_quiz_remove_seed": "कलाकार हटाएं",
+  "best_of_artists_more": "{artist1}, {artist2} और अन्य के सर्वश्रेष्ठ"
 }
