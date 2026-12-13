@@ -26,12 +26,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.BugReport
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
@@ -302,7 +302,7 @@ fun SettingsScreen(
         ),
         SettingsItemSpec.Navigation(
             key = "row_crossfade",
-            icon = Icons.Rounded.CompareArrows,
+            icon = Icons.AutoMirrored.Rounded.CompareArrows,
             title = strings["crossfade"],
             subtitle = if (state.crossfadeSeconds <= 0) strings["off"] else "${state.crossfadeSeconds}s",
             onClick = { onOpenSection(SettingsSection.CROSSFADE) }
