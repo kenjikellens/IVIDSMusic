@@ -253,12 +253,12 @@ internal fun TvNavigationRail(
                     }
                 }
 
-                if (railHasFocus) {
-                    item(key = "tv_playlists_header") {
-                        HorizontalDivider(
-                            color = IvidsColorTokens.HairlineSubtle,
-                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
-                        )
+                item(key = "tv_playlists_header") {
+                    HorizontalDivider(
+                        color = IvidsColorTokens.HairlineSubtle,
+                        modifier = Modifier.padding(vertical = 4.dp, horizontal = 8.dp)
+                    )
+                    if (railHasFocus) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -284,36 +284,38 @@ internal fun TvNavigationRail(
                             }
                         }
                     }
+                }
 
-                    item(key = "tv_liked_songs") {
-                        TvRailPlaylistRow(
-                            title = strings["liked_songs"],
-                            subtitle = if (likedCount == 1) {
-                                strings["track_singular"]
-                            } else {
-                                strings.format("tracks_count", "count" to likedCount.toString())
-                            },
-                            artworkUrl = null,
-                            isLikedPin = true,
-                            selected = currentRoute is AppRoute.Library,
-                            onClick = onOpenLikedSongs
-                        )
-                    }
+                item(key = "tv_liked_songs") {
+                    TvRailPlaylistRow(
+                        title = strings["liked_songs"],
+                        subtitle = if (likedCount == 1) {
+                            strings["track_singular"]
+                        } else {
+                            strings.format("tracks_count", "count" to likedCount.toString())
+                        },
+                        artworkUrl = null,
+                        isLikedPin = true,
+                        selected = currentRoute is AppRoute.Library,
+                        expanded = railHasFocus,
+                        onClick = onOpenLikedSongs
+                    )
+                }
 
-                    items(playlists, key = { "tv_pl_${it.id}" }) { playlist ->
-                        TvRailPlaylistRow(
-                            title = playlist.title,
-                            subtitle = if (playlist.tracks.size == 1) {
-                                strings["track_singular"]
-                            } else {
-                                strings.format("tracks_count", "count" to playlist.tracks.size.toString())
-                            },
-                            artworkUrl = playlist.tracks.firstOrNull()?.coverUrl,
-                            isLikedPin = false,
-                            selected = currentRoute is AppRoute.PlaylistDetail && currentRoute.playlistId == playlist.id,
-                            onClick = { onOpenPlaylist(playlist.id) }
-                        )
-                    }
+                items(playlists, key = { "tv_pl_${it.id}" }) { playlist ->
+                    TvRailPlaylistRow(
+                        title = playlist.title,
+                        subtitle = if (playlist.tracks.size == 1) {
+                            strings["track_singular"]
+                        } else {
+                            strings.format("tracks_count", "count" to playlist.tracks.size.toString())
+                        },
+                        artworkUrl = playlist.tracks.firstOrNull()?.coverUrl,
+                        isLikedPin = false,
+                        selected = currentRoute is AppRoute.PlaylistDetail && currentRoute.playlistId == playlist.id,
+                        expanded = railHasFocus,
+                        onClick = { onOpenPlaylist(playlist.id) }
+                    )
                 }
             }
 
@@ -391,7 +393,8 @@ private fun TvRailDestinationRow(
 }
 
 /**
- * Compact playlist entry displayed inside [TvNavigationRail] exclusively while expanded on focus.
+ * Compact playlist entry inside [TvNavigationRail] rendering a centered artwork badge when collapsed
+ * and full title + track count metadata when [expanded], keeping focus targets stable for focus restoration.
  */
 @Composable
 private fun TvRailPlaylistRow(
@@ -400,6 +403,7 @@ private fun TvRailPlaylistRow(
     artworkUrl: String?,
     isLikedPin: Boolean,
     selected: Boolean,
+    expanded: Boolean,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -421,9 +425,9 @@ private fun TvRailPlaylistRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = if (expanded) 8.dp else 0.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = if (expanded) Arrangement.spacedBy(10.dp) else Arrangement.Center
         ) {
             Box(
                 modifier = Modifier
@@ -452,21 +456,23 @@ private fun TvRailPlaylistRow(
                     )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = IvidsColorTokens.ChalkInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IvidsColorTokens.SlateMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+            if (expanded) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = IvidsColorTokens.ChalkInk,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     }

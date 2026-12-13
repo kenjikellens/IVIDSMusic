@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Immutable UI state for the Home discovery screen covering featured hero, listening history,
@@ -98,6 +99,7 @@ class HomeViewModel(
                             heroTrack = state.heroTrack ?: tracks.firstOrNull(),
                             topArtists = state.topArtists.ifEmpty { extractTopArtists(tracks) },
                             topAlbums = state.topAlbums.ifEmpty { extractTopAlbums(tracks) },
+                            isLoading = false,
                             errorMessage = null
                         )
                     }
@@ -153,8 +155,14 @@ class HomeViewModel(
                 }
             }
 
-            listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob)
-                .forEach { it.join() }
+            val discoveryJobs = listOf(genresJob, chartTracksJob, chartArtistsJob, chartAlbumsJob, chartsJob)
+            val completedWithinBudget = withTimeoutOrNull(DISCOVERY_TIMEOUT_MS) {
+                discoveryJobs.forEach { it.join() }
+                true
+            } ?: false
+            if (!completedWithinBudget) {
+                discoveryJobs.forEach { it.cancel() }
+            }
 
             _uiState.update { state ->
                 val hasContent = state.genreSections.isNotEmpty() ||
@@ -164,7 +172,11 @@ class HomeViewModel(
                     latestChartTracks.isNotEmpty()
                 state.copy(
                     isLoading = false,
-                    errorMessage = if (!hasContent) chartsErrorMessage else null
+                    errorMessage = if (!hasContent) {
+                        chartsErrorMessage ?: if (!completedWithinBudget) "Discovery request timed out" else null
+                    } else {
+                        null
+                    }
                 )
             }
 
@@ -292,5 +304,9 @@ class HomeViewModel(
                 _uiState.update { it.copy(offlineDownloads = tracks) }
             }
         }
+    }
+
+    private companion object {
+        const val DISCOVERY_TIMEOUT_MS = 18_000L
     }
 }

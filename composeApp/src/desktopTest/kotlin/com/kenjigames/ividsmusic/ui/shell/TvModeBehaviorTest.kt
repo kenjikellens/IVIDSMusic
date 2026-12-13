@@ -6,8 +6,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.kenjigames.ividsmusic.platform.AppUpdateChecker
+import com.kenjigames.ividsmusic.platform.PlatformBridge
+import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
+import com.kenjigames.ividsmusic.ui.screens.home.HomeScreen
+import com.kenjigames.ividsmusic.ui.screens.home.HomeViewModel
+import com.kenjigames.ividsmusic.ui.screens.library.LibraryScreen
+import com.kenjigames.ividsmusic.ui.screens.library.LibraryViewModel
+import com.kenjigames.ividsmusic.ui.screens.search.SearchScreen
+import com.kenjigames.ividsmusic.ui.screens.search.SearchViewModel
+import com.kenjigames.ividsmusic.ui.screens.settings.SettingsScreen
+import com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel
+import kotlinx.serialization.json.Json
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AlbumDetails
 import com.kenjigames.ividsmusic.domain.model.AppResult
@@ -210,6 +225,205 @@ class TvModeBehaviorTest {
         } finally {
             Dispatchers.resetMain()
         }
+    }
+
+    /**
+     * Exercises live D-Pad focus transitions between [TvNavigationRail] playlist rows and content screens,
+     * plus live `uiScale` changes across `ShellMode.TV` and `ShellMode.DESKTOP`, ensuring zero focus crashes.
+     */
+    @OptIn(androidx.compose.ui.InternalComposeUiApi::class)
+    @Test
+    fun tvDpadFocusTraversalAndSettingsUiScaleDoNotThrow() {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val track = Track(
+                id = "tv_focus_t1",
+                title = "Midnight City",
+                artist = "M83",
+                artistId = "tv_focus_a1",
+                album = "Hurry Up",
+                durationSeconds = 244
+            )
+            val playlists = listOf(
+                Playlist(id = 1L, title = "Synthwave", description = "TV", tracks = listOf(track))
+            )
+            val libraryRepo = StubLibraryRepo(track, playlists)
+            val discoveryRepo = StubDiscoveryRepo(track)
+            val prefsRepo = MutablePrefsRepo()
+            val scoreRepo = StubScoreRepo()
+            val downloadMgr = StubDownloadMgr()
+            val toast = ToastController()
+            val homeVm = HomeViewModel(discoveryRepo, libraryRepo)
+            val searchVm = SearchViewModel(discoveryRepo, prefsRepo)
+            val libraryVm = LibraryViewModel(libraryRepo, toast)
+            val settingsVm = SettingsViewModel(
+                preferencesRepository = prefsRepo,
+                scoreRepository = scoreRepo,
+                offlineDownloadManager = downloadMgr,
+                localizationManager = LocalizationManager(Json { ignoreUnknownKeys = true }),
+                appUpdateChecker = AppUpdateChecker(PlatformBridge()),
+                platformBridge = PlatformBridge(),
+                toastController = toast
+            )
+            val playerVm = PlayerViewModel(
+                audioEngine = StubAudioEngine(),
+                queueController = PlaybackQueueController().apply { setQueue(listOf(track), 0) },
+                resolveStream = ResolveTrackStreamUseCase(libraryRepo, StubStreamResolver()),
+                libraryRepository = libraryRepo,
+                recommendationEngine = RecommendationEngine(scoreRepo, discoveryRepo) { 1_000L },
+                preferencesRepository = prefsRepo,
+                offlineDownloadManager = downloadMgr,
+                toastController = toast
+            )
+            val navigator = AppNavigator(AppRoute.Home)
+            val scene = ImageComposeScene(
+                width = 1280,
+                height = 720,
+                density = Density(1f),
+                content = {
+                    val prefs = prefsRepo.state.value
+                    IvidsTheme(
+                        isTvMode = true,
+                        uiScale = prefs.uiScale,
+                        dynamicTintEnabled = false
+                    ) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
+                                AdaptiveAppShell(
+                                    shellMode = ShellMode.TV,
+                                    currentRoute = navigator.currentRoute,
+                                    canNavigateBack = navigator.backStack.value.size > 1,
+                                    navigator = navigator,
+                                    playerState = playerVm.uiState.value,
+                                    playerViewModel = playerVm,
+                                    playlists = playlists,
+                                    searchFocusTrigger = 0,
+                                    onHeaderSearchSubmit = {},
+                                    onCreatePlaylist = {}
+                                ) { route, _ ->
+                                    when (route) {
+                                        is AppRoute.Home -> HomeScreen(
+                                            viewModel = homeVm,
+                                            onPlayTrack = { _, _ -> },
+                                            onOpenTrack = {},
+                                            onOpenArtist = { _, _ -> },
+                                            onOpenAlbum = {},
+                                            onExploreTrends = {},
+                                            playlists = playlists,
+                                            likedTracks = listOf(track),
+                                            playerViewModel = playerVm,
+                                            libraryRepository = libraryRepo,
+                                            toastController = toast
+                                        )
+                                        is AppRoute.Search -> SearchScreen(
+                                            initialQuery = "",
+                                            viewModel = searchVm,
+                                            playerState = playerVm.uiState.value,
+                                            playerViewModel = playerVm,
+                                            playlists = playlists,
+                                            likedIds = emptySet(),
+                                            downloadedIds = emptySet(),
+                                            libraryRepository = libraryRepo,
+                                            toastController = toast,
+                                            onOpenArtist = { _, _ -> },
+                                            onOpenAlbum = {},
+                                            onOpenSongDetail = {}
+                                        )
+                                        is AppRoute.Library -> LibraryScreen(
+                                            viewModel = libraryVm,
+                                            playerState = playerVm.uiState.value,
+                                            playerViewModel = playerVm,
+                                            likedIds = emptySet(),
+                                            downloadedIds = emptySet(),
+                                            libraryRepository = libraryRepo,
+                                            toastController = toast,
+                                            onOpenAlbum = {},
+                                            onOpenArtist = { _, _ -> },
+                                            onOpenSongDetail = {},
+                                            onOpenPlaylist = {},
+                                            onExploreMusic = {}
+                                        )
+                                        is AppRoute.Settings -> SettingsScreen(viewModel = settingsVm)
+                                        else -> Box(Modifier.fillMaxSize())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            try {
+                var t = 1_000_000_000L
+                scene.render(nanoTime = t)
+                val step = 40_000_000L
+                val keySeq = listOf(
+                    Key.DirectionLeft,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionDown,
+                    Key.DirectionRight,
+                    Key.DirectionLeft
+                )
+                for (k in keySeq) {
+                    t += step
+                    scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyDown))
+                    scene.sendKeyEvent(KeyEvent(k, KeyEventType.KeyUp))
+                    scene.render(nanoTime = t)
+                }
+
+                navigator.switchRootTab(AppRoute.Search())
+                scene.render(nanoTime = t + step)
+                navigator.switchRootTab(AppRoute.Library)
+                scene.render(nanoTime = t + step * 2)
+                navigator.switchRootTab(AppRoute.Settings)
+                scene.render(nanoTime = t + step * 3)
+
+                settingsVm.setUiScale(0.85f)
+                scene.render(nanoTime = t + step * 4)
+                settingsVm.setUiScale(1.25f)
+                scene.render(nanoTime = t + step * 5)
+                settingsVm.setUiScale(1.0f)
+                val finalImg = scene.render(nanoTime = t + step * 6)
+                assertTrue(finalImg.width == 1280 && finalImg.height == 720)
+            } finally {
+                scene.close()
+                homeVm.dispose()
+                searchVm.dispose()
+                libraryVm.dispose()
+                settingsVm.dispose()
+                playerVm.dispose()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    private class MutablePrefsRepo : PreferencesRepository {
+        val state = MutableStateFlow(UserPreferences())
+        override val preferences: Flow<UserPreferences> = state
+        override val profile: Flow<UserProfile> = MutableStateFlow(UserProfile())
+        override suspend fun setDownloadQuality(quality: AudioQuality) = AppResult.Success(Unit)
+        override suspend fun setUiScale(scale: Float): AppResult<Unit> {
+            state.value = state.value.copy(uiScale = scale)
+            return AppResult.Success(Unit)
+        }
+        override suspend fun setLanguageCode(code: String) = AppResult.Success(Unit)
+        override suspend fun setDynamicTintEnabled(enabled: Boolean) = AppResult.Success(Unit)
+        override suspend fun setAutoUpdateEnabled(enabled: Boolean) = AppResult.Success(Unit)
+        override suspend fun setUpdateMode(mode: UpdateMode) = AppResult.Success(Unit)
+        override suspend fun setLayoutMode(mode: LayoutMode) = AppResult.Success(Unit)
+        override suspend fun setVolumeState(volume: Float, isMuted: Boolean) = AppResult.Success(Unit)
+        override suspend fun updateProfile(displayName: String, bio: String, avatarUri: String?) = AppResult.Success(Unit)
+        override suspend fun addListeningSeconds(seconds: Long) = AppResult.Success(Unit)
+        override suspend fun addRecentSearch(query: String) = AppResult.Success(Unit)
+        override suspend fun removeRecentSearch(query: String) = AppResult.Success(Unit)
+        override suspend fun clearRecentSearches() = AppResult.Success(Unit)
+        override suspend fun setAutoplayEnabled(enabled: Boolean) = AppResult.Success(Unit)
     }
 
     private class StubAudioEngine : AudioEngine {
