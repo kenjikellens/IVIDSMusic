@@ -8,6 +8,8 @@ import com.kenjigames.ividsmusic.data.di.initializeOrMigrateJdbcDatabase
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.AudioQuality
+import com.kenjigames.ividsmusic.domain.model.InterestScore
+import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -130,5 +132,47 @@ class SqlLibraryRepositoryTest {
         assertEquals(1, repository.observeSavedAlbums().first().size)
         repository.setAlbumSaved(album, saved = false)
         assertFalse(repository.observeSavedAlbums().first().any { it.id == "al_1" })
+    }
+
+    /** Verifies seen quiz IDs, dismissed entities, and [LibraryBackupManager] JSON/M3U round-trips. */
+    @Test
+    fun scorePersistenceAndLibraryBackupRoundTripWorkCleanly() = runTest {
+        val scoreRepo = SqlScoreRepository(database)
+        scoreRepo.markQuizQuestionsSeen(listOf("q_genre_pop", "q_artist_1"), timestampMs = 5_000L)
+        assertEquals(setOf("q_genre_pop", "q_artist_1"), scoreRepo.getSeenQuizQuestionIds())
+        scoreRepo.dismissEntity("track:bad1", ScoreEntityType.TRACK, "bad1", timestampMs = 6_000L)
+        assertEquals(setOf("track:bad1"), scoreRepo.getDismissedKeys())
+
+        val track = Track(id = "bk1", title = "Strobe", artist = "deadmau5", artistId = "dm5", durationSeconds = 600)
+        repository.setTrackLiked(track, liked = true)
+        val playlist = (repository.createPlaylist("Late Drive", "Synth") as AppResult.Success).data
+        repository.addTrackToPlaylist(playlist.id, track)
+        scoreRepo.upsertScore(InterestScore("artist:dm5", ScoreEntityType.ARTIST, "dm5", "deadmau5", 12, 9_000L))
+
+        val backupManager = LibraryBackupManager(repository, scoreRepo, clockMs = { 12_000L })
+        val exportedJson = (backupManager.exportJson() as AppResult.Success).data
+        val exportedM3u = (backupManager.exportPlaylistM3u(playlist.id) as AppResult.Success).data
+        assertTrue(exportedM3u.contains("#EXTM3U"))
+        assertTrue(exportedM3u.contains("deadmau5 - Strobe"))
+
+        // Clear and restore into fresh database
+        val freshProps = Properties().apply { put("foreign_keys", "true") }
+        val freshDriver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY, freshProps)
+        try {
+            initializeOrMigrateJdbcDatabase(freshDriver)
+            val freshDb = IvidsDatabase(freshDriver)
+            val freshLib = SqlLibraryRepository(freshDb, clockMs = { 20_000L })
+            val freshScores = SqlScoreRepository(freshDb)
+            val freshBackup = LibraryBackupManager(freshLib, freshScores, clockMs = { 20_000L })
+
+            val summary = (freshBackup.importJson(exportedJson) as AppResult.Success).data
+            assertEquals(1, summary.playlistsRestored)
+            assertEquals(1, summary.likedRestored)
+            assertEquals(1, summary.scoresRestored)
+            assertTrue(freshLib.observeLikedTracks().first().any { it.id == "bk1" })
+            assertEquals(12, freshScores.getScore("artist:dm5")?.score)
+        } finally {
+            freshDriver.close()
+        }
     }
 }

@@ -9,6 +9,8 @@ import com.kenjigames.ividsmusic.domain.model.CategoryRow
 import com.kenjigames.ividsmusic.domain.model.DomainError
 import com.kenjigames.ividsmusic.domain.model.Genre
 import com.kenjigames.ividsmusic.domain.model.InterestScore
+import com.kenjigames.ividsmusic.domain.model.RecommendationEraFilter
+import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.SearchOverview
 import com.kenjigames.ividsmusic.domain.model.TasteQuizAnswer
 import com.kenjigames.ividsmusic.domain.model.TasteQuizQuestion
@@ -289,8 +291,56 @@ class TasteQuizEngineTest {
         assertTrue(feed.tasteMatchTracks.any { it.id == "f1" })
     }
 
+    /**
+     * Verifies [RecommendationEngine.recordNotInterested] hides dismissed tracks permanently,
+     * [RecommendationEraFilter] scopes recommendations by release year, and [SleepTimerController] triggers on track end.
+     */
+    @Test
+    fun notInterestedEraFilterAndSleepTimerBehaveAccurately() = runTest {
+        val scores = InMemoryScoreRepo()
+        val favArtist = Artist(id = "fav1", name = "Daft Punk", genre = "Electronic")
+        val recentTrack = Track("rec1", "Recent Hit", "Daft Punk", artistId = "fav1", genres = listOf("Electronic"), releaseYear = 2023)
+        val classicTrack = Track("cls1", "Homework", "Daft Punk", artistId = "fav1", genres = listOf("Electronic"), releaseYear = 1997)
+        val baseDiscovery = FakeQuizDiscoveryRepo()
+        val richDiscovery = object : MusicDiscoveryRepository by baseDiscovery {
+            override suspend fun getArtistDetails(artistId: String, artistNameHint: String) =
+                if (artistId == "fav1") {
+                    AppResult.Success(
+                        ArtistDetails(
+                            artist = favArtist,
+                            topTracks = listOf(recentTrack, classicTrack),
+                            albums = emptyList()
+                        )
+                    )
+                } else {
+                    AppResult.Failure(DomainError.StreamNotFound("none"))
+                }
+        }
+        val engine = RecommendationEngine(scores, richDiscovery) { 20_000L }
+        engine.recordLikeArtist(favArtist)
+
+        val classicFeed = (engine.generateRecommendations(eraFilter = RecommendationEraFilter.CLASSIC_PRE_2005) as AppResult.Success).data
+        assertTrue(classicFeed.discoveryMix.any { it.id == "cls1" })
+        assertTrue(classicFeed.discoveryMix.none { it.id == "rec1" })
+
+        engine.recordNotInterested(classicTrack)
+        val allFeed = (engine.generateRecommendations(eraFilter = RecommendationEraFilter.ALL) as AppResult.Success).data
+        assertTrue(allFeed.discoveryMix.none { it.id == "cls1" })
+        assertTrue(allFeed.discoveryMix.any { it.id == "rec1" })
+
+        val timer = SleepTimerController(this)
+        var fired = false
+        timer.start(SleepTimerOption.END_OF_TRACK) { fired = true }
+        assertTrue(timer.state.value.isActive)
+        assertTrue(timer.onTrackCompleted())
+        assertTrue(fired)
+        assertTrue(!timer.state.value.isActive)
+    }
+
     private class InMemoryScoreRepo : ScoreRepository {
         private val map = mutableMapOf<String, InterestScore>()
+        private val seenQuiz = mutableSetOf<String>()
+        private val dismissed = mutableSetOf<String>()
         override fun observeAllScores(): kotlinx.coroutines.flow.Flow<List<InterestScore>> =
             kotlinx.coroutines.flow.MutableStateFlow(map.values.toList())
         override suspend fun getScore(entityKey: String): InterestScore? = map[entityKey]
@@ -301,6 +351,23 @@ class TasteQuizEngineTest {
         }
         override suspend fun clearAllScores(): AppResult<Unit> {
             map.clear()
+            seenQuiz.clear()
+            dismissed.clear()
+            return AppResult.Success(Unit)
+        }
+        override suspend fun getSeenQuizQuestionIds(): Set<String> = seenQuiz.toSet()
+        override suspend fun markQuizQuestionsSeen(questionIds: Collection<String>, timestampMs: Long): AppResult<Unit> {
+            seenQuiz.addAll(questionIds)
+            return AppResult.Success(Unit)
+        }
+        override suspend fun getDismissedKeys(): Set<String> = dismissed.toSet()
+        override suspend fun dismissEntity(
+            entityKey: String,
+            entityType: ScoreEntityType,
+            entityId: String,
+            timestampMs: Long
+        ): AppResult<Unit> {
+            dismissed.add(entityKey)
             return AppResult.Success(Unit)
         }
     }
