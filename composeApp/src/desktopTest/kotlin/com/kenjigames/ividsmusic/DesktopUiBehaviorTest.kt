@@ -769,6 +769,132 @@ class DesktopUiBehaviorTest {
         }
     }
 
+    /**
+     * Reproduces navigating to [SettingsSection.INTERFACE_SCALE] inside [DesktopSubpagePreviewHost]
+     * and switching scale presets across `0.75f..1.50f` within [IvidsTheme] and [AdaptiveAppShell].
+     */
+    @Test
+    fun settingsInterfaceScaleOpensAndUpdatesUiScaleWithoutCrashing() {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val track = Track(id = "t1", title = "Intro", artist = "The xx", artistId = "a1", durationSeconds = 127)
+            val discoveryRepo = FakeDiscoveryRepo(track)
+            val libraryRepo = FakeLibraryRepo(track)
+            val prefsRepo = FakePrefsRepo()
+            val scoreRepo = FakeScoreRepo()
+            val downloadMgr = FakeDownloadMgr()
+            val toast = ToastController()
+            val platformBridge = com.kenjigames.ividsmusic.platform.PlatformBridge()
+            val localizationManager = LocalizationManager()
+            val settingsVm = com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel(
+                preferencesRepository = prefsRepo,
+                scoreRepository = scoreRepo,
+                offlineDownloadManager = downloadMgr,
+                localizationManager = localizationManager,
+                appUpdateChecker = com.kenjigames.ividsmusic.platform.AppUpdateChecker(platformBridge),
+                platformBridge = platformBridge,
+                toastController = toast
+            )
+            val playerVm = PlayerViewModel(
+                audioEngine = FakeAudioEngineImpl(),
+                queueController = PlaybackQueueController(),
+                resolveStream = ResolveTrackStreamUseCase(libraryRepo, FakeStreamResolverImpl()),
+                libraryRepository = libraryRepo,
+                recommendationEngine = RecommendationEngine(scoreRepo, discoveryRepo) { 1_000L },
+                preferencesRepository = prefsRepo,
+                offlineDownloadManager = downloadMgr,
+                toastController = toast
+            )
+            val navigator = AppNavigator(AppRoute.Settings).apply {
+                navigateTo(AppRoute.SettingsDetail(com.kenjigames.ividsmusic.ui.navigation.SettingsSection.INTERFACE_SCALE))
+            }
+            val activeScale = androidx.compose.runtime.mutableStateOf(1.0f)
+            val richMetadataRepo = object : com.kenjigames.ividsmusic.domain.port.RichMetadataRepository {
+                override suspend fun getDescription(
+                    title: String,
+                    artistHint: String,
+                    entityType: com.kenjigames.ividsmusic.domain.model.MetadataEntityType,
+                    languageCode: String
+                ) = AppResult.Success("")
+                override suspend fun getLyrics(track: Track) =
+                    AppResult.Success(com.kenjigames.ividsmusic.domain.model.TrackLyrics("", emptyList()))
+            }
+            val scene = ImageComposeScene(
+                width = 1280,
+                height = 820,
+                density = Density(1f),
+                content = {
+                    IvidsTheme(uiScale = activeScale.value, dynamicTintEnabled = false) {
+                        CompositionLocalProvider(LocalStrings provides AppStrings()) {
+                            Box(modifier = Modifier.fillMaxSize().background(IvidsColorTokens.ObsidianStage)) {
+                                AdaptiveAppShell(
+                                    shellMode = ShellMode.DESKTOP,
+                                    currentRoute = navigator.currentRoute,
+                                    canNavigateBack = true,
+                                    navigator = navigator,
+                                    playerState = playerVm.uiState.value,
+                                    playerViewModel = playerVm,
+                                    playlists = emptyList(),
+                                    searchFocusTrigger = 0,
+                                    onHeaderSearchSubmit = {},
+                                    onCreatePlaylist = {},
+                                    subpagePreviewContent = { route, sheetWidth, onBack, onExpand, onClose ->
+                                        com.kenjigames.ividsmusic.ui.shell.DesktopSubpagePreviewHost(
+                                            route = route,
+                                            sheetWidth = sheetWidth,
+                                            discoveryRepository = discoveryRepo,
+                                            libraryRepository = libraryRepo,
+                                            richMetadataRepository = richMetadataRepo,
+                                            playerState = playerVm.uiState.value,
+                                            playerViewModel = playerVm,
+                                            settingsViewModel = settingsVm,
+                                            playlists = emptyList(),
+                                            likedIds = emptySet(),
+                                            toastController = toast,
+                                            onOpenArtist = { _, _ -> },
+                                            onOpenAlbum = {},
+                                            onBack = onBack,
+                                            onExpand = onExpand,
+                                            onClose = onClose
+                                        )
+                                    }
+                                ) { route, _ ->
+                                    when (route) {
+                                        is AppRoute.Settings -> com.kenjigames.ividsmusic.ui.screens.settings.SettingsScreen(
+                                            viewModel = settingsVm,
+                                            onOpenSection = { s -> navigator.navigateTo(AppRoute.SettingsDetail(s)) }
+                                        )
+                                        is AppRoute.SettingsDetail -> com.kenjigames.ividsmusic.ui.screens.settings.SettingsDetailScreen(
+                                            section = route.section,
+                                            viewModel = settingsVm,
+                                            onNavigateBack = { navigator.navigateBack() }
+                                        )
+                                        else -> Unit
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            try {
+                scene.render(nanoTime = 1_000_000_000L)
+                for (scale in listOf(0.75f, 1.25f, 1.50f, 1.0f)) {
+                    activeScale.value = scale
+                    settingsVm.setUiScale(scale)
+                    scene.render(nanoTime = 2_000_000_000L + (scale * 1_000_000_000L).toLong())
+                }
+            } finally {
+                scene.close()
+                settingsVm.dispose()
+                playerVm.dispose()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
     private class FakeAudioEngineImpl : AudioEngine {
         override val snapshot = MutableStateFlow(EngineSnapshot())
         override val externalCommands: Flow<AudioEngineCommand> = MutableSharedFlow()

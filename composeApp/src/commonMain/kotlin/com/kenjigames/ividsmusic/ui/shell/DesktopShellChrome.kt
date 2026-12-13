@@ -60,12 +60,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -139,8 +137,7 @@ internal fun SidebarNavigationRail(
             .width(if (expanded) 236.dp else 78.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
-            .focusGroup()
-            .focusRestorer()
+            .tvFocusGroup(isTvMode = isTv)
     ) {
         Column(
             modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
@@ -457,8 +454,7 @@ internal fun DesktopTopBar(
             .fillMaxWidth()
             .height(68.dp)
             .padding(horizontal = 24.dp)
-            .focusGroup()
-            .focusRestorer()
+            .tvFocusGroup()
     ) {
         if (canNavigateBack) {
             IvidsIconButton(
@@ -674,8 +670,7 @@ internal fun DesktopSubpageSideSheet(
                 .weight(1f)
                 .fillMaxHeight()
                 .focusRequester(sideSheetFocusRequester)
-                .focusGroup()
-                .focusRestorer()
+                .tvFocusGroup()
         ) {
             DesktopSubpageHeaderBar(
                 onBack = onBack,

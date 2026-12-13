@@ -11,7 +11,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.hoverable
@@ -80,11 +79,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -212,14 +210,12 @@ fun NowPlayingSheet(
         runCatching { sheetFocusRequester.requestFocus() }
     }
 
-    @OptIn(ExperimentalComposeUiApi::class)
     Surface(
         modifier = modifier
             .fillMaxSize()
             .offset { IntOffset(0, animatedDismissOffsetPx.roundToInt()) }
             .focusRequester(sheetFocusRequester)
-            .focusGroup()
-            .focusRestorer(),
+            .tvFocusGroup(),
         color = IvidsColorTokens.ObsidianStage.copy(
             alpha = (1f - (animatedDismissOffsetPx / maxDismissOffsetPx) * 0.35f).coerceIn(0.65f, 1f)
         )

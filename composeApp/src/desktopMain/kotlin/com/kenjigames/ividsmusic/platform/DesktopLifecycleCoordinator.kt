@@ -23,7 +23,7 @@ import javax.swing.SwingUtilities
  * so `Main.kt` stays a clean declarative shell entrypoint.
  */
 class DesktopLifecycleCoordinator(
-    dataDir: File
+    private val dataDir: File
 ) {
     private val singleInstanceGuard = DesktopSingleInstanceGuard(dataDir)
     private val trayCoordinator = DesktopTrayCoordinator()
@@ -35,13 +35,13 @@ class DesktopLifecycleCoordinator(
     private var swingWindow: Window? = null
     @Volatile
     private var minimizeToTrayOnClose: Boolean = true
-    private var onShowCallback: (() -> Unit)? = null
+    private var onShowCallback: (() -> Boolean)? = null
 
     /**
      * Claims the single-instance lock or signals an existing window to restore and return `false`.
      */
     fun tryAcquireSingleInstance(): Boolean =
-        singleInstanceGuard.acquireOrSignalExisting { onShowCallback?.invoke() }
+        singleInstanceGuard.acquireOrSignalExisting { onShowCallback?.invoke() ?: false }
 
     /**
      * Binds the active AWT/Compose [window] reference for foreground restoration from tray or duplicate launches.
@@ -56,7 +56,7 @@ class DesktopLifecycleCoordinator(
     fun startDesktopServices(
         strings: AppStrings,
         playerViewModel: PlayerViewModel,
-        onShowWindow: () -> Unit,
+        onShowWindow: () -> Boolean,
         onQuitRequested: () -> Unit
     ) {
         onShowCallback = onShowWindow
@@ -66,7 +66,7 @@ class DesktopLifecycleCoordinator(
             nextLabel = strings["next"],
             previousLabel = strings["previous"],
             quitLabel = strings["tray_quit"],
-            onShowWindow = onShowWindow,
+            onShowWindow = { onShowWindow() },
             onTogglePlayPause = playerViewModel::togglePlayPause,
             onNext = playerViewModel::next,
             onPrevious = playerViewModel::previous,
@@ -85,19 +85,36 @@ class DesktopLifecycleCoordinator(
     }
 
     /**
-     * Restores and brings the attached [Window] to the foreground on the Swing EDT.
+     * Restores and brings the attached [Window] to the foreground on the Swing EDT; returns `false`
+     * when the underlying window has already been disposed.
      */
-    fun restoreSwingWindow() {
+    fun restoreSwingWindow(): Boolean {
+        val win = swingWindow ?: return false
+        if (!win.isDisplayable) return false
         SwingUtilities.invokeLater {
-            swingWindow?.let { win ->
-                if (win is Frame && (win.extendedState and Frame.ICONIFIED) != 0) {
-                    win.extendedState = win.extendedState and Frame.ICONIFIED.inv()
-                }
-                win.isVisible = true
-                win.toFront()
-                win.requestFocus()
+            if (win is Frame && (win.extendedState and Frame.ICONIFIED) != 0) {
+                win.extendedState = win.extendedState and Frame.ICONIFIED.inv()
             }
+            win.isVisible = true
+            win.toFront()
+            win.requestFocus()
         }
+        return true
+    }
+
+    /**
+     * Writes diagnostic crash details for [throwable] into `last_crash.log` and immediately releases
+     * tray, global hotkeys, and the single-instance lock so future launches are never deadlocked.
+     */
+    fun handleFatalUiError(throwable: Throwable) {
+        runCatching {
+            dataDir.mkdirs()
+            val timestamp = java.time.Instant.now().toString()
+            File(dataDir, "last_crash.log").writeText("[$timestamp]\n${throwable.stackTraceToString()}")
+        }
+        runCatching { smtcBridge.stop() }
+        runCatching { trayCoordinator.dispose() }
+        runCatching { singleInstanceGuard.release() }
     }
 
     /**

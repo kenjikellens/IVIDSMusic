@@ -14,7 +14,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,8 +57,8 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.graphics.Color
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -370,8 +369,7 @@ fun AdaptiveAppShell(
                                                 .fillMaxWidth()
                                                 .clipToBounds()
                                                 .focusRequester(contentFocusRequester)
-                                                .focusGroup()
-                                                .focusRestorer()
+                                                .tvFocusGroup(isTvMode = shellMode == ShellMode.TV)
                                                 .focusProperties {
                                                     left = railFocusRequester
                                                     down = deckFocusRequester

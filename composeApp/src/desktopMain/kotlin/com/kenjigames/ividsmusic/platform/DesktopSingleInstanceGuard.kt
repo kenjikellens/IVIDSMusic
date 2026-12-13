@@ -27,7 +27,7 @@ class DesktopSingleInstanceGuard(
      * listening for restore commands invoking [onRestoreRequested]; returns `false` after signaling
      * an already-running instance to show its window.
      */
-    fun acquireOrSignalExisting(onRestoreRequested: () -> Unit): Boolean {
+    fun acquireOrSignalExisting(onRestoreRequested: () -> Boolean): Boolean {
         dataDir.mkdirs()
         val lockFile = File(dataDir, LOCK_FILENAME)
         val portFile = File(dataDir, PORT_FILENAME)
@@ -59,7 +59,12 @@ class DesktopSingleInstanceGuard(
                             if (read > 0) {
                                 val line = String(buffer, 0, read, Charsets.UTF_8).lineSequence().firstOrNull()?.trim()
                                 if (line == CMD_SHOW) {
-                                    onRestoreRequested()
+                                    val restored = runCatching { onRestoreRequested() }.getOrDefault(false)
+                                    val reply = if (restored) "OK\n" else "DEAD\n"
+                                    runCatching {
+                                        socket.getOutputStream().write(reply.toByteArray(Charsets.UTF_8))
+                                        socket.getOutputStream().flush()
+                                    }
                                 }
                             }
                         }

@@ -1,5 +1,6 @@
 package com.kenjigames.ividsmusic
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -8,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isAltPressed
@@ -17,7 +19,10 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -126,10 +131,10 @@ fun main() {
         )
 
         /** Restores and focuses the main Desktop window from system tray or duplicate launch signals. */
-        fun showMainWindow() {
+        fun showMainWindow(): Boolean {
             windowVisible = true
             miniPlayerOpen = false
-            lifecycle.restoreSwingWindow()
+            return lifecycle.restoreSwingWindow()
         }
 
         /** Performs clean persistence and teardown across all Desktop services and exits. */
@@ -148,12 +153,35 @@ fun main() {
         }
 
         LaunchedEffect(Unit) {
+            Thread.setDefaultUncaughtExceptionHandler { _, throwable ->
+                throwable.printStackTrace()
+                lifecycle.handleFatalUiError(throwable)
+            }
             lifecycle.startDesktopServices(
                 strings = localizationManager.strings.value,
                 playerViewModel = playerViewModel,
                 onShowWindow = ::showMainWindow,
                 onQuitRequested = ::performShutdown
             )
+        }
+
+        @OptIn(ExperimentalComposeUiApi::class)
+        val exceptionHandlerFactory = remember {
+            WindowExceptionHandlerFactory { window ->
+                WindowExceptionHandler { throwable ->
+                    throwable.printStackTrace()
+                    lifecycle.handleFatalUiError(throwable)
+                    runCatching { window.dispose() }
+                    javax.swing.JOptionPane.showMessageDialog(
+                        null,
+                        throwable.localizedMessage ?: throwable::class.simpleName ?: "Unexpected UI error",
+                        "IVIDS Music Error",
+                        javax.swing.JOptionPane.ERROR_MESSAGE
+                    )
+                    runCatching { audioEngine.release() }
+                    exitProcess(1)
+                }
+            }
         }
 
         LaunchedEffect(preferencesRepository) {
@@ -178,17 +206,19 @@ fun main() {
             }
         }
 
-        if (miniPlayerOpen) {
-            KoinContext(context = koin) {
-                DesktopMiniPlayerWindow(
-                    playerViewModel = playerViewModel,
-                    onRestoreMainWindow = ::showMainWindow,
-                    onCloseMiniPlayer = { miniPlayerOpen = false }
-                )
+        @OptIn(ExperimentalComposeUiApi::class)
+        CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides exceptionHandlerFactory) {
+            if (miniPlayerOpen) {
+                KoinContext(context = koin) {
+                    DesktopMiniPlayerWindow(
+                        playerViewModel = playerViewModel,
+                        onRestoreMainWindow = { showMainWindow() },
+                        onCloseMiniPlayer = { miniPlayerOpen = false }
+                    )
+                }
             }
-        }
 
-        Window(
+            Window(
             onCloseRequest = {
                 val shouldExit = lifecycle.shouldExitOnClose(
                     placement = windowState.placement,
@@ -269,6 +299,7 @@ fun main() {
                     onToggleMiniPlayer = { miniPlayerOpen = !miniPlayerOpen }
                 )
             }
+        }
         }
     }
 }

@@ -2,7 +2,6 @@ package com.kenjigames.ividsmusic.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,7 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.focusRestorer
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -163,8 +162,7 @@ internal fun DesktopFloatingSubpageCard(
                     .fillMaxSize()
                     .clip(RoundedCornerShape(24.dp))
                     .focusRequester(cardFocusRequester)
-                    .focusGroup()
-                    .focusRestorer()
+                    .tvFocusGroup()
             ) {
                 BlurredArtworkBackdrop(
                     artworkUrl = artworkUrl,

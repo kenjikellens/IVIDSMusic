@@ -9,7 +9,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,10 +51,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.draw.clip
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -179,8 +177,7 @@ internal fun MobileBottomBar(
                     .fillMaxWidth()
                     .height(64.dp)
                     .padding(horizontal = 4.dp)
-                    .focusGroup()
-                    .focusRestorer(),
+                    .tvFocusGroup(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 items.forEach { entry ->

@@ -2,7 +2,6 @@ package com.kenjigames.ividsmusic.ui.shell
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,12 +32,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.input.pointer.PointerIcon
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,8 +84,7 @@ internal fun DesktopPlayerDeck(
             .height(88.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
-            .focusGroup()
-            .focusRestorer()
+            .tvFocusGroup()
     ) {
         if (track != null) {
             BlurredArtworkBackdrop(

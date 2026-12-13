@@ -3,6 +3,7 @@ package com.kenjigames.ividsmusic.ui.theme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -10,9 +11,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -77,4 +80,17 @@ fun Modifier.tvFocusable(
             }
         }
         .then(if (addFocusableNode) Modifier.focusable(enabled = true) else Modifier)
+}
+
+/**
+ * Groups focusable descendants for keyboard or D-Pad navigation and enables `focusRestorer()`
+ * strictly on TV hardware so Desktop lazy lists never hit lazy-item pin-release race conditions.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+fun Modifier.tvFocusGroup(isTvMode: Boolean? = null): Modifier = composed {
+    if (isTvMode ?: LocalIsTvMode.current) {
+        this.focusGroup().focusRestorer()
+    } else {
+        this.focusGroup()
+    }
 }

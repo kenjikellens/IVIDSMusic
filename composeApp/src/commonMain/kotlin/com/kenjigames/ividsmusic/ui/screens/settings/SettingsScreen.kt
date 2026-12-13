@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.CompareArrows
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -452,43 +452,43 @@ fun SettingsScreen(
         maxWidth = 760.dp,
         modifier = modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp),
-            contentPadding = PaddingValues(
-                top = if (metrics.isCompactMobile) 14.dp else 24.dp,
-                bottom = metrics.contentBottomClearance
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    top = if (metrics.isCompactMobile) 14.dp else 24.dp,
+                    bottom = metrics.contentBottomClearance
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp)
         ) {
-            item(key = "settings_title") {
-                Text(
-                    text = strings["settings"],
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = IvidsColorTokens.ChalkInk,
-                    modifier = Modifier.padding(horizontal = rowHPad, vertical = 8.dp)
-                )
-            }
+            Text(
+                text = strings["settings"],
+                style = MaterialTheme.typography.headlineMedium,
+                color = IvidsColorTokens.ChalkInk,
+                modifier = Modifier.padding(horizontal = rowHPad, vertical = 8.dp)
+            )
 
-            items(settingsItems, key = { it.key }) { spec ->
-                SettingsItemRow(spec = spec, horizontalPadding = rowHPad)
-            }
-
-            item(key = "sec_about") {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = rowHPad, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    Text(
-                        text = strings["about"],
-                        style = MaterialTheme.typography.labelLarge,
-                        color = IvidsColorTokens.SlateMuted
-                    )
-                    Text(
-                        text = "IVIDS Music • v${state.appVersion} • KenjiGames • ISC License",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = IvidsColorTokens.SlateSubtle
-                    )
+            settingsItems.forEach { spec ->
+                key(spec.key) {
+                    SettingsItemRow(spec = spec, horizontalPadding = rowHPad)
                 }
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = rowHPad, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = strings["about"],
+                    style = MaterialTheme.typography.labelLarge,
+                    color = IvidsColorTokens.SlateMuted
+                )
+                Text(
+                    text = "IVIDS Music • v${state.appVersion} • KenjiGames • ISC License",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = IvidsColorTokens.SlateSubtle
+                )
             }
         }
     }
@@ -541,75 +541,67 @@ fun SettingsDetailScreen(
         maxWidth = 760.dp,
         modifier = modifier.fillMaxSize()
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp),
-            contentPadding = PaddingValues(
-                top = if (metrics.isCompactMobile) 14.dp else 24.dp,
-                bottom = metrics.contentBottomClearance
-            )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(
+                    top = if (metrics.isCompactMobile) 14.dp else 24.dp,
+                    bottom = metrics.contentBottomClearance
+                ),
+            verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp)
         ) {
-            item(key = "detail_title") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = rowHPad, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = pageTitle,
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = IvidsColorTokens.ChalkInk,
-                        modifier = Modifier.weight(1f)
-                    )
-                    if (onCollapseSubpage != null) {
-                        IvidsExpandedSubpageCollapseButton(onCollapse = onCollapseSubpage)
-                    }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = rowHPad, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = pageTitle,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.weight(1f)
+                )
+                if (onCollapseSubpage != null) {
+                    IvidsExpandedSubpageCollapseButton(onCollapse = onCollapseSubpage)
                 }
             }
 
             when (section) {
-                SettingsSection.LANGUAGE -> item(key = "radio_language") {
-                    SettingsRadioList(
-                        options = SupportedLanguage.entries.map { lang ->
-                            SettingsOptionSpec(lang, lang.displayName, lang == state.language)
-                        },
-                        horizontalPadding = rowHPad,
-                        onSelect = { lang -> commitAndPop { viewModel.selectLanguage(lang) } }
-                    )
-                }
+                SettingsSection.LANGUAGE -> SettingsRadioList(
+                    options = SupportedLanguage.entries.map { lang ->
+                        SettingsOptionSpec(lang, lang.displayName, lang == state.language)
+                    },
+                    horizontalPadding = rowHPad,
+                    onSelect = { lang -> commitAndPop { viewModel.selectLanguage(lang) } }
+                )
                 SettingsSection.INTERFACE_SCALE -> {
                     val closestScale = UI_SCALE_PRESETS.minByOrNull { abs(it - state.uiScale) } ?: 1.0f
-                    item(key = "radio_scale") {
-                        SettingsRadioList(
-                            options = UI_SCALE_PRESETS.map { preset ->
-                                SettingsOptionSpec(preset, "${(preset * 100).roundToInt()}%", preset == closestScale)
-                            },
-                            horizontalPadding = rowHPad,
-                            onSelect = { preset -> commitAndPop { viewModel.setUiScale(preset) } }
-                        )
-                    }
-                }
-                SettingsSection.AUDIO_QUALITY -> item(key = "radio_quality") {
                     SettingsRadioList(
-                        options = AudioQuality.entries.map { quality ->
-                            SettingsOptionSpec(quality, quality.label, quality == state.defaultQuality)
+                        options = UI_SCALE_PRESETS.map { preset ->
+                            SettingsOptionSpec(preset, "${(preset * 100).roundToInt()}%", preset == closestScale)
                         },
                         horizontalPadding = rowHPad,
-                        onSelect = { quality -> commitAndPop { viewModel.setDefaultDownloadQuality(quality) } }
+                        onSelect = { preset -> commitAndPop { viewModel.setUiScale(preset) } }
                     )
                 }
-                SettingsSection.EQUALIZER -> item(key = "radio_equalizer") {
-                    SettingsRadioList(
-                        options = EqualizerPreset.entries.map { preset ->
-                            SettingsOptionSpec(preset, formatEqualizerLabel(preset, strings), preset == state.equalizerPreset)
-                        },
-                        horizontalPadding = rowHPad,
-                        onSelect = { preset -> commitAndPop { viewModel.setEqualizerPreset(preset) } }
-                    )
-                }
-                SettingsSection.CROSSFADE -> item(key = "radio_crossfade") {
+                SettingsSection.AUDIO_QUALITY -> SettingsRadioList(
+                    options = AudioQuality.entries.map { quality ->
+                        SettingsOptionSpec(quality, quality.label, quality == state.defaultQuality)
+                    },
+                    horizontalPadding = rowHPad,
+                    onSelect = { quality -> commitAndPop { viewModel.setDefaultDownloadQuality(quality) } }
+                )
+                SettingsSection.EQUALIZER -> SettingsRadioList(
+                    options = EqualizerPreset.entries.map { preset ->
+                        SettingsOptionSpec(preset, formatEqualizerLabel(preset, strings), preset == state.equalizerPreset)
+                    },
+                    horizontalPadding = rowHPad,
+                    onSelect = { preset -> commitAndPop { viewModel.setEqualizerPreset(preset) } }
+                )
+                SettingsSection.CROSSFADE -> {
                     val options = listOf(0, 2, 4, 6, 8)
                     SettingsRadioList(
                         options = options.map { sec ->
@@ -620,91 +612,87 @@ fun SettingsDetailScreen(
                         onSelect = { sec -> commitAndPop { viewModel.setCrossfadeSeconds(sec) } }
                     )
                 }
-                SettingsSection.UPDATE_MODE -> item(key = "radio_update_mode") {
-                    SettingsRadioList(
-                        options = UpdateMode.entries.map { mode ->
-                            SettingsOptionSpec(mode, formatUpdateModeLabel(mode, strings), mode == state.updateMode)
-                        },
-                        horizontalPadding = rowHPad,
-                        onSelect = { mode -> commitAndPop { viewModel.setUpdateMode(mode) } }
-                    )
-                }
+                SettingsSection.UPDATE_MODE -> SettingsRadioList(
+                    options = UpdateMode.entries.map { mode ->
+                        SettingsOptionSpec(mode, formatUpdateModeLabel(mode, strings), mode == state.updateMode)
+                    },
+                    horizontalPadding = rowHPad,
+                    onSelect = { mode -> commitAndPop { viewModel.setUpdateMode(mode) } }
+                )
                 SettingsSection.ERROR_LOG -> {
-                    item(key = "error_log_actions") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = rowHPad, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = rowHPad, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IvidsPrimaryButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(AppErrorLog.formatAll(errorEntries)))
+                                viewModel.notifyStatus(strings["copied_to_clipboard"])
+                            },
+                            enabled = errorEntries.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
                         ) {
-                            IvidsPrimaryButton(
-                                onClick = {
-                                    clipboardManager.setText(AnnotatedString(AppErrorLog.formatAll(errorEntries)))
-                                    viewModel.notifyStatus(strings["copied_to_clipboard"])
-                                },
-                                enabled = errorEntries.isNotEmpty(),
-                                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp)
-                            ) {
-                                Icon(Icons.Rounded.ContentCopy, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(16.dp))
-                                Text(strings["copy_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
-                            }
-                            IvidsTonalPill(
-                                onClick = { AppErrorLog.clear() },
-                                enabled = errorEntries.isNotEmpty(),
-                                hoverStyle = IvidsHoverStyle.DESTRUCTIVE,
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
-                            ) {
-                                Text(strings["clear_log"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.DangerCoral)
-                            }
+                            Icon(Icons.Rounded.ContentCopy, null, tint = IvidsColorTokens.ObsidianStage, modifier = Modifier.size(16.dp))
+                            Text(strings["copy_all"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.ObsidianStage)
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        IvidsTonalPill(
+                            onClick = { AppErrorLog.clear() },
+                            enabled = errorEntries.isNotEmpty(),
+                            hoverStyle = IvidsHoverStyle.DESTRUCTIVE,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)
+                        ) {
+                            Text(strings["clear_log"], style = MaterialTheme.typography.labelLarge, color = IvidsColorTokens.DangerCoral)
+                        }
                     }
+                    Spacer(modifier = Modifier.height(6.dp))
                     if (errorEntries.isEmpty()) {
-                        item(key = "error_log_empty") {
-                            Text(
-                                text = strings["error_log_empty"],
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = IvidsColorTokens.SlateMuted,
-                                modifier = Modifier.padding(horizontal = rowHPad, vertical = 14.dp)
-                            )
-                        }
+                        Text(
+                            text = strings["error_log_empty"],
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = IvidsColorTokens.SlateMuted,
+                            modifier = Modifier.padding(horizontal = rowHPad, vertical = 14.dp)
+                        )
                     } else {
-                        items(errorEntries, key = { it.id }) { entry ->
-                            androidx.compose.material3.Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color(0x14FFFFFF),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = rowHPad, vertical = 5.dp)
-                            ) {
-                                Row(
+                        errorEntries.forEach { entry ->
+                            key(entry.id) {
+                                androidx.compose.material3.Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0x14FFFFFF),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
-                                    verticalAlignment = Alignment.Top,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        .padding(horizontal = rowHPad, vertical = 5.dp)
                                 ) {
-                                    SelectionContainer(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = entry.message,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = IvidsColorTokens.ChalkInk
-                                        )
-                                    }
-                                    IvidsIconButton(
-                                        onClick = {
-                                            clipboardManager.setText(AnnotatedString(entry.message))
-                                            viewModel.notifyStatus(strings["copied_to_clipboard"])
-                                        },
-                                        size = 34.dp
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ContentCopy,
-                                            contentDescription = strings["copy"],
-                                            tint = IvidsColorTokens.ChalkInk,
-                                            modifier = Modifier.size(16.dp)
-                                        )
+                                        SelectionContainer(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.message,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = IvidsColorTokens.ChalkInk
+                                            )
+                                        }
+                                        IvidsIconButton(
+                                            onClick = {
+                                                clipboardManager.setText(AnnotatedString(entry.message))
+                                                viewModel.notifyStatus(strings["copied_to_clipboard"])
+                                            },
+                                            size = 34.dp
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ContentCopy,
+                                                contentDescription = strings["copy"],
+                                                tint = IvidsColorTokens.ChalkInk,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
