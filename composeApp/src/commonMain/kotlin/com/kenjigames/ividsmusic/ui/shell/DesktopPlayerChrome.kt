@@ -77,14 +77,17 @@ internal fun DesktopPlayerDeck(
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
-    val isTvMode = LocalLayoutMetrics.current.isTvMode
+    val metrics = LocalLayoutMetrics.current
+    val isTvMode = metrics.isTvMode
     val track = playerState.currentTrack
     val hasPlayable = track != null || playerState.queue.isNotEmpty()
+    val sideOverscan = if (isTvMode) metrics.tvOverscanHorizontal else 0.dp
+    val bottomOverscan = if (isTvMode) metrics.tvOverscanVertical else 0.dp
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(88.dp)
+            .height(if (isTvMode) 76.dp + bottomOverscan else 88.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
             .tvFocusGroup()
@@ -100,12 +103,18 @@ internal fun DesktopPlayerDeck(
         }
 
         Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    start = 20.dp + sideOverscan,
+                    end = 20.dp + sideOverscan,
+                    bottom = bottomOverscan
+                ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
-                modifier = Modifier.weight(0.26f),
+                modifier = Modifier.weight(0.32f),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -226,14 +235,13 @@ internal fun DesktopPlayerDeck(
                     }
                 ),
                 style = TransportBarStyle.DESKTOP_DECK,
-                modifier = Modifier.weight(0.42f)
+                modifier = Modifier.weight(0.38f)
             )
 
             Row(
                 modifier = Modifier
-                    .weight(0.36f)
-                    .widthIn(min = 240.dp)
-                    .padding(end = 18.dp),
+                    .weight(0.30f)
+                    .padding(end = if (isTvMode) 4.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End)
             ) {
@@ -359,7 +367,12 @@ internal fun DesktopPlayerDeck(
                     value = playerState.volume,
                     onValueChange = playerViewModel::setVolume,
                     valueRange = 0f..1f,
-                    modifier = Modifier.widthIn(min = 96.dp, max = 148.dp).fillMaxWidth(0.55f)
+                    modifier = Modifier
+                        .widthIn(
+                            min = if (isTvMode) 68.dp else 96.dp,
+                            max = if (isTvMode) 110.dp else 148.dp
+                        )
+                        .fillMaxWidth(0.55f)
                 )
             }
         }

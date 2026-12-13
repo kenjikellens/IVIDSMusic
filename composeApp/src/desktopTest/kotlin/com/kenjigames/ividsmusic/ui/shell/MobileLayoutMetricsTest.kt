@@ -32,11 +32,11 @@ class MobileLayoutMetricsTest {
         assertFalse(tv.isCompactMobile)
         assertTrue(tv.isTvMode)
         assertFalse(tv.useDesktopPointerStyle)
-        assertEquals(40.dp, tv.screenHorizontalPadding)
-        assertEquals(120.dp, tv.contentBottomClearance)
-        assertEquals(200.dp, tv.cardWidth)
-        assertEquals(28.dp, tv.tvOverscanHorizontal)
-        assertEquals(20.dp, tv.tvOverscanVertical)
+        assertEquals(28.dp, tv.screenHorizontalPadding)
+        assertEquals(96.dp, tv.contentBottomClearance)
+        assertEquals(172.dp, tv.cardWidth)
+        assertEquals(18.dp, tv.tvOverscanHorizontal)
+        assertEquals(10.dp, tv.tvOverscanVertical)
         assertFalse(tv.showTouchPlayFab)
     }
 

@@ -99,11 +99,11 @@ internal fun resolveLayoutMetrics(shellMode: ShellMode): IvidsLayoutMetrics =
         ShellMode.TV -> IvidsLayoutMetrics(
             isCompactMobile = false,
             isTvMode = true,
-            screenHorizontalPadding = 40.dp,
-            contentBottomClearance = 120.dp,
-            cardWidth = 200.dp,
-            tvOverscanHorizontal = 28.dp,
-            tvOverscanVertical = 20.dp,
+            screenHorizontalPadding = 28.dp,
+            contentBottomClearance = 96.dp,
+            cardWidth = 172.dp,
+            tvOverscanHorizontal = 18.dp,
+            tvOverscanVertical = 10.dp,
             showTouchPlayFab = false,
             useDesktopPointerStyle = false
         )
@@ -322,10 +322,6 @@ fun AdaptiveAppShell(
                             .navigationBarsPadding()
                             .displayCutoutPadding()
                             .imePadding()
-                            .padding(
-                                horizontal = layoutMetrics.tvOverscanHorizontal,
-                                vertical = layoutMetrics.tvOverscanVertical
-                            )
                     ) {
                         val isExpandedRail = shellMode == ShellMode.TV || maxWidth >= 880.dp
                         val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)

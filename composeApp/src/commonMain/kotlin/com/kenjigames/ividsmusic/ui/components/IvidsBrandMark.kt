@@ -1,5 +1,6 @@
 package com.kenjigames.ividsmusic.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -10,6 +11,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -37,8 +40,8 @@ enum class IvidsBrandSize(
 }
 
 /**
- * Unified IVIDS Music brand mark pairing the app icon with a matching-height `"IVIDS"` (cyan) + `"MUSIC"` (white)
- * annotated wordmark so both words share identical baseline, font size, and crisp hierarchy.
+ * Unified IVIDS Music brand mark pairing either the crisp vector vinyl disc (in TV mode) or app
+ * icon with a matching-height `"IVIDS"` (cyan) + `"MUSIC"`/`"TV"` wordmark.
  */
 @Composable
 fun IvidsBrandMark(
@@ -54,13 +57,27 @@ fun IvidsBrandMark(
         horizontalArrangement = Arrangement.spacedBy(size.wordmarkGap)
     ) {
         if (showIcon) {
-            Image(
-                painter = painterResource(Res.drawable.ic_ivids_brand),
-                contentDescription = "IVIDS Music",
-                modifier = Modifier
-                    .size(size.iconSize)
-                    .clip(RoundedCornerShape(size.cornerRadius))
-            )
+            if (isTv) {
+                Canvas(modifier = Modifier.size(size.iconSize)) {
+                    val outerRadius = this.size.minDimension / 2f
+                    drawCircle(color = IvidsColorTokens.VinylSurface, radius = outerRadius)
+                    drawCircle(
+                        color = Color(0x33FFFFFF),
+                        radius = outerRadius * 0.78f,
+                        style = Stroke(width = 1.2f)
+                    )
+                    drawCircle(color = IvidsColorTokens.PrimaryCyan, radius = outerRadius * 0.38f)
+                    drawCircle(color = IvidsColorTokens.ObsidianStage, radius = outerRadius * 0.13f)
+                }
+            } else {
+                Image(
+                    painter = painterResource(Res.drawable.ic_ivids_brand),
+                    contentDescription = "IVIDS Music",
+                    modifier = Modifier
+                        .size(size.iconSize)
+                        .clip(RoundedCornerShape(size.cornerRadius))
+                )
+            }
         }
         if (showWordmark) {
             val suffix = if (isTv) "TV" else "MUSIC"

@@ -105,12 +105,11 @@ fun IvidsTheme(
         label = "DynamicAlbumAccent"
     )
     val clampedScale = uiScale.coerceIn(0.75f, 1.50f)
-    val tvAwareScale = if (isTvMode) (clampedScale * 1.08f).coerceIn(0.75f, 1.50f) else clampedScale
     val baseDensity = LocalDensity.current
-    val effectiveDensity = remember(baseDensity, tvAwareScale) {
-        if (abs(tvAwareScale - 1.0f) > 0.01f) {
+    val effectiveDensity = remember(baseDensity, clampedScale) {
+        if (abs(clampedScale - 1.0f) > 0.01f) {
             Density(
-                density = baseDensity.density * tvAwareScale,
+                density = baseDensity.density * clampedScale,
                 fontScale = baseDensity.fontScale
             )
         } else {

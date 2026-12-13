@@ -18,6 +18,7 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.StreamResolver
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -154,7 +155,7 @@ class NativeDownloadManagerTest {
 
         val track = Track(id = "dl_1", title = "Cyan Waves", artist = "Kenji")
         val observedStates = mutableListOf<DownloadState>()
-        val collectorJob = launch {
+        val collectorJob = launch(start = CoroutineStart.UNDISPATCHED) {
             manager.downloads.collect { list ->
                 list.firstOrNull()?.state?.let { observedStates.add(it) }
             }

@@ -432,7 +432,7 @@ fun LivingAlbumHero(
                                 text = subtitle,
                                 style = subtitleStyle,
                                 color = IvidsColorTokens.SlateMuted,
-                                maxLines = if (compact) 1 else 2,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

@@ -89,7 +89,9 @@ class TvModeBehaviorTest {
                 album = "OutRun",
                 durationSeconds = 258
             )
-            val playlists = listOf(Playlist(1L, "Night Drive", "TV mix", listOf(track)))
+            val playlists = listOf(
+                Playlist(id = 1L, title = "Night Drive", description = "TV mix", tracks = listOf(track))
+            )
             val libraryRepo = StubLibraryRepo(track, playlists)
             val discoveryRepo = StubDiscoveryRepo(track)
             val prefsRepo = StubPrefsRepo()

@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -137,103 +138,123 @@ internal fun SidebarNavigationRail(
         )
     }
 
+    val metrics = LocalLayoutMetrics.current
+    val navRowHeight = if (isTv) 38.dp else 44.dp
+
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .width(if (isTv) 248.dp else if (expanded) 236.dp else 78.dp)
+            .width(if (isTv) 228.dp else if (expanded) 236.dp else 78.dp)
             .clipToBounds()
             .background(IvidsColorTokens.AbyssRail)
             .tvFocusGroup(isTvMode = isTv)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = 12.dp + if (isTv) metrics.tvOverscanHorizontal else 0.dp,
+                end = 12.dp,
+                top = 12.dp + if (isTv) metrics.tvOverscanVertical else 0.dp,
+                bottom = 12.dp
+            ),
+            verticalArrangement = Arrangement.spacedBy(if (isTv) 3.dp else 4.dp)
         ) {
-            IvidsBrandMark(
-                size = IvidsBrandSize.COMPACT,
-                isTv = isTv,
-                showWordmark = expanded,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp)
-            )
+            item(key = "brand_header") {
+                IvidsBrandMark(
+                    size = IvidsBrandSize.COMPACT,
+                    isTv = isTv,
+                    showWordmark = expanded || isTv,
+                    modifier = Modifier.padding(
+                        horizontal = 10.dp,
+                        vertical = if (isTv) 8.dp else 12.dp
+                    )
+                )
+                Spacer(modifier = Modifier.height(if (isTv) 4.dp else 6.dp))
+            }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            primaryEntries.forEach { entry ->
+            items(primaryEntries, key = { "nav_primary_${it.labelKey}" }) { entry ->
                 SidebarNavButton(
                     label = strings[entry.labelKey],
                     icon = entry.icon,
                     selected = entry.matcher(currentRoute),
-                    expanded = expanded,
+                    expanded = expanded || isTv,
+                    rowHeight = navRowHeight,
                     onClick = { onSelectRoute(entry.route) }
                 )
             }
 
-            HorizontalDivider(
-                color = IvidsColorTokens.HairlineSubtle,
-                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
-            )
+            item(key = "nav_divider_primary") {
+                HorizontalDivider(
+                    color = IvidsColorTokens.HairlineSubtle,
+                    modifier = Modifier.padding(
+                        vertical = if (isTv) 6.dp else 10.dp,
+                        horizontal = 8.dp
+                    )
+                )
+            }
 
-            utilityEntries.forEach { entry ->
+            items(utilityEntries, key = { "nav_utility_${it.labelKey}" }) { entry ->
                 SidebarNavButton(
                     label = strings[entry.labelKey],
                     icon = entry.icon,
                     selected = entry.matcher(currentRoute),
-                    expanded = expanded,
+                    expanded = expanded || isTv,
+                    rowHeight = navRowHeight,
                     onClick = { onSelectRoute(entry.route) }
                 )
             }
 
             if (expanded || isTv) {
-                HorizontalDivider(
-                    color = IvidsColorTokens.HairlineSubtle,
-                    modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = strings["your_playlists"],
-                        style = MaterialTheme.typography.labelLarge,
-                        color = IvidsColorTokens.SlateMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IvidsIconButton(onClick = onCreatePlaylist, size = 28.dp) {
-                        Icon(
-                            imageVector = Icons.Rounded.Add,
-                            contentDescription = strings["create_playlist"],
-                            tint = IvidsColorTokens.SlateMuted,
-                            modifier = Modifier.size(18.dp)
+                item(key = "nav_playlists_header") {
+                    HorizontalDivider(
+                        color = IvidsColorTokens.HairlineSubtle,
+                        modifier = Modifier.padding(
+                            vertical = if (isTv) 6.dp else 10.dp,
+                            horizontal = 8.dp
                         )
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = strings["your_playlists"],
+                            style = MaterialTheme.typography.labelLarge,
+                            color = IvidsColorTokens.SlateMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IvidsIconButton(onClick = onCreatePlaylist, size = 28.dp) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = strings["create_playlist"],
+                                tint = IvidsColorTokens.SlateMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth().tvFocusGroup(isTvMode = isTv),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
-                    item(key = "sidebar_liked_songs") {
-                        SidebarPlaylistRow(
-                            title = strings["liked_songs"],
-                            subtitle = if (likedCount == 1) strings["track_singular"] else strings.format("tracks_count", "count" to likedCount.toString()),
-                            artworkUrl = null,
-                            isLikedPin = true,
-                            selected = currentRoute is AppRoute.Library,
-                            onClick = onOpenLikedSongs
-                        )
-                    }
-                    items(playlists, key = { "sidebar_pl_${it.id}" }) { pl ->
-                        SidebarPlaylistRow(
-                            title = pl.title,
-                            subtitle = if (pl.tracks.size == 1) strings["track_singular"] else strings.format("tracks_count", "count" to pl.tracks.size.toString()),
-                            artworkUrl = pl.tracks.firstOrNull()?.coverUrl,
-                            isLikedPin = false,
-                            selected = currentRoute is AppRoute.PlaylistDetail && currentRoute.playlistId == pl.id,
-                            onClick = { onOpenPlaylist(pl.id) }
-                        )
-                    }
+                item(key = "sidebar_liked_songs") {
+                    SidebarPlaylistRow(
+                        title = strings["liked_songs"],
+                        subtitle = if (likedCount == 1) strings["track_singular"] else strings.format("tracks_count", "count" to likedCount.toString()),
+                        artworkUrl = null,
+                        isLikedPin = true,
+                        selected = currentRoute is AppRoute.Library,
+                        onClick = onOpenLikedSongs
+                    )
+                }
+                items(playlists, key = { "sidebar_pl_${it.id}" }) { pl ->
+                    SidebarPlaylistRow(
+                        title = pl.title,
+                        subtitle = if (pl.tracks.size == 1) strings["track_singular"] else strings.format("tracks_count", "count" to pl.tracks.size.toString()),
+                        artworkUrl = pl.tracks.firstOrNull()?.coverUrl,
+                        isLikedPin = false,
+                        selected = currentRoute is AppRoute.PlaylistDetail && currentRoute.playlistId == pl.id,
+                        onClick = { onOpenPlaylist(pl.id) }
+                    )
                 }
             }
         }
@@ -342,6 +363,7 @@ private fun SidebarNavButton(
     icon: ImageVector,
     selected: Boolean,
     expanded: Boolean,
+    rowHeight: androidx.compose.ui.unit.Dp = 44.dp,
     onClick: () -> Unit
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -376,10 +398,10 @@ private fun SidebarNavButton(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(rowHeight)
             .clip(RoundedCornerShape(10.dp))
             .pointerHoverIcon(PointerIcon.Hand)
-            .tvFocusable(shape = RoundedCornerShape(10.dp))
+            .tvFocusable(shape = RoundedCornerShape(10.dp), scaleOnFocus = 1.015f, borderWidth = 1.5.dp)
             .hoverable(interactionSource)
             .clickable(
                 interactionSource = interactionSource,
@@ -462,11 +484,14 @@ internal fun DesktopTopBar(
         }
     }
 
+    val topOverscan = if (isTv) LocalLayoutMetrics.current.tvOverscanVertical else 0.dp
+    val endOverscan = if (isTv) LocalLayoutMetrics.current.tvOverscanHorizontal else 0.dp
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(68.dp)
-            .padding(horizontal = 24.dp)
+            .height(if (isTv) 58.dp + topOverscan else 68.dp)
+            .padding(start = 24.dp, end = 24.dp + endOverscan, top = topOverscan)
             .tvFocusGroup()
     ) {
         if (canNavigateBack) {
