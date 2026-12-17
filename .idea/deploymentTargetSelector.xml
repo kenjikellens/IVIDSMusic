@@ -4,10 +4,10 @@
     <selectionStates>
       <SelectionState runConfigName="composeApp">
         <option name="selectionMode" value="DROPDOWN" />
-        <DropdownSelection timestamp="2026-12-13T12:03:35.665321200Z">
+        <DropdownSelection timestamp="2026-12-14T09:06:21.819104100Z">
           <Target type="DEFAULT_BOOT">
             <handle>
-              <DeviceId pluginId="LocalEmulator" identifier="path=C:\Users\kenji\.android\avd\Television_1080p.avd" />
+              <DeviceId pluginId="LocalEmulator" identifier="path=C:\Users\kenji\.android\avd\Medium_Phone.avd" />
             </handle>
           </Target>
         </DropdownSelection>
