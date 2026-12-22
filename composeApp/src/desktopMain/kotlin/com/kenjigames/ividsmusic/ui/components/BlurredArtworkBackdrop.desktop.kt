@@ -34,10 +34,14 @@ private val desktopBlurCache = object : LinkedHashMap<String, ImageBitmap>(DESKT
  * Validates [imageUrl] as HTTP(S) and downloads up to [maxBytes] into memory for Desktop artwork
  * decoding, rethrowing [CancellationException] and returning `null` on HTTP or size violations.
  */
-internal fun fetchBoundedDesktopImageBytes(
+internal suspend fun fetchBoundedDesktopImageBytes(
     imageUrl: String,
     maxBytes: Int = DESKTOP_BLUR_MAX_BYTES
-): ByteArray? {
+): ByteArray? = ArtworkRequests.fetch(imageUrl, maxBytes) {
+    downloadArtwork(imageUrl, maxBytes)
+}
+
+private fun downloadArtwork(imageUrl: String, maxBytes: Int): ByteArray? {
     var currentUrl = imageUrl.trim()
     repeat(4) {
         if (!isValidExternalHttpUrl(currentUrl)) return null

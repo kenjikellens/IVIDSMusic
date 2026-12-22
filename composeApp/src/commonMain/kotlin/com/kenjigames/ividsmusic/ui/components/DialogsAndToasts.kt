@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.kenjigames.ividsmusic.domain.model.Playlist
+import com.kenjigames.ividsmusic.ui.i18n.AppStrings
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
+import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +59,13 @@ data class ToastMessage(
  * Lightweight coordinator emitting non-blocking status toast notifications across all screens.
  */
 @Stable
-class ToastController {
+class ToastController(private val localization: LocalizationManager? = null) {
+    internal val strings get() = localization?.strings?.value ?: AppStrings()
+
+    fun showLocalized(key: String, vararg args: Pair<String, String>) {
+        show(strings.format(key, *args))
+    }
+
     private val _current = MutableStateFlow<ToastMessage?>(null)
     val current: StateFlow<ToastMessage?> = _current.asStateFlow()
     private var seq = 0L

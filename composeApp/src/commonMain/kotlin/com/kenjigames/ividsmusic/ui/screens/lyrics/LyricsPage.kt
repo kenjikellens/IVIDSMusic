@@ -28,9 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,12 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kenjigames.ividsmusic.domain.model.Track
-import com.kenjigames.ividsmusic.domain.model.TrackLyrics
-import com.kenjigames.ividsmusic.domain.model.getOrNull
-import com.kenjigames.ividsmusic.domain.port.LibraryRepository
-import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
-import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsArtworkImage
 import com.kenjigames.ividsmusic.ui.components.IvidsExpandChevronsIcon
@@ -58,10 +50,11 @@ import com.kenjigames.ividsmusic.ui.components.LocalExpandedSubpageCollapse
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.screens.IvidsSubpage
-import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /**
  * Object-oriented Lyrics page implementing [IvidsSubpage] for both Desktop's floating right
@@ -69,10 +62,7 @@ import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
  * Supports live synced-line auto-scroll, click-to-seek, plain text, and instrumental states.
  */
 class LyricsPage(
-    private val trackId: String,
-    private val discoveryRepository: MusicDiscoveryRepository,
-    private val libraryRepository: LibraryRepository,
-    private val richMetadataRepository: RichMetadataRepository,
+    private val viewModel: LyricsViewModel,
     private val playerViewModel: PlayerViewModel,
     private val onArtworkResolved: (String?) -> Unit = {}
 ) : IvidsSubpage {
@@ -84,31 +74,12 @@ class LyricsPage(
     @Composable
     override fun Render(isSidebar: Boolean, modifier: Modifier) {
         val strings = LocalStrings.current
-        val playerState by playerViewModel.uiState.collectAsState()
+        val playerState by playerViewModel.transportState.collectAsState(initial = playerViewModel.uiState.value)
         val onCollapseExpanded = LocalExpandedSubpageCollapse.current
-        val initialSeed = remember(trackId, playerState.currentTrack?.id, playerState.queue.size) {
-            playerState.currentTrack?.takeIf { it.id == trackId }
-                ?: playerState.queue.firstOrNull { it.id == trackId }
-                ?: discoveryRepository.findCachedTrack(trackId)
-        }
-        var track by remember(trackId) { mutableStateOf<Track?>(initialSeed) }
-        var lyricsState by remember(trackId) { mutableStateOf<AsyncFieldState<TrackLyrics>>(AsyncFieldState.Loading) }
-
-        LaunchedEffect(trackId) {
-            lyricsState = AsyncFieldState.Loading
-            val resolved = initialSeed
-                ?: libraryRepository.getTrack(trackId)
-                ?: discoveryRepository.getTrackDetails(trackId).getOrNull()
-            track = resolved
-            onArtworkResolved(resolved?.coverUrl)
-            if (resolved == null) {
-                lyricsState = AsyncFieldState.Empty
-            } else {
-                lyricsState = AsyncFieldLoader.loadValue { richMetadataRepository.getLyrics(resolved).getOrNull() }
-            }
-        }
-
-        val activeTrack = track
+        val state by viewModel.uiState.collectAsState()
+        val activeTrack = state.track
+        val lyricsState = state.lyrics
+        LaunchedEffect(activeTrack?.coverUrl) { onArtworkResolved(activeTrack?.coverUrl) }
         val isActivelyPlaying = activeTrack != null && playerState.currentTrack?.id == activeTrack.id
         val isPlayingNow = isActivelyPlaying && playerState.isPlaying
         val isBufferingNow = isActivelyPlaying && playerState.isBuffering
@@ -232,11 +203,12 @@ class LyricsPage(
 
                             lyrics.syncedLines.isNotEmpty() -> {
                                 val listState = rememberLazyListState()
-                                val activeIndex = if (isActivelyPlaying) {
-                                    lyrics.syncedLines.indexOfLast { it.timeMs <= playerState.positionMs }
-                                } else {
-                                    -1
-                                }
+                                val activeIndex by remember(lyrics, activeTrack?.id, playerViewModel) {
+                                    playerViewModel.uiState.map { state ->
+                                        if (state.currentTrack?.id != activeTrack?.id) -1
+                                        else lyrics.syncedLines.indexOfLast { it.timeMs <= state.positionMs }
+                                    }.distinctUntilChanged()
+                                }.collectAsState(initial = -1)
                                 LaunchedEffect(activeIndex) {
                                     if (activeIndex >= 0) {
                                         listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))

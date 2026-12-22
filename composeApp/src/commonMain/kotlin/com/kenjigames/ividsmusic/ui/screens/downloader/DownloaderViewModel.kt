@@ -10,17 +10,11 @@ import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.platform.PlatformBridge
+import com.kenjigames.ividsmusic.ui.BaseViewModel
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -53,14 +47,7 @@ class DownloaderViewModel(
     private val preferencesRepository: PreferencesRepository,
     private val platformBridge: PlatformBridge,
     private val toastController: ToastController
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(
-        DownloaderUiState(saveDirectoryPath = downloadManager.getSavedDirectoryPath())
-    )
-
-    /** Observable downloader screen state rendered by [DownloaderScreen]. */
-    val uiState: StateFlow<DownloaderUiState> = _uiState.asStateFlow()
+) : BaseViewModel<DownloaderUiState>(DownloaderUiState(saveDirectoryPath = downloadManager.getSavedDirectoryPath())) {
 
     private var userOverrodeQuality = false
 
@@ -73,7 +60,7 @@ class DownloaderViewModel(
      * Updates the YouTube or playlist URL input field.
      */
     fun onUrlChanged(url: String) {
-        _uiState.update { it.copy(urlInput = url, errorMessage = null) }
+        updateState { it.copy(urlInput = url, errorMessage = null) }
     }
 
     /**
@@ -82,24 +69,24 @@ class DownloaderViewModel(
      */
     fun selectQuality(quality: AudioQuality) {
         userOverrodeQuality = true
-        _uiState.update { it.copy(selectedQuality = quality) }
+        updateState { it.copy(selectedQuality = quality) }
     }
 
     /**
      * Fetches preview metadata for the entered YouTube track or playlist URL via [OfflineDownloadManager].
      */
     fun loadPreview() {
-        val url = _uiState.value.urlInput.trim()
+        val url = uiState.value.urlInput.trim()
         if (url.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Please enter a YouTube URL.") }
+            updateState { it.copy(errorMessage = toastController.strings["log_warning_enter_url"]) }
             return
         }
         scope.launch {
-            _uiState.update { it.copy(isLoadingPreview = true, errorMessage = null) }
+            updateState { it.copy(isLoadingPreview = true, errorMessage = null) }
             when (val res = downloadManager.previewUrl(url)) {
                 is AppResult.Success -> {
                     val ids = res.data.map { it.id }.toSet()
-                    _uiState.update {
+                    updateState {
                         it.copy(
                             previewTracks = res.data,
                             selectedPreviewIds = ids,
@@ -109,7 +96,7 @@ class DownloaderViewModel(
                     }
                 }
                 is AppResult.Failure -> {
-                    _uiState.update {
+                    updateState {
                         it.copy(isLoadingPreview = false, errorMessage = res.error.message)
                     }
                 }
@@ -121,7 +108,7 @@ class DownloaderViewModel(
      * Toggles selection of an individual track in the URL preview checklist.
      */
     fun togglePreviewSelection(trackId: String) {
-        _uiState.update { state ->
+        updateState { state ->
             val updated = if (trackId in state.selectedPreviewIds) {
                 state.selectedPreviewIds - trackId
             } else {
@@ -135,7 +122,7 @@ class DownloaderViewModel(
      * Selects or deselects every track currently shown in the preview checklist.
      */
     fun selectAllPreview(selectAll: Boolean) {
-        _uiState.update { state ->
+        updateState { state ->
             val ids = if (selectAll) state.previewTracks.map { it.id }.toSet() else emptySet()
             state.copy(selectedPreviewIds = ids)
         }
@@ -145,7 +132,7 @@ class DownloaderViewModel(
      * Enqueues either the selected preview tracks or the raw URL input at the chosen [AudioQuality].
      */
     fun startDownload() {
-        val state = _uiState.value
+        val state = uiState.value
         val quality = state.selectedQuality
         val url = state.urlInput.trim()
 
@@ -155,17 +142,17 @@ class DownloaderViewModel(
                 selectedTracks.forEach { track ->
                     downloadManager.enqueue(track, quality)
                 }
-                toastController.show("Queued ${selectedTracks.size} tracks (${quality.label})")
+                toastController.showLocalized("toast_bulk", "count" to selectedTracks.size.toString(), "quality" to quality.label)
                 return@launch
             }
             if (url.isEmpty()) {
-                _uiState.update { it.copy(errorMessage = "Please enter a YouTube URL.") }
+                updateState { it.copy(errorMessage = toastController.strings["log_warning_enter_url"]) }
                 return@launch
             }
             when (val res = downloadManager.enqueueUrl(url, quality)) {
-                is AppResult.Success -> toastController.show("Download queued (${quality.label})")
+                is AppResult.Success -> toastController.showLocalized("toast_queued", "quality" to quality.label)
                 is AppResult.Failure -> {
-                    _uiState.update { it.copy(errorMessage = res.error.message) }
+                    updateState { it.copy(errorMessage = res.error.message) }
                     toastController.show(res.error.message, isError = true)
                 }
             }
@@ -177,22 +164,22 @@ class DownloaderViewModel(
      * without downloading audio files until requested.
      */
     fun importAsPlaylist(customTitle: String = "") {
-        val state = _uiState.value
+        val state = uiState.value
         val url = state.urlInput.trim()
         val selected = state.previewTracks.filter { it.id in state.selectedPreviewIds }
         if (selected.isEmpty() && url.isEmpty()) {
-            _uiState.update { it.copy(errorMessage = "Please enter a YouTube URL.") }
+            updateState { it.copy(errorMessage = toastController.strings["log_warning_enter_url"]) }
             return
         }
         scope.launch {
-            _uiState.update { it.copy(isImportingPlaylist = true, errorMessage = null) }
+            updateState { it.copy(isImportingPlaylist = true, errorMessage = null) }
             val tracksToImport = if (selected.isNotEmpty()) {
                 selected
             } else {
                 when (val previewRes = downloadManager.previewUrl(url)) {
                     is AppResult.Success -> previewRes.data
                     is AppResult.Failure -> {
-                        _uiState.update {
+                        updateState {
                             it.copy(isImportingPlaylist = false, errorMessage = previewRes.error.message)
                         }
                         toastController.show(previewRes.error.message, isError = true)
@@ -201,7 +188,7 @@ class DownloaderViewModel(
                 }
             }
             if (tracksToImport.isEmpty()) {
-                _uiState.update { it.copy(isImportingPlaylist = false, errorMessage = "No tracks found") }
+                updateState { it.copy(isImportingPlaylist = false, errorMessage = toastController.strings["preview_no_tracks"]) }
                 return@launch
             }
             val resolvedTitle = customTitle.trim().ifEmpty {
@@ -213,11 +200,11 @@ class DownloaderViewModel(
                     tracksToImport.forEach { track ->
                         libraryRepository.addTrackToPlaylist(created.data.id, track)
                     }
-                    _uiState.update { it.copy(isImportingPlaylist = false) }
+                    updateState { it.copy(isImportingPlaylist = false) }
                     toastController.show("${created.data.title} (${tracksToImport.size})")
                 }
                 is AppResult.Failure -> {
-                    _uiState.update {
+                    updateState {
                         it.copy(isImportingPlaylist = false, errorMessage = created.error.message)
                     }
                     toastController.show(created.error.message, isError = true)
@@ -239,12 +226,12 @@ class DownloaderViewModel(
      * Opens the platform folder chooser (Desktop) and updates [OfflineDownloadManager]'s output path.
      */
     fun browseOutputFolder() {
-        platformBridge.pickDirectory(_uiState.value.saveDirectoryPath) { picked ->
+        platformBridge.pickDirectory(uiState.value.saveDirectoryPath) { picked ->
             if (!picked.isNullOrBlank()) {
                 scope.launch {
                     when (val res = downloadManager.setCustomSaveDirectory(picked)) {
                         is AppResult.Success -> {
-                            toastController.show("Output folder set to $picked")
+                            toastController.showLocalized("toast_folder", "path" to picked)
                             refreshStorageMetrics()
                         }
                         is AppResult.Failure -> toastController.show(res.error.message, isError = true)
@@ -260,7 +247,7 @@ class DownloaderViewModel(
     fun rescanSavedDirectory() {
         scope.launch {
             when (val res = downloadManager.scanSavedDirectory()) {
-                is AppResult.Success -> toastController.show("Scanned ${res.data.size} offline tracks")
+                is AppResult.Success -> toastController.showLocalized("toast_scanned", "count" to res.data.size.toString())
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
             refreshStorageMetrics()
@@ -274,7 +261,7 @@ class DownloaderViewModel(
         scope.launch {
             when (val res = downloadManager.deleteOfflineFile(trackId)) {
                 is AppResult.Success -> {
-                    toastController.show("Deleted offline file")
+                    toastController.showLocalized("toast_removed")
                     refreshStorageMetrics()
                 }
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
@@ -283,19 +270,12 @@ class DownloaderViewModel(
     }
 
     /**
-     * Cancels active coroutines when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
-    }
-
-    /**
      * Recomputes occupied disk space in bytes inside the active saved folder.
      */
     private fun refreshStorageMetrics() {
         scope.launch {
             val bytes = downloadManager.getSavedStorageBytes()
-            _uiState.update { it.copy(storageUsedBytes = bytes) }
+            updateState { it.copy(storageUsedBytes = bytes) }
         }
     }
 
@@ -322,7 +302,7 @@ class DownloaderViewModel(
             ) { downloads, dirPath, savedTracks, prefs ->
                 DownloadObserverSnapshot(downloads, dirPath, savedTracks, prefs.downloadQuality)
             }.collectLatest { snap ->
-                _uiState.update { current ->
+                updateState { current ->
                     current.copy(
                         activeDownloads = snap.downloads,
                         saveDirectoryPath = snap.dirPath,

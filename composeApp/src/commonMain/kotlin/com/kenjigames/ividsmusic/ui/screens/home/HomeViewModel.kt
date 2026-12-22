@@ -12,18 +12,13 @@ import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
+import com.kenjigames.ividsmusic.ui.BaseViewModel
+import com.kenjigames.ividsmusic.ui.DomainInvalidationBus
 import com.kenjigames.ividsmusic.ui.components.TrackDisplayStyle
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -56,16 +51,13 @@ data class HomeUiState(
 class HomeViewModel(
     private val discoveryRepository: MusicDiscoveryRepository,
     private val libraryRepository: LibraryRepository,
-    private val recommendationEngine: RecommendationEngine? = null
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(HomeUiState())
+    private val recommendationEngine: RecommendationEngine? = null,
+    invalidations: DomainInvalidationBus = DomainInvalidationBus()
+) : BaseViewModel<HomeUiState>(HomeUiState()) {
     private var refreshJob: Job? = null
 
-    /** Observable Home discovery state consumed by [HomeScreen]. */
-    val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
-
     init {
+        invalidations.observe(scope) { refresh() }
         observeHistory()
         observeDownloads()
         refresh()
@@ -78,7 +70,7 @@ class HomeViewModel(
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            updateState { it.copy(isLoading = true, errorMessage = null) }
 
             var latestChartTracks: List<Track> = emptyList()
             var chartsErrorMessage: String? = null
@@ -86,7 +78,7 @@ class HomeViewModel(
             val genresJob = launch {
                 val genres = discoveryRepository.getGenres().getOrNull().orEmpty()
                 if (genres.isNotEmpty()) {
-                    _uiState.update { state -> state.copy(genres = genres) }
+                    updateState { state -> state.copy(genres = genres) }
                 }
             }
 
@@ -94,7 +86,7 @@ class HomeViewModel(
                 val tracks = discoveryRepository.getChartTracks(limit = 30).getOrNull().orEmpty()
                 latestChartTracks = tracks
                 if (tracks.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             heroTrack = state.heroTrack ?: tracks.firstOrNull(),
                             topArtists = state.topArtists.ifEmpty { extractTopArtists(tracks) },
@@ -109,7 +101,7 @@ class HomeViewModel(
             val chartArtistsJob = launch {
                 val artists = discoveryRepository.getChartArtists(limit = 12).getOrNull().orEmpty()
                 if (artists.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             topArtists = artists,
                             errorMessage = null
@@ -124,7 +116,7 @@ class HomeViewModel(
                     discoveryRepository.searchAlbums("Hits", limit = 12).getOrNull().orEmpty()
                 }
                 if (resolvedAlbums.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             topAlbums = resolvedAlbums,
                             errorMessage = null
@@ -138,7 +130,7 @@ class HomeViewModel(
                     is AppResult.Success -> {
                         val rows = chartsResult.data.filter { it.tracks.isNotEmpty() }
                         val rowTracks = rows.flatMap { it.tracks }
-                        _uiState.update { state ->
+                        updateState { state ->
                             state.copy(
                                 heroTrack = state.heroTrack ?: rowTracks.firstOrNull(),
                                 genreSections = rows,
@@ -164,7 +156,7 @@ class HomeViewModel(
                 discoveryJobs.forEach { it.cancel() }
             }
 
-            _uiState.update { state ->
+            updateState { state ->
                 val hasContent = state.genreSections.isNotEmpty() ||
                     state.personalizedMix.isNotEmpty() ||
                     state.topArtists.isNotEmpty() ||
@@ -190,7 +182,7 @@ class HomeViewModel(
                 seedMetadataTracks = (liked + history).distinctBy { it.id }
             )
             if (rec is AppResult.Success && rec.data.discoveryMix.isNotEmpty()) {
-                _uiState.update { state ->
+                updateState { state ->
                     state.copy(
                         personalizedMix = rec.data.discoveryMix,
                         heroTrack = rec.data.discoveryMix.firstOrNull() ?: state.heroTrack,
@@ -246,14 +238,14 @@ class HomeViewModel(
      * Dismisses the featured hero banner for the active session without affecting genre rows.
      */
     fun dismissHero() {
-        _uiState.update { it.copy(isHeroDismissed = true) }
+        updateState { it.copy(isHeroDismissed = true) }
     }
 
     /**
      * Removes a track marked Not Interested from visible Home discovery shelves immediately.
      */
     fun hideTrack(trackId: String) {
-        _uiState.update { state ->
+        updateState { state ->
             state.copy(
                 personalizedMix = state.personalizedMix.filterNot { it.id == trackId },
                 genreSections = state.genreSections.map { row ->
@@ -274,14 +266,7 @@ class HomeViewModel(
      */
     fun setTrackDisplayStyle(style: TrackDisplayStyle) {
         if (style == TrackDisplayStyle.QUEUE) return
-        _uiState.update { it.copy(trackDisplayStyle = style) }
-    }
-
-    /**
-     * Cancels active coroutines when the view model scope is disposed.
-     */
-    fun dispose() {
-        scope.cancel()
+        updateState { it.copy(trackDisplayStyle = style) }
     }
 
     /**
@@ -290,7 +275,7 @@ class HomeViewModel(
     private fun observeHistory() {
         scope.launch {
             libraryRepository.observeHistory().collectLatest { entries ->
-                _uiState.update { it.copy(continueListening = entries.map { entry -> entry.track }) }
+                updateState { it.copy(continueListening = entries.map { entry -> entry.track }) }
             }
         }
     }
@@ -301,7 +286,7 @@ class HomeViewModel(
     private fun observeDownloads() {
         scope.launch {
             libraryRepository.observeDownloadedTracks().collectLatest { tracks ->
-                _uiState.update { it.copy(offlineDownloads = tracks) }
+                updateState { it.copy(offlineDownloads = tracks) }
             }
         }
     }

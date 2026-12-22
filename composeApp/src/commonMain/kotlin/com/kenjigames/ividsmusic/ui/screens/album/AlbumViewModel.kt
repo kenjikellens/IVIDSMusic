@@ -3,27 +3,18 @@ package com.kenjigames.ividsmusic.ui.screens.album
 import androidx.compose.runtime.Immutable
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AppResult
+import com.kenjigames.ividsmusic.domain.model.Artist
 import com.kenjigames.ividsmusic.domain.model.MetadataEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
+import com.kenjigames.ividsmusic.ui.MediaDetailViewModel
 import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -33,6 +24,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class AlbumUiState(
     val album: Album? = null,
+    val artistProfile: Artist? = null,
     val tracks: List<Track> = emptyList(),
     val descriptionState: AsyncFieldState<String> = AsyncFieldState.Empty,
     val otherArtistAlbums: List<Album> = emptyList(),
@@ -53,14 +45,9 @@ class AlbumViewModel(
     private val discoveryRepository: MusicDiscoveryRepository,
     private val libraryRepository: LibraryRepository,
     private val richMetadataRepository: RichMetadataRepository? = null,
-    private val localizationManager: LocalizationManager? = null
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(AlbumUiState())
-
-    /** Observable album details and tracklist state. */
-    val uiState: StateFlow<AlbumUiState> = _uiState.asStateFlow()
-
+    private val localizationManager: LocalizationManager? = null,
+    deferFullDetails: Boolean = false
+) : MediaDetailViewModel<AlbumUiState>(AlbumUiState(), deferFullDetails) {
     init {
         observeSavedStatus()
         load()
@@ -71,11 +58,11 @@ class AlbumViewModel(
      */
     fun load() {
         scope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            updateState { it.copy(isLoading = true, errorMessage = null) }
             when (val res = discoveryRepository.getAlbumDetails(albumId)) {
                 is AppResult.Success -> {
                     val details = res.data
-                    _uiState.update {
+                    updateState {
                         it.copy(
                             album = details.album,
                             tracks = details.tracks,
@@ -85,7 +72,7 @@ class AlbumViewModel(
                     }
                     enrichAlbumContext(details.album, details.tracks)
                 }
-                is AppResult.Failure -> _uiState.update {
+                is AppResult.Failure -> updateState {
                     it.copy(isLoading = false, errorMessage = res.error.message)
                 }
             }
@@ -101,7 +88,7 @@ class AlbumViewModel(
         if (repo != null) {
             val lang = localizationManager?.strings?.value?.language?.code ?: "en"
             scope.launch {
-                _uiState.update { it.copy(descriptionState = AsyncFieldState.Loading) }
+                updateState { it.copy(descriptionState = AsyncFieldState.Loading) }
                 val resolved = AsyncFieldLoader.loadText {
                     repo.getDescription(
                         title = album.title,
@@ -110,7 +97,7 @@ class AlbumViewModel(
                         languageCode = lang
                     ).getOrNull()
                 }
-                _uiState.update { it.copy(descriptionState = resolved) }
+                updateState { it.copy(descriptionState = resolved) }
             }
         }
         scope.launch {
@@ -120,6 +107,8 @@ class AlbumViewModel(
             } else {
                 null
             }
+            updateState { it.copy(artistProfile = artistDetails?.artist) }
+            awaitFullDetails()
             val otherAlbums = (artistDetails?.albums.orEmpty().ifEmpty {
                 if (album.artist.isNotBlank()) {
                     discoveryRepository.searchAlbums(album.artist, limit = 12).getOrNull().orEmpty()
@@ -134,7 +123,7 @@ class AlbumViewModel(
                 } else emptyList()
             }).filter { it.id !in albumTrackIds }
 
-            _uiState.update {
+            updateState {
                 it.copy(
                     otherArtistAlbums = otherAlbums,
                     otherArtistTracks = otherTracks
@@ -144,7 +133,7 @@ class AlbumViewModel(
             val relatedRaw = albumTracks.firstOrNull()?.id?.let {
                 discoveryRepository.getRelatedTracks(it, limit = 16).getOrNull()
             }.orEmpty()
-            _uiState.update { state ->
+            updateState { state ->
                 state.copy(
                     relatedTracks = relatedRaw.filter { t ->
                         t.artistId != album.artistId && !t.artist.equals(album.artist, ignoreCase = true)
@@ -160,7 +149,7 @@ class AlbumViewModel(
                 val albums = discoveryRepository.getArtistDetails(peer.id, peer.name).getOrNull()?.albums.orEmpty()
                 peerAlbums += albums
             }
-            _uiState.update { state ->
+            updateState { state ->
                 state.copy(
                     similarAlbums = peerAlbums
                         .distinctBy { it.id }
@@ -175,18 +164,11 @@ class AlbumViewModel(
      * Toggles whether the active album is saved in local SQLite storage.
      */
     fun toggleSaved() {
-        val album = _uiState.value.album ?: return
-        val nextSaved = !_uiState.value.isSaved
+        val album = uiState.value.album ?: return
+        val nextSaved = !uiState.value.isSaved
         scope.launch {
             libraryRepository.setAlbumSaved(album, nextSaved)
         }
-    }
-
-    /**
-     * Cancels active coroutines when leaving the route.
-     */
-    fun dispose() {
-        scope.cancel()
     }
 
     /**
@@ -195,7 +177,7 @@ class AlbumViewModel(
     private fun observeSavedStatus() {
         scope.launch {
             libraryRepository.observeSavedAlbums().collectLatest { saved ->
-                _uiState.update { it.copy(isSaved = saved.any { a -> a.id == albumId }) }
+                updateState { it.copy(isSaved = saved.any { a -> a.id == albumId }) }
             }
         }
     }

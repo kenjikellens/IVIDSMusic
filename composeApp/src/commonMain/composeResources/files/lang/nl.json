@@ -369,5 +369,22 @@
   "tv_search_activate": "Druk op OK om te zoeken",
   "tv_file_picker_unavailable": "Bestandskiezer wordt niet ondersteund op deze TV",
   "tv_menu_actions_hint": "Houd OK ingedrukt of druk op Menu voor opties",
-  "tv_open_stage": "Open TV-afspeelscherm"
+  "tv_open_stage": "Open TV-afspeelscherm",
+  "toast_next": "Hierna: {title}",
+  "toast_queue": "Aan wachtrij toegevoegd: {title}",
+  "toast_reduced": "Minder aanbevelingen zoals {title}",
+  "toast_sleep": "Slaaptimer heeft het afspelen gepauzeerd",
+  "toast_hidden": "{title} verborgen",
+  "toast_downloading": "Downloaden ({quality}): {title}",
+  "toast_added": "Aan afspeellijst toegevoegd",
+  "toast_created": "{title} aangemaakt",
+  "toast_updated": "Afspeellijst bijgewerkt",
+  "toast_deleted": "Afspeellijst verwijderd",
+  "toast_profile": "Profiel opgeslagen",
+  "toast_added_to": "Toegevoegd aan {title}",
+  "toast_bulk": "{count} nummers in wachtrij ({quality})",
+  "toast_queued": "Download in wachtrij ({quality})",
+  "toast_folder": "Uitvoermap ingesteld op {path}",
+  "toast_scanned": "{count} offline nummers gescand",
+  "toast_removed": "Offline bestand verwijderd"
 }

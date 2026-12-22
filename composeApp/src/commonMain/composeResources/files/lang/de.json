@@ -369,5 +369,22 @@
   "tv_search_activate": "OK drücken zum Suchen",
   "tv_file_picker_unavailable": "Dateiauswahl ist auf diesem TV-Gerät nicht verfügbar",
   "tv_menu_actions_hint": "OK halten oder Menü drücken für Optionen",
-  "tv_open_stage": "TV-Wiedergabeansicht öffnen"
+  "tv_open_stage": "TV-Wiedergabeansicht öffnen",
+  "toast_next": "Als Nächstes: {title}",
+  "toast_queue": "Zur Warteschlange hinzugefügt: {title}",
+  "toast_reduced": "Weniger Empfehlungen wie {title}",
+  "toast_sleep": "Schlaftimer hat die Wiedergabe pausiert",
+  "toast_hidden": "{title} ausgeblendet",
+  "toast_downloading": "Download ({quality}): {title}",
+  "toast_added": "Zur Playlist hinzugefügt",
+  "toast_created": "{title} erstellt",
+  "toast_updated": "Playlist aktualisiert",
+  "toast_deleted": "Playlist gelöscht",
+  "toast_profile": "Profil gespeichert",
+  "toast_added_to": "Zu {title} hinzugefügt",
+  "toast_bulk": "{count} Titel in der Warteschlange ({quality})",
+  "toast_queued": "Download eingereiht ({quality})",
+  "toast_folder": "Zielordner: {path}",
+  "toast_scanned": "{count} Offline-Titel gescannt",
+  "toast_removed": "Offline-Datei gelöscht"
 }

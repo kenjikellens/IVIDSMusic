@@ -5,7 +5,6 @@ import com.kenjigames.ividsmusic.data.local.AppStorageDirectories
 import com.kenjigames.ividsmusic.data.local.DataStorePreferencesRepository
 import com.kenjigames.ividsmusic.data.stream.InMemoryStreamTtlCache
 import com.kenjigames.ividsmusic.data.stream.JvmLocalAudioLocator
-import com.kenjigames.ividsmusic.data.stream.NetworkSecurityGuard
 import com.kenjigames.ividsmusic.data.stream.YouTubeMetadataPreviewer
 import com.kenjigames.ividsmusic.data.stream.extractYouTubeVideoId
 import com.kenjigames.ividsmusic.domain.model.AppResult
@@ -18,13 +17,16 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.OfflineDownloadManager
 import com.kenjigames.ividsmusic.domain.port.StreamResolver
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -34,16 +36,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Outcome returned by [AudioTranscoder] when desktop transcoding converts a `.part` stream cleanly.
@@ -94,6 +86,10 @@ class NativeDownloadManager(
     private val scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
+    private val scanner = SavedDirectoryScanner(libraryRepository, clockMs, activeJobs)
+    private val writer = DownloadFileWriter(
+        okHttpClient, ioDispatcher, clockMs, allowPrivateStreamHosts, activeCalls, ::updateItemState
+    )
 
     private val _downloads = MutableStateFlow<List<DownloadItem>>(emptyList())
 
@@ -213,59 +209,7 @@ class NativeDownloadManager(
      * Scans the active `saved/` directory for `.mp3`/`.m4a` files, registers unrecognized tracks, and prunes missing files.
      */
     override suspend fun scanSavedDirectory(): AppResult<List<Track>> = withContext(ioDispatcher) {
-        try {
-            val savedDir = resolveActiveSavedDir()
-            if (!savedDir.exists()) {
-                savedDir.mkdirs()
-            }
-            cleanupStalePartFiles(savedDir)
-
-            val persistedDownloads = libraryRepository.observeDownloadedTracks().first()
-            for (existing in persistedDownloads) {
-                val path = existing.localFilePath
-                val file = path?.let(::File)
-                if (file == null || !file.exists() || !file.isFile || file.length() <= 0L) {
-                    libraryRepository.removeDownloadedTrack(existing.id)
-                }
-            }
-
-            val audioFiles = savedDir.listFiles()
-                ?.filter { it.isFile && it.length() > 0L && isSupportedAudioFile(it.name) }
-                .orEmpty()
-
-            val currentAfterPrune = libraryRepository.observeDownloadedTracks().first()
-            val knownPaths = currentAfterPrune.mapNotNull { it.localFilePath }.toSet()
-            val knownTracks = (currentAfterPrune + libraryRepository.observeLikedTracks().first() + libraryRepository.observeHistory().first().map { it.track })
-                .distinctBy { it.id }
-
-            for (file in audioFiles) {
-                if (file.absolutePath in knownPaths) continue
-                val (artist, title) = parseArtistAndTitle(file.nameWithoutExtension)
-                val matchingRow = knownTracks.firstOrNull { row ->
-                    row.artist.equals(artist, ignoreCase = true) && row.title.equals(title, ignoreCase = true)
-                }
-                val track = matchingRow ?: Track(
-                    id = "local_${sha256Short(file.name)}",
-                    title = title,
-                    artist = artist,
-                    isDownloaded = true,
-                    localFilePath = file.absolutePath,
-                    bitrateKbps = AudioQuality.Q196.kbps,
-                    addedTimestampMs = file.lastModified().takeIf { it > 0L } ?: clockMs()
-                )
-                libraryRepository.markTrackDownloaded(
-                    track = track,
-                    filePath = file.absolutePath,
-                    quality = AudioQuality.fromKbps(track.bitrateKbps ?: AudioQuality.Q196.kbps)
-                )
-            }
-
-            AppResult.Success(libraryRepository.observeDownloadedTracks().first())
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (error: Exception) {
-            AppResult.Failure(DomainError.Storage(error.message ?: "Failed to scan saved directory"))
-        }
+        scanner.scan(::resolveActiveSavedDir)
     }
 
     /**
@@ -402,7 +346,7 @@ class NativeDownloadManager(
 
                 val sourceExtension = resolveContainerExtension(remoteSource.mimeType)
 
-                streamToPartFile(downloadId, remoteSource, partFile)
+                writer.streamToPartFile(downloadId, remoteSource, partFile)
 
                 var finalExtension = sourceExtension
                 var effectiveQuality = remoteSource.quality
@@ -427,7 +371,7 @@ class NativeDownloadManager(
                 }
 
                 val finalFile = resolveTargetAudioFile(savedDir, baseName, finalExtension, track.id)
-                moveAtomically(candidateOutputFile, finalFile)
+                writer.moveAtomically(candidateOutputFile, finalFile)
                 if (candidateOutputFile != partFile && partFile.exists()) {
                     partFile.delete()
                 }
@@ -461,249 +405,6 @@ class NativeDownloadManager(
         activeJobs[downloadId] = job
     }
 
-    /**
-     * Executes [startUrl] with manual SSRF-safe redirect validation up to [MAX_REDIRECTS] hops
-     * using a non-auto-redirecting OkHttp client, updating [activeCalls] for cancellation.
-     */
-    private fun executeWithValidatedRedirects(
-        downloadId: String,
-        startUrl: String,
-        headers: Map<String, String>,
-        extraHeaders: Map<String, String> = emptyMap()
-    ): okhttp3.Response {
-        val noRedirectClient = okHttpClient.newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
-        var currentUri = NetworkSecurityGuard.validateHttpUri(startUrl, allowPrivateHosts = allowPrivateStreamHosts)
-            ?: throw IllegalArgumentException("Invalid download URL scheme or host")
-        val initialHost = currentUri.host?.lowercase().orEmpty()
-        repeat(MAX_REDIRECTS + 1) { hop ->
-            val currentUrl = currentUri.toString()
-            val sameOrigin = currentUri.host?.lowercase().orEmpty() == initialHost
-            val reqBuilder = Request.Builder().url(currentUrl)
-            for ((k, v) in headers) {
-                val cleanName = NetworkSecurityGuard.sanitizeHeaderName(k)
-                if (cleanName.isNotEmpty() && (sameOrigin || !NetworkSecurityGuard.isSensitiveCrossOriginHeader(cleanName))) {
-                    reqBuilder.addHeader(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
-                }
-            }
-            for ((k, v) in extraHeaders) {
-                val cleanName = NetworkSecurityGuard.sanitizeHeaderName(k)
-                if (cleanName.isNotEmpty()) {
-                    reqBuilder.header(cleanName, NetworkSecurityGuard.sanitizeHeaderValue(v))
-                }
-            }
-            val call = noRedirectClient.newCall(reqBuilder.build())
-            activeCalls[downloadId] = call
-            val response = call.execute()
-            if (response.code in REDIRECT_CODES && hop < MAX_REDIRECTS) {
-                val location = response.header("Location")
-                response.close()
-                if (location.isNullOrBlank()) {
-                    throw DownloadHttpException(response.code, "Redirect missing Location header")
-                }
-                val nextUri = NetworkSecurityGuard.validateRedirectTarget(currentUrl, location)
-                    ?: throw IllegalArgumentException("Blocked unsafe download redirect target")
-                currentUri = nextUri
-                return@repeat
-            }
-            return response
-        }
-        throw DownloadHttpException(310, "Too many redirects downloading audio stream")
-    }
-
-    /**
-     * Streams [source] into [partFile] after validating its HTTP(S) URL and sanitizing headers,
-     * automatically switching to bounded 512 KB range chunks for YouTube `googlevideo.com` URLs.
-     */
-    private suspend fun streamToPartFile(
-        downloadId: String,
-        source: StreamSource.RemoteUrl,
-        partFile: File
-    ) = withContext(ioDispatcher) {
-        val validatedUri = NetworkSecurityGuard.validateHttpUri(source.url, allowPrivateHosts = allowPrivateStreamHosts)
-            ?: throw IllegalArgumentException("Invalid download stream URL scheme or host")
-        val safeUrl = validatedUri.toString()
-        if (safeUrl.contains("googlevideo.com", ignoreCase = true)) {
-            streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
-            return@withContext
-        }
-
-        var fallbackToChunked = false
-        executeWithValidatedRedirects(downloadId, safeUrl, source.headers).use { response ->
-            if (response.code == 403) {
-                fallbackToChunked = true
-                return@use
-            }
-            if (!response.isSuccessful) {
-                throw DownloadHttpException(response.code, "HTTP ${response.code} downloading audio stream")
-            }
-            val body = response.body ?: throw IllegalStateException("Empty HTTP body")
-            val totalBytes = body.contentLength().takeIf { it > 0L }
-            var downloadedBytes = 0L
-            var windowBytes = 0L
-            var windowStartMs = clockMs()
-            var lastEmitMs = 0L
-            val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
-
-            body.byteStream().use { input ->
-                FileOutputStream(partFile, false).use { output ->
-                    while (true) {
-                        ensureActive()
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloadedBytes += read
-                        windowBytes += read
-
-                        val now = clockMs()
-                        val elapsedWindowMs = (now - windowStartMs).coerceAtLeast(1L)
-                        if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS || (totalBytes != null && downloadedBytes >= totalBytes)) {
-                            val bytesPerSec = (windowBytes * 1_000L) / elapsedWindowMs
-                            val progress = if (totalBytes != null) {
-                                (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                            updateItemState(
-                                downloadId,
-                                DownloadState.Downloading(
-                                    progress = progress,
-                                    bytesPerSec = bytesPerSec,
-                                    downloadedBytes = downloadedBytes,
-                                    totalBytes = totalBytes
-                                )
-                            )
-                            lastEmitMs = now
-                            if (elapsedWindowMs >= SPEED_WINDOW_RESET_MS) {
-                                windowBytes = 0L
-                                windowStartMs = now
-                            }
-                        }
-                    }
-                    output.flush()
-                }
-            }
-
-            if (!partFile.exists() || partFile.length() <= 0L) {
-                throw IllegalStateException("Downloaded audio file is empty")
-            }
-        }
-        if (fallbackToChunked) {
-            streamChunkedRangesToPartFile(downloadId, source.copy(url = safeUrl), partFile)
-        }
-    }
-
-    /**
-     * Downloads [source] in sequential 512 KB bounded `Range` chunks so YouTube `rqh=1` CDNs never reject with HTTP 403.
-     */
-    private suspend fun streamChunkedRangesToPartFile(
-        downloadId: String,
-        source: StreamSource.RemoteUrl,
-        partFile: File
-    ) = withContext(ioDispatcher) {
-        var cursor = 0L
-        var totalBytes: Long? = null
-        var windowBytes = 0L
-        var windowStartMs = clockMs()
-        var lastEmitMs = 0L
-        val buffer = ByteArray(DEFAULT_BUFFER_BYTES)
-
-        FileOutputStream(partFile, false).use { output ->
-            while (totalBytes == null || cursor < totalBytes) {
-                ensureActive()
-                val chunkEnd = totalBytes?.let { minOf(it - 1L, cursor + RANGE_CHUNK_BYTES - 1L) }
-                    ?: (cursor + RANGE_CHUNK_BYTES - 1L)
-                val rangeHeaders = mapOf(
-                    "User-Agent" to DEFAULT_DOWNLOAD_USER_AGENT,
-                    "Range" to "bytes=$cursor-$chunkEnd"
-                )
-                var chunkReadBytes = 0L
-                var isFullResponse = false
-                executeWithValidatedRedirects(downloadId, source.url, source.headers, rangeHeaders).use { response ->
-                    if (!response.isSuccessful) {
-                        throw DownloadHttpException(response.code, "HTTP ${response.code} downloading audio chunk")
-                    }
-                    isFullResponse = (response.code == 200)
-                    if (totalBytes == null) {
-                        val contentRange = response.header("Content-Range")
-                        val parsedTotal = contentRange
-                            ?.substringAfter('/', "")
-                            ?.trim()
-                            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }
-                            ?.toLongOrNull()
-                        totalBytes = parsedTotal ?: if (isFullResponse) {
-                            response.body?.contentLength()?.takeIf { it > 0L }
-                        } else {
-                            null
-                        }
-                    }
-                    val body = response.body ?: throw IllegalStateException("Empty HTTP chunk body")
-                    body.byteStream().use { input ->
-                        while (true) {
-                            ensureActive()
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            chunkReadBytes += read
-                            cursor += read
-                            windowBytes += read
-
-                            val now = clockMs()
-                            val elapsedWindowMs = (now - windowStartMs).coerceAtLeast(1L)
-                            val knownTotal = totalBytes
-                            if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS || (knownTotal != null && cursor >= knownTotal)) {
-                                val bytesPerSec = (windowBytes * 1_000L) / elapsedWindowMs
-                                val progress = if (knownTotal != null && knownTotal > 0L) {
-                                    (cursor.toFloat() / knownTotal.toFloat()).coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
-                                updateItemState(
-                                    downloadId,
-                                    DownloadState.Downloading(
-                                        progress = progress,
-                                        bytesPerSec = bytesPerSec,
-                                        downloadedBytes = cursor,
-                                        totalBytes = knownTotal
-                                    )
-                                )
-                                lastEmitMs = now
-                                if (elapsedWindowMs >= SPEED_WINDOW_RESET_MS) {
-                                    windowBytes = 0L
-                                    windowStartMs = now
-                                }
-                            }
-                        }
-                    }
-                }
-                if (chunkReadBytes <= 0L || isFullResponse) break
-                if (totalBytes == null && chunkReadBytes < RANGE_CHUNK_BYTES) break
-            }
-            output.flush()
-        }
-
-        if (!partFile.exists() || partFile.length() <= 0L) {
-            throw IllegalStateException("Downloaded audio file is empty")
-        }
-    }
-
-    private fun moveAtomically(source: File, target: File) {
-        val sourcePath = source.toPath()
-        val targetPath = target.toPath()
-        try {
-            Files.move(
-                sourcePath,
-                targetPath,
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(sourcePath, targetPath, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
     private suspend fun resolveActiveSavedDir(): File {
         val custom = preferencesRepository.getCustomSaveDirectory()
         val effectivePath = if (!custom.isNullOrBlank()) custom else directories.savedDir
@@ -721,28 +422,6 @@ class NativeDownloadManager(
         }
     }
 
-    private fun isSupportedAudioFile(filename: String): Boolean {
-        val lower = filename.lowercase()
-        return lower.endsWith(".m4a") || lower.endsWith(".mp3")
-    }
-
-    private fun parseArtistAndTitle(nameWithoutExtension: String): Pair<String, String> {
-        val parts = nameWithoutExtension.split(" - ", limit = 2)
-        return if (parts.size == 2) {
-            parts[0].trim().ifEmpty { "Unknown Artist" } to parts[1].trim().ifEmpty { nameWithoutExtension }
-        } else {
-            "Unknown Artist" to nameWithoutExtension.trim().ifEmpty { "Unknown Title" }
-        }
-    }
-
-    private fun sha256Short(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray())
-        return digest.take(8).joinToString("") { byte -> "%02x".format(byte) }
-    }
-
-    /**
-     * Maps upstream audio MIME type onto an accurate container extension for local `.part` staging and transcoding.
-     */
     private fun resolveContainerExtension(mimeType: String): String {
         val lower = mimeType.lowercase()
         return when {
@@ -770,21 +449,6 @@ class NativeDownloadManager(
             .firstOrNull { it.localFilePath == candidate.absolutePath }
         if (existingOwnerMatches == null || existingOwnerMatches.id == trackId) return candidate
         return File(savedDir, "$baseName [${sha256Short(trackId)}].$extension")
-    }
-
-    /**
-     * Removes orphaned `.part` staging files inside [savedDir] that have no active in-flight download job.
-     */
-    private fun cleanupStalePartFiles(savedDir: File) {
-        val activeIds = activeJobs.keys.toSet()
-        savedDir.listFiles { file ->
-            file.isFile && file.name.endsWith(".part", ignoreCase = true)
-        }?.forEach { stale ->
-            val referencedByActive = activeIds.any { id -> stale.name.contains(".$id.part") }
-            if (!referencedByActive) {
-                stale.delete()
-            }
-        }
     }
 
     /**
@@ -823,16 +487,4 @@ class NativeDownloadManager(
         target.delete()
     }
 
-    private class DownloadHttpException(val statusCode: Int, message: String) : Exception(message)
-
-    companion object {
-        private const val MAX_REDIRECTS = 5
-        private val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
-        private const val DEFAULT_BUFFER_BYTES = 16 * 1024
-        private const val RANGE_CHUNK_BYTES = 524_288L
-        private const val PROGRESS_EMIT_INTERVAL_MS = 120L
-        private const val SPEED_WINDOW_RESET_MS = 1_000L
-        private const val DEFAULT_DOWNLOAD_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36"
-    }
 }

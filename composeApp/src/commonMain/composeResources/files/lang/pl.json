@@ -369,5 +369,22 @@
   "tv_search_activate": "Naciśnij OK, aby wyszukać",
   "tv_file_picker_unavailable": "Wybór plików jest niedostępny na tym telewizorze",
   "tv_menu_actions_hint": "Przytrzymaj OK lub naciśnij Menu, aby zobaczyć opcje",
-  "tv_open_stage": "Otwórz ekran odtwarzacza TV"
+  "tv_open_stage": "Otwórz ekran odtwarzacza TV",
+  "toast_next": "Następny utwór: {title}",
+  "toast_queue": "Dodano do kolejki: {title}",
+  "toast_reduced": "Mniej rekomendacji podobnych do {title}",
+  "toast_sleep": "Wyłącznik czasowy wstrzymał odtwarzanie",
+  "toast_hidden": "Ukryto {title}",
+  "toast_downloading": "Pobieranie ({quality}): {title}",
+  "toast_added": "Dodano do playlisty",
+  "toast_created": "Utworzono {title}",
+  "toast_updated": "Zaktualizowano playlistę",
+  "toast_deleted": "Usunięto playlistę",
+  "toast_profile": "Zapisano profil",
+  "toast_added_to": "Dodano do {title}",
+  "toast_bulk": "Utwory w kolejce: {count} ({quality})",
+  "toast_queued": "Pobieranie w kolejce ({quality})",
+  "toast_folder": "Folder docelowy: {path}",
+  "toast_scanned": "Przeskanowane utwory offline: {count}",
+  "toast_removed": "Usunięto plik offline"
 }

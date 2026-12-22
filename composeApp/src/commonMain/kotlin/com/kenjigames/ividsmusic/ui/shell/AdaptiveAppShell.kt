@@ -58,7 +58,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
@@ -78,6 +77,7 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
+import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 
 /** Outcome of evaluating a horizontal drag gesture on MiniPlayerBar or cover artwork. */
 internal enum class HorizontalSwipeAction { NONE, SKIP_NEXT, SKIP_PREVIOUS }
@@ -311,22 +311,15 @@ fun AdaptiveAppShell(
                     val backStack by navigator.backStack.collectAsState()
                     val navigationSeq by navigator.navigationSeq.collectAsState()
                     val activeSubpage = currentRoute.takeIf { it.isSubpage }
-                    val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
+
                     val companionCoordinator = remember { ContextualSidebarCoordinator() }
                     SideEffect { companionCoordinator.syncOwnerRoute(currentRoute) }
                     val companionTarget by companionCoordinator.companionTarget.collectAsState()
-                    var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
-                    var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
+                    var layout by remember { mutableStateOf(DesktopSubpageLayoutController()) }
                     val railFocusRequester = remember { FocusRequester() }
                     val contentFocusRequester = remember { FocusRequester() }
                     val deckFocusRequester = remember { FocusRequester() }
-                    val subpageExpanded = when {
-                        activeSubpage == null -> false
-                        userExpandedSeq == navigationSeq -> true
-                        userCollapsedSeq == navigationSeq -> false
-                        else -> (activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop) ||
-                            (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
-                    }
+                    val subpageExpanded = layout.isExpanded(activeSubpage, navigationSeq)
 
                     BoxWithConstraints(
                         modifier = Modifier
@@ -336,14 +329,12 @@ fun AdaptiveAppShell(
                             .displayCutoutPadding()
                             .imePadding()
                     ) {
-                        val isExpandedRail = maxWidth >= 880.dp
-                        val subpageSheetWidth = (maxWidth * 0.38f).coerceIn(360.dp, 460.dp)
+                        val isExpandedRail = layout.expandedRail(maxWidth)
+                        val subpageSheetWidth = layout.sheetWidth(maxWidth)
                         val showDockedSubpage = activeSubpage != null && !subpageExpanded
-                        val showLoopCompanion = activeSubpage != null &&
-                            subpageExpanded &&
-                            maxWidth >= 1000.dp &&
-                            companionTarget != null &&
-                            subpagePreviewContent != null
+                        val showLoopCompanion = layout.showCompanion(
+                            maxWidth, subpageExpanded, companionTarget != null, subpagePreviewContent != null
+                        )
 
                         Column(modifier = Modifier.fillMaxSize()) {
                             Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -404,8 +395,7 @@ fun AdaptiveAppShell(
                                             if (activeSubpage != null && subpageExpanded) {
                                                 CompositionLocalProvider(
                                                     LocalExpandedSubpageCollapse provides {
-                                                        userCollapsedSeq = navigationSeq
-                                                        userExpandedSeq = null
+                                                        layout = layout.collapse(navigationSeq)
                                                     },
                                                     LocalContextualSidebarCoordinator provides companionCoordinator
                                                 ) {
@@ -425,8 +415,7 @@ fun AdaptiveAppShell(
                                                                             is AppRoute.Lyrics -> r.copy(preferSidebarOnDesktop = false)
                                                                             else -> r
                                                                         }
-                                                                        userCollapsedSeq = null
-                                                                        userExpandedSeq = navigationSeq + 1L
+                                                                        layout = layout.expandNext(navigationSeq)
                                                                         navigator.navigateTo(nextRoute)
                                                                     },
                                                                     { companionCoordinator.dismiss() }
@@ -438,17 +427,7 @@ fun AdaptiveAppShell(
                                                     }
                                                 }
                                             } else {
-                                                val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
-                                                val backdropRoute = if (
-                                                    activeSubpage is AppRoute.Lyrics &&
-                                                    previousRoute != null &&
-                                                    previousRoute.isSubpage &&
-                                                    previousRoute !is AppRoute.Lyrics
-                                                ) {
-                                                    previousRoute
-                                                } else {
-                                                    baseRoute
-                                                }
+                                                val backdropRoute = layout.backdrop(activeSubpage, backStack)
                                                 content(backdropRoute, shellMode)
                                             }
                                         }
@@ -467,14 +446,12 @@ fun AdaptiveAppShell(
                                                     subpageSheetWidth,
                                                     { navigator.navigateBack() },
                                                     {
-                                                        userExpandedSeq = navigationSeq
-                                                        userCollapsedSeq = null
+                                                        layout = layout.expand(navigationSeq)
                                                     },
                                                     {
                                                         val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
                                                         if (route is AppRoute.Lyrics && previousRoute is AppRoute.SongDetail) {
-                                                            userExpandedSeq = null
-                                                            userCollapsedSeq = null
+                                                            layout = DesktopSubpageLayoutController()
                                                             navigator.navigateBack()
                                                         } else {
                                                             navigator.closeSubpages()
@@ -486,8 +463,7 @@ fun AdaptiveAppShell(
                                                     sheetWidth = subpageSheetWidth,
                                                     onBack = { navigator.navigateBack() },
                                                     onExpand = {
-                                                        userExpandedSeq = navigationSeq
-                                                        userCollapsedSeq = null
+                                                        layout = layout.expand(navigationSeq)
                                                     },
                                                     onClose = { navigator.closeSubpages() }
                                                 ) {
@@ -532,8 +508,7 @@ fun AdaptiveAppShell(
                                         )
                                         return@DesktopPlayerHost
                                     }
-                                    userCollapsedSeq = null
-                                    userExpandedSeq = null
+                                    layout = DesktopSubpageLayoutController()
                                     navigator.navigateTo(AppRoute.SongDetail(id, preferSidebarOnDesktop = true))
                                 },
                                 onOpenLyrics = { id ->
@@ -547,8 +522,7 @@ fun AdaptiveAppShell(
                                         )
                                         return@DesktopPlayerHost
                                     }
-                                    userCollapsedSeq = null
-                                    userExpandedSeq = null
+                                    layout = DesktopSubpageLayoutController()
                                     navigator.navigateTo(AppRoute.Lyrics(id, preferSidebarOnDesktop = true))
                                 }
                             )
@@ -605,33 +579,13 @@ private fun TvShellHost(
     val backStack by navigator.backStack.collectAsState()
     val navigationSeq by navigator.navigationSeq.collectAsState()
     val activeSubpage = currentRoute.takeIf { it.isSubpage }
-    val baseRoute = backStack.lastOrNull { !it.isSubpage } ?: AppRoute.Home
-    var userCollapsedSeq by remember { mutableStateOf<Long?>(null) }
-    var userExpandedSeq by remember { mutableStateOf<Long?>(null) }
+
+    var layout by remember { mutableStateOf(DesktopSubpageLayoutController()) }
     val railFocusRequester = remember { FocusRequester() }
     val contentFocusRequester = remember { FocusRequester() }
-    val subpageExpanded = when {
-        activeSubpage == null -> false
-        userExpandedSeq == navigationSeq -> true
-        userCollapsedSeq == navigationSeq -> false
-        else -> (activeSubpage is AppRoute.SongDetail && !activeSubpage.preferSidebarOnDesktop) ||
-            (activeSubpage is AppRoute.Lyrics && !activeSubpage.preferSidebarOnDesktop)
-    }
+    val subpageExpanded = layout.isExpanded(activeSubpage, navigationSeq)
 
-    val livePlayerState by playerViewModel.uiState.collectAsState()
-    val tvStatusState = remember(
-        livePlayerState.currentTrack,
-        livePlayerState.isPlaying,
-        livePlayerState.isBuffering,
-        livePlayerState.isResolving
-    ) {
-        PlayerUiState(
-            currentTrack = livePlayerState.currentTrack,
-            isPlaying = livePlayerState.isPlaying,
-            isBuffering = livePlayerState.isBuffering,
-            isResolving = livePlayerState.isResolving
-        )
-    }
+    val tvStatusState by playerViewModel.transportState.collectAsState(initial = playerViewModel.uiState.value)
 
     LaunchedEffect(playerViewModel) {
         playerViewModel.playbackStartedEvents.collect {
@@ -652,28 +606,13 @@ private fun TvShellHost(
             .imePadding()
     ) {
         val showDockedSubpage = activeSubpage != null && !subpageExpanded
-        val subpageSheetWidth = (maxWidth * 0.40f).coerceIn(360.dp, 460.dp)
+        val subpageSheetWidth = layout.sheetWidth(maxWidth, tv = true)
         val effectiveBack = if (showDockedSubpage) {
             backStack.count { !it.isSubpage } > 1
         } else {
             canNavigateBack
         }
-        val renderedRoute = when {
-            activeSubpage != null && subpageExpanded -> activeSubpage
-            activeSubpage == null -> currentRoute
-            else -> {
-                val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
-                if (activeSubpage is AppRoute.Lyrics &&
-                    previousRoute != null &&
-                    previousRoute.isSubpage &&
-                    previousRoute !is AppRoute.Lyrics
-                ) {
-                    previousRoute
-                } else {
-                    baseRoute
-                }
-            }
-        }
+        val renderedRoute = if (showDockedSubpage) layout.backdrop(activeSubpage, backStack) else currentRoute
         val isHomeBackdrop = renderedRoute is AppRoute.Home
 
         Box(
@@ -707,8 +646,7 @@ private fun TvShellHost(
                     if (activeSubpage != null && subpageExpanded) {
                         CompositionLocalProvider(
                             LocalExpandedSubpageCollapse provides {
-                                userCollapsedSeq = navigationSeq
-                                userExpandedSeq = null
+                                layout = layout.collapse(navigationSeq)
                             }
                         ) {
                             content(activeSubpage, ShellMode.TV)
@@ -742,14 +680,12 @@ private fun TvShellHost(
                             subpageSheetWidth,
                             { navigator.navigateBack() },
                             {
-                                userExpandedSeq = navigationSeq
-                                userCollapsedSeq = null
+                                layout = layout.expand(navigationSeq)
                             },
                             {
                                 val previousRoute = backStack.getOrNull(backStack.lastIndex - 1)
                                 if (route is AppRoute.Lyrics && previousRoute is AppRoute.SongDetail) {
-                                    userExpandedSeq = null
-                                    userCollapsedSeq = null
+                                    layout = DesktopSubpageLayoutController()
                                     navigator.navigateBack()
                                 } else {
                                     navigator.closeSubpages()
@@ -761,8 +697,7 @@ private fun TvShellHost(
                             sheetWidth = subpageSheetWidth,
                             onBack = { navigator.navigateBack() },
                             onExpand = {
-                                userExpandedSeq = navigationSeq
-                                userCollapsedSeq = null
+                                layout = layout.expand(navigationSeq)
                             },
                             onClose = { navigator.closeSubpages() }
                         ) {

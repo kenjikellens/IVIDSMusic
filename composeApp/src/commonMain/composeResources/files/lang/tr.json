@@ -369,5 +369,22 @@
   "tv_search_activate": "Arama yapmak için Tamam tuşuna basın",
   "tv_file_picker_unavailable": "Bu TV cihazında dosya seçici kullanılamıyor",
   "tv_menu_actions_hint": "Seçenekler için Tamam tuşuna basılı tutun veya Menüye basın",
-  "tv_open_stage": "TV Oynatıcı Ekranını Aç"
+  "tv_open_stage": "TV Oynatıcı Ekranını Aç",
+  "toast_next": "Sıradaki: {title}",
+  "toast_queue": "Sıraya eklendi: {title}",
+  "toast_reduced": "{title} benzeri öneriler azaltıldı",
+  "toast_sleep": "Uyku zamanlayıcısı oynatmayı duraklattı",
+  "toast_hidden": "{title} gizlendi",
+  "toast_downloading": "İndiriliyor ({quality}): {title}",
+  "toast_added": "Çalma listesine eklendi",
+  "toast_created": "{title} oluşturuldu",
+  "toast_updated": "Çalma listesi güncellendi",
+  "toast_deleted": "Çalma listesi silindi",
+  "toast_profile": "Profil kaydedildi",
+  "toast_added_to": "{title} listesine eklendi",
+  "toast_bulk": "{count} parça sıraya alındı ({quality})",
+  "toast_queued": "İndirme sıraya alındı ({quality})",
+  "toast_folder": "Hedef klasör: {path}",
+  "toast_scanned": "{count} çevrimdışı parça tarandı",
+  "toast_removed": "Çevrimdışı dosya silindi"
 }

@@ -10,15 +10,10 @@ import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import com.kenjigames.ividsmusic.ui.BaseViewModel
+import com.kenjigames.ividsmusic.ui.DomainInvalidation
+import com.kenjigames.ividsmusic.ui.DomainInvalidationBus
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -51,15 +46,12 @@ data class RecommendedUiState(
 class RecommendedViewModel(
     private val recommendationEngine: RecommendationEngine,
     private val scoreRepository: ScoreRepository,
-    private val libraryRepository: LibraryRepository
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(RecommendedUiState())
-
-    /** Observable personalized recommendation feed consumed by [RecommendedScreen]. */
-    val uiState: StateFlow<RecommendedUiState> = _uiState.asStateFlow()
+    private val libraryRepository: LibraryRepository,
+    invalidations: DomainInvalidationBus = DomainInvalidationBus()
+) : BaseViewModel<RecommendedUiState>(RecommendedUiState()) {
 
     init {
+        invalidations.observe(scope) { if (it == DomainInvalidation.SCORES) refresh() }
         refresh()
     }
 
@@ -67,8 +59,8 @@ class RecommendedViewModel(
      * Switches the active [RecommendationEraFilter] and refreshes personalized recommendations.
      */
     fun selectEraFilter(filter: RecommendationEraFilter) {
-        if (_uiState.value.selectedEraFilter == filter) return
-        _uiState.update { it.copy(selectedEraFilter = filter) }
+        if (uiState.value.selectedEraFilter == filter) return
+        updateState { it.copy(selectedEraFilter = filter) }
         refresh()
     }
 
@@ -76,7 +68,7 @@ class RecommendedViewModel(
      * Immediately removes a track marked Not Interested from all rendered For You sections.
      */
     fun hideTrack(trackId: String) {
-        _uiState.update { state ->
+        updateState { state ->
             state.copy(
                 feed = state.feed.copy(
                     discoveryMix = state.feed.discoveryMix.filterNot { it.id == trackId },
@@ -93,8 +85,8 @@ class RecommendedViewModel(
      */
     fun refresh() {
         scope.launch {
-            val activeEra = _uiState.value.selectedEraFilter
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            val activeEra = uiState.value.selectedEraFilter
+            updateState { it.copy(isLoading = true, errorMessage = null) }
             val scores = scoreRepository.getAllScores()
                 .filter { it.score > 0 && (it.entityType == ScoreEntityType.GENRE || it.entityType == ScoreEntityType.ARTIST) }
                 .sortedByDescending { it.score }
@@ -114,7 +106,7 @@ class RecommendedViewModel(
                     eraFilter = activeEra
                 )
             ) {
-                is AppResult.Success -> _uiState.update {
+                is AppResult.Success -> updateState {
                     it.copy(
                         feed = res.data,
                         topInterests = scores,
@@ -124,7 +116,7 @@ class RecommendedViewModel(
                         errorMessage = null
                     )
                 }
-                is AppResult.Failure -> _uiState.update {
+                is AppResult.Failure -> updateState {
                     it.copy(
                         topInterests = scores,
                         likedIds = likedIds,
@@ -135,12 +127,5 @@ class RecommendedViewModel(
                 }
             }
         }
-    }
-
-    /**
-     * Cancels active recommendation computations when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
     }
 }

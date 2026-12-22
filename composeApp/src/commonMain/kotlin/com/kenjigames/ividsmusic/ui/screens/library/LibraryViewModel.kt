@@ -9,17 +9,10 @@ import com.kenjigames.ividsmusic.domain.model.Playlist
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.TrackSortOption
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
+import com.kenjigames.ividsmusic.ui.BaseViewModel
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -110,12 +103,7 @@ data class LibraryUiState(
 class LibraryViewModel(
     private val libraryRepository: LibraryRepository,
     private val toastController: ToastController
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(LibraryUiState())
-
-    /** Observable library UI state consumed by [LibraryScreen]. */
-    val uiState: StateFlow<LibraryUiState> = _uiState.asStateFlow()
+) : BaseViewModel<LibraryUiState>(LibraryUiState()) {
 
     init {
         observeLibraryCollections()
@@ -125,52 +113,52 @@ class LibraryViewModel(
      * Switches the active [LibraryTab] (`LIKED_SONGS`, `SAVED_ALBUMS`, or `PLAYLISTS`).
      */
     fun selectTab(tab: LibraryTab) {
-        _uiState.update { it.copy(selectedTab = tab) }
+        updateState { it.copy(selectedTab = tab) }
     }
 
     /**
      * Updates the real-time client-side library search query.
      */
     fun onSearchQueryChanged(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
+        updateState { it.copy(searchQuery = query) }
     }
 
     /**
      * Changes the active [TrackSortOption] used for Liked Songs ordering.
      */
     fun setSortOption(option: TrackSortOption) {
-        _uiState.update { it.copy(sortOption = option) }
+        updateState { it.copy(sortOption = option) }
     }
 
     /**
      * Toggles whether Liked Songs only displays tracks downloaded for offline playback.
      */
     fun toggleOfflineOnly() {
-        _uiState.update { it.copy(offlineOnly = !it.offlineOnly) }
+        updateState { it.copy(offlineOnly = !it.offlineOnly) }
     }
 
     /**
      * Explicitly enables or disables the downloaded-only filter on Liked Songs.
      */
     fun setOfflineOnly(enabled: Boolean) {
-        _uiState.update { it.copy(offlineOnly = enabled) }
+        updateState { it.copy(offlineOnly = enabled) }
     }
 
     /**
      * Shows or hides the Create Playlist modal dialog.
      */
     fun setCreatePlaylistDialogVisible(visible: Boolean) {
-        _uiState.update { it.copy(isCreatePlaylistOpen = visible) }
+        updateState { it.copy(isCreatePlaylistOpen = visible) }
     }
 
     /**
      * Creates a new custom playlist with [title] and [description] in [LibraryRepository].
      */
     fun createPlaylist(title: String, description: String) {
-        _uiState.update { it.copy(isCreatePlaylistOpen = false) }
+        updateState { it.copy(isCreatePlaylistOpen = false) }
         scope.launch {
             when (val res = libraryRepository.createPlaylist(title, description)) {
-                is AppResult.Success -> toastController.show("Created ${res.data.title}")
+                is AppResult.Success -> toastController.showLocalized("toast_created", "title" to res.data.title)
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
         }
@@ -186,13 +174,6 @@ class LibraryViewModel(
     }
 
     /**
-     * Cancels active observation coroutines when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
-    }
-
-    /**
      * Typed snapshot aggregating the four SQLite library flows prior to projecting [LibraryUiState].
      */
     private data class LibrarySnapshot(
@@ -203,7 +184,7 @@ class LibraryViewModel(
     )
 
     /**
-     * Combines liked tracks, saved albums, playlists, and recent history flows into [_uiState].
+     * Combines liked tracks, saved albums, playlists, and recent history flows into [uiState].
      */
     private fun observeLibraryCollections() {
         scope.launch {
@@ -215,7 +196,7 @@ class LibraryViewModel(
             ) { liked, albums, playlists, history ->
                 LibrarySnapshot(liked, albums, playlists, history)
             }.collectLatest { snap ->
-                _uiState.update {
+                updateState {
                     it.copy(
                         likedTracks = snap.liked,
                         savedAlbums = snap.albums,

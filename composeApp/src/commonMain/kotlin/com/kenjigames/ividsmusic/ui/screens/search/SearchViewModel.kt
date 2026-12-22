@@ -10,18 +10,14 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.kenjigames.ividsmusic.ui.BaseViewModel
+import com.kenjigames.ividsmusic.ui.DomainInvalidation
+import com.kenjigames.ividsmusic.ui.DomainInvalidationBus
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -56,18 +52,15 @@ data class SearchUiState(
 @Stable
 class SearchViewModel(
     private val discoveryRepository: MusicDiscoveryRepository,
-    private val preferencesRepository: PreferencesRepository? = null
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(SearchUiState())
-
-    /** Observable search query, active filters, and result lists. */
-    val uiState: StateFlow<SearchUiState> = _uiState.asStateFlow()
+    private val preferencesRepository: PreferencesRepository? = null,
+    invalidations: DomainInvalidationBus = DomainInvalidationBus()
+) : BaseViewModel<SearchUiState>(SearchUiState()) {
 
     private var debounceJob: Job? = null
     private var currentOffset = 0
 
     init {
+        invalidations.observe(scope) { if (it == DomainInvalidation.DISCOVERY) refreshDiscovery() }
         observeRecentSearches()
         loadDiscoveryIfNeeded()
     }
@@ -76,7 +69,7 @@ class SearchViewModel(
      * Clears cached discovery lists and reloads fresh chart tracks, albums, and artists.
      */
     fun refreshDiscovery() {
-        _uiState.update {
+        updateState {
             it.copy(
                 trendingTracks = emptyList(),
                 discoveryAlbums = emptyList(),
@@ -92,18 +85,18 @@ class SearchViewModel(
      * progressively as each shelf arrives so items appear immediately without blocking on slower calls.
      */
     fun loadDiscoveryIfNeeded() {
-        val current = _uiState.value
+        val current = uiState.value
         if (current.isDiscoveryLoading || (current.trendingTracks.isNotEmpty() && current.discoveryAlbums.isNotEmpty() && current.discoveryArtists.isNotEmpty())) {
             return
         }
         scope.launch {
-            _uiState.update { it.copy(isDiscoveryLoading = true) }
+            updateState { it.copy(isDiscoveryLoading = true) }
             var chartTracks: List<Track> = emptyList()
 
             val tracksJob = launch {
                 chartTracks = discoveryRepository.getChartTracks(limit = 40).getOrNull().orEmpty()
                 if (chartTracks.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             trendingTracks = chartTracks.take(40),
                             discoveryAlbums = state.discoveryAlbums.ifEmpty { deriveAlbumsFromTracks(chartTracks) },
@@ -117,7 +110,7 @@ class SearchViewModel(
             val albumsJob = launch {
                 val chartAlbums = discoveryRepository.getChartAlbums(limit = 30).getOrNull().orEmpty()
                 if (chartAlbums.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             discoveryAlbums = chartAlbums,
                             isDiscoveryLoading = false
@@ -129,7 +122,7 @@ class SearchViewModel(
             val artistsJob = launch {
                 val chartArtists = discoveryRepository.getChartArtists(limit = 30).getOrNull().orEmpty()
                 if (chartArtists.isNotEmpty()) {
-                    _uiState.update { state ->
+                    updateState { state ->
                         state.copy(
                             discoveryArtists = chartArtists,
                             isDiscoveryLoading = false
@@ -140,7 +133,7 @@ class SearchViewModel(
 
             listOf(tracksJob, albumsJob, artistsJob).forEach { it.join() }
 
-            _uiState.update { state ->
+            updateState { state ->
                 state.copy(
                     discoveryAlbums = state.discoveryAlbums.ifEmpty { deriveAlbumsFromTracks(chartTracks) },
                     discoveryArtists = state.discoveryArtists.ifEmpty { deriveArtistsFromTracks(chartTracks) },
@@ -191,17 +184,17 @@ class SearchViewModel(
      * Switches the Popular Songs and Song Search results layout between List and Grid cards.
      */
     fun setSongsViewAsGrid(asGrid: Boolean) {
-        _uiState.update { it.copy(songsViewAsGrid = asGrid) }
+        updateState { it.copy(songsViewAsGrid = asGrid) }
     }
 
     /**
      * Updates the query string and triggers a debounced search after 350ms (or resets when blank).
      */
     fun onQueryChanged(newQuery: String) {
-        _uiState.update { it.copy(query = newQuery) }
+        updateState { it.copy(query = newQuery) }
         debounceJob?.cancel()
         if (newQuery.isBlank()) {
-            _uiState.update {
+            updateState {
                 it.copy(
                     artists = emptyList(),
                     songs = emptyList(),
@@ -224,7 +217,7 @@ class SearchViewModel(
      */
     fun submitQuery(query: String) {
         debounceJob?.cancel()
-        _uiState.update { it.copy(query = query) }
+        updateState { it.copy(query = query) }
         if (query.isNotBlank()) {
             scope.launch {
                 preferencesRepository?.addRecentSearch(query)
@@ -258,7 +251,7 @@ class SearchViewModel(
         val repo = preferencesRepository ?: return
         scope.launch {
             repo.preferences.collectLatest { prefs ->
-                _uiState.update { it.copy(recentSearches = prefs.recentSearches) }
+                updateState { it.copy(recentSearches = prefs.recentSearches) }
             }
         }
     }
@@ -267,9 +260,9 @@ class SearchViewModel(
      * Switches the active [SearchFilterType] chip and refreshes search results.
      */
     fun setFilterType(type: SearchFilterType) {
-        if (_uiState.value.filterType == type) return
-        _uiState.update { it.copy(filterType = type) }
-        if (_uiState.value.query.isNotBlank()) {
+        if (uiState.value.filterType == type) return
+        updateState { it.copy(filterType = type) }
+        if (uiState.value.query.isNotBlank()) {
             scope.launch { executeSearch(append = false) }
         }
     }
@@ -278,8 +271,8 @@ class SearchViewModel(
      * Toggles release-year range filtering and re-runs the active search when a query exists.
      */
     fun setYearFilterEnabled(enabled: Boolean) {
-        _uiState.update { it.copy(yearFilterEnabled = enabled) }
-        if (_uiState.value.query.isNotBlank()) {
+        updateState { it.copy(yearFilterEnabled = enabled) }
+        if (uiState.value.query.isNotBlank()) {
             scope.launch { executeSearch(append = false) }
         }
     }
@@ -288,9 +281,9 @@ class SearchViewModel(
      * Updates the dual-thumb release year [range] (`1950f..2026f`) and triggers search refresh.
      */
     fun setYearRange(range: ClosedFloatingPointRange<Float>) {
-        _uiState.update { it.copy(yearRange = range, yearFilterEnabled = true) }
+        updateState { it.copy(yearRange = range, yearFilterEnabled = true) }
         debounceJob?.cancel()
-        if (_uiState.value.query.isNotBlank()) {
+        if (uiState.value.query.isNotBlank()) {
             debounceJob = scope.launch {
                 delay(280L)
                 executeSearch(append = false)
@@ -302,24 +295,16 @@ class SearchViewModel(
      * Loads the next paginated batch for single-category filtered search views.
      */
     fun loadMore() {
-        val state = _uiState.value
+        val state = uiState.value
         if (state.isLoading || state.isLoadingMore || !state.canLoadMore || state.query.isBlank()) return
         scope.launch { executeSearch(append = true) }
-    }
-
-    /**
-     * Cancels active search jobs on disposal.
-     */
-    fun dispose() {
-        debounceJob?.cancel()
-        scope.cancel()
     }
 
     /**
      * Executes overview or category-paginated search queries via [MusicDiscoveryRepository].
      */
     private suspend fun executeSearch(append: Boolean) {
-        val state = _uiState.value
+        val state = uiState.value
         val trimmed = state.query.trim()
         if (trimmed.isEmpty()) return
 
@@ -331,7 +316,7 @@ class SearchViewModel(
 
         if (!append) {
             currentOffset = 0
-            _uiState.update {
+            updateState {
                 it.copy(
                     artists = emptyList(),
                     songs = emptyList(),
@@ -341,7 +326,7 @@ class SearchViewModel(
                 )
             }
         } else {
-            _uiState.update { it.copy(isLoadingMore = true, errorMessage = null) }
+            updateState { it.copy(isLoadingMore = true, errorMessage = null) }
         }
 
         when (state.filterType) {
@@ -350,7 +335,7 @@ class SearchViewModel(
                     var firstError: String? = null
                     val artistsJob = launch {
                         when (val res = discoveryRepository.searchArtists(trimmed, limit = 12, offset = 0)) {
-                            is AppResult.Success -> _uiState.update { s ->
+                            is AppResult.Success -> updateState { s ->
                                 s.copy(
                                     artists = res.data,
                                     isLoading = if (res.data.isNotEmpty()) false else s.isLoading
@@ -361,7 +346,7 @@ class SearchViewModel(
                     }
                     val songsJob = launch {
                         when (val res = discoveryRepository.searchTracks(trimmed, limit = 12, offset = 0, yearRange = yearRange)) {
-                            is AppResult.Success -> _uiState.update { s ->
+                            is AppResult.Success -> updateState { s ->
                                 s.copy(
                                     songs = res.data,
                                     isLoading = if (res.data.isNotEmpty()) false else s.isLoading
@@ -372,7 +357,7 @@ class SearchViewModel(
                     }
                     val albumsJob = launch {
                         when (val res = discoveryRepository.searchAlbums(trimmed, limit = 12, offset = 0, yearRange = yearRange)) {
-                            is AppResult.Success -> _uiState.update { s ->
+                            is AppResult.Success -> updateState { s ->
                                 s.copy(
                                     albums = res.data,
                                     isLoading = if (res.data.isNotEmpty()) false else s.isLoading
@@ -384,14 +369,14 @@ class SearchViewModel(
 
                     listOf(artistsJob, songsJob, albumsJob).forEach { it.join() }
 
-                    val finalState = _uiState.value
+                    val finalState = uiState.value
                     val hasResults = finalState.artists.isNotEmpty() ||
                         finalState.songs.isNotEmpty() ||
                         finalState.albums.isNotEmpty()
                     if (hasResults) {
                         preferencesRepository?.addRecentSearch(trimmed)
                     }
-                    _uiState.update {
+                    updateState {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
@@ -406,7 +391,7 @@ class SearchViewModel(
                 when (val res = discoveryRepository.searchTracks(trimmed, limit = PAGE_SIZE, offset = nextOffset, yearRange = yearRange)) {
                     is AppResult.Success -> {
                         currentOffset = nextOffset
-                        _uiState.update {
+                        updateState {
                             val merged = if (append) (it.songs + res.data).distinctBy { t -> t.id } else res.data
                             it.copy(
                                 songs = merged,
@@ -418,7 +403,7 @@ class SearchViewModel(
                             )
                         }
                     }
-                    is AppResult.Failure -> _uiState.update {
+                    is AppResult.Failure -> updateState {
                         it.copy(isLoading = false, isLoadingMore = false, errorMessage = res.error.message)
                     }
                 }
@@ -428,7 +413,7 @@ class SearchViewModel(
                 when (val res = discoveryRepository.searchArtists(trimmed, limit = PAGE_SIZE, offset = nextOffset)) {
                     is AppResult.Success -> {
                         currentOffset = nextOffset
-                        _uiState.update {
+                        updateState {
                             val merged = if (append) (it.artists + res.data).distinctBy { a -> a.id } else res.data
                             it.copy(
                                 artists = merged,
@@ -440,7 +425,7 @@ class SearchViewModel(
                             )
                         }
                     }
-                    is AppResult.Failure -> _uiState.update {
+                    is AppResult.Failure -> updateState {
                         it.copy(isLoading = false, isLoadingMore = false, errorMessage = res.error.message)
                     }
                 }
@@ -450,7 +435,7 @@ class SearchViewModel(
                 when (val res = discoveryRepository.searchAlbums(trimmed, limit = PAGE_SIZE, offset = nextOffset, yearRange = yearRange)) {
                     is AppResult.Success -> {
                         currentOffset = nextOffset
-                        _uiState.update {
+                        updateState {
                             val merged = if (append) (it.albums + res.data).distinctBy { a -> a.id } else res.data
                             it.copy(
                                 albums = merged,
@@ -462,7 +447,7 @@ class SearchViewModel(
                             )
                         }
                     }
-                    is AppResult.Failure -> _uiState.update {
+                    is AppResult.Failure -> updateState {
                         it.copy(isLoading = false, isLoadingMore = false, errorMessage = res.error.message)
                     }
                 }

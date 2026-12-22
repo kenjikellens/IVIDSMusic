@@ -369,5 +369,22 @@
   "tv_search_activate": "Нажмите OK для поиска",
   "tv_file_picker_unavailable": "Выбор файлов недоступен на этом ТВ",
   "tv_menu_actions_hint": "Удерживайте OK или нажмите Меню для опций",
-  "tv_open_stage": "Открыть ТВ-экран плеера"
+  "tv_open_stage": "Открыть ТВ-экран плеера",
+  "toast_next": "Далее: {title}",
+  "toast_queue": "Добавлено в очередь: {title}",
+  "toast_reduced": "Меньше рекомендаций, похожих на {title}",
+  "toast_sleep": "Таймер сна приостановил воспроизведение",
+  "toast_hidden": "Скрыто: {title}",
+  "toast_downloading": "Загрузка ({quality}): {title}",
+  "toast_added": "Добавлено в плейлист",
+  "toast_created": "Создан плейлист {title}",
+  "toast_updated": "Плейлист обновлён",
+  "toast_deleted": "Плейлист удалён",
+  "toast_profile": "Профиль сохранён",
+  "toast_added_to": "Добавлено в {title}",
+  "toast_bulk": "Треков в очереди: {count} ({quality})",
+  "toast_queued": "Загрузка в очереди ({quality})",
+  "toast_folder": "Папка для сохранения: {path}",
+  "toast_scanned": "Проверено офлайн-треков: {count}",
+  "toast_removed": "Офлайн-файл удалён"
 }

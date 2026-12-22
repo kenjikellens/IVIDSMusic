@@ -369,5 +369,22 @@
   "tv_search_activate": "Press OK to type a search",
   "tv_file_picker_unavailable": "File picker is unavailable on this TV device",
   "tv_menu_actions_hint": "Hold OK or press Menu for options",
-  "tv_open_stage": "Open TV Player Stage"
+  "tv_open_stage": "Open TV Player Stage",
+  "toast_next": "Playing next: {title}",
+  "toast_queue": "Added to queue: {title}",
+  "toast_reduced": "Reduced recommendations like {title}",
+  "toast_sleep": "Sleep timer paused playback",
+  "toast_hidden": "Hidden {title}",
+  "toast_downloading": "Downloading ({quality}): {title}",
+  "toast_added": "Added to playlist",
+  "toast_created": "Created {title}",
+  "toast_updated": "Playlist updated",
+  "toast_deleted": "Playlist deleted",
+  "toast_profile": "Profile saved",
+  "toast_added_to": "Added to {title}",
+  "toast_bulk": "Queued {count} tracks ({quality})",
+  "toast_queued": "Download queued ({quality})",
+  "toast_folder": "Output folder set to {path}",
+  "toast_scanned": "Scanned {count} offline tracks",
+  "toast_removed": "Deleted offline file"
 }

@@ -16,21 +16,25 @@ import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.platform.AppUpdateChecker
 import com.kenjigames.ividsmusic.platform.AppUpdateState
 import com.kenjigames.ividsmusic.platform.PlatformBridge
+import com.kenjigames.ividsmusic.ui.BaseViewModel
+import com.kenjigames.ividsmusic.ui.DomainInvalidation
+import com.kenjigames.ividsmusic.ui.DomainInvalidationBus
 import com.kenjigames.ividsmusic.ui.components.ToastController
 import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.i18n.SupportedLanguage
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
+
+enum class SettingsConfirmationAction(val titleKey: String) {
+    ClearCache("clear_cache"),
+    ClearDiscoveryCache("clear_discovery_cache"),
+    ClearHistory("clear_history"),
+    ResetScores("clear_scores"),
+    ResetDefaults("reset_defaults")
+}
 
 /**
  * Immutable UI state for [SettingsScreen] covering scale factor (75%..150%), 16-language picker,
@@ -53,11 +57,7 @@ data class SettingsUiState(
     val updateMode: UpdateMode = UpdateMode.AUTO,
     val appVersion: String = "0.2.5",
     val updateState: AppUpdateState = AppUpdateState.Idle,
-    val showClearCacheConfirm: Boolean = false,
-    val showClearDiscoveryCacheConfirm: Boolean = false,
-    val showClearHistoryConfirm: Boolean = false,
-    val showResetScoresConfirm: Boolean = false,
-    val showResetDefaultsConfirm: Boolean = false
+    val confirmation: SettingsConfirmationAction? = null
 )
 
 /**
@@ -76,19 +76,25 @@ class SettingsViewModel(
     private val libraryRepository: LibraryRepository? = null,
     private val discoveryRepository: MusicDiscoveryRepository? = null,
     private val backupPort: LibraryBackupPort? = null,
-    private val onDiscoveryCacheCleared: (() -> Unit)? = null,
-    private val onScoresCleared: (() -> Unit)? = null
+    private val invalidations: DomainInvalidationBus = DomainInvalidationBus()
+) : BaseViewModel<SettingsUiState>(
+    SettingsUiState(appVersion = platformBridge.appVersion, isDesktop = platformBridge.isDesktop)
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(
-        SettingsUiState(
-            appVersion = platformBridge.appVersion,
-            isDesktop = platformBridge.isDesktop
-        )
-    )
+    fun requestConfirmation(action: SettingsConfirmationAction?) {
+        updateState { it.copy(confirmation = action) }
+    }
 
-    /** Observable settings UI state consumed by [SettingsScreen]. */
-    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    fun confirm(action: SettingsConfirmationAction) {
+        if (uiState.value.confirmation != action) return
+        requestConfirmation(null)
+        when (action) {
+            SettingsConfirmationAction.ClearCache -> clearAudioCache()
+            SettingsConfirmationAction.ClearDiscoveryCache -> clearDiscoveryCache()
+            SettingsConfirmationAction.ClearHistory -> confirmClearHistory()
+            SettingsConfirmationAction.ResetScores -> confirmResetScores()
+            SettingsConfirmationAction.ResetDefaults -> confirmResetDefaults()
+        }
+    }
 
     init {
         observePreferencesAndUpdates()
@@ -212,7 +218,7 @@ class SettingsViewModel(
             scope.launch {
                 when (val res = port.importJson(raw)) {
                     is AppResult.Success -> {
-                        onScoresCleared?.invoke()
+                        invalidations.publish(DomainInvalidation.SCORES)
                         toastController.show(
                             localizationManager.strings.value.format(
                                 "backup_imported",
@@ -254,7 +260,7 @@ class SettingsViewModel(
      */
     fun checkForUpdates() {
         scope.launch {
-            appUpdateChecker.checkForUpdates(_uiState.value.updateMode)
+            appUpdateChecker.checkForUpdates(uiState.value.updateMode)
         }
     }
 
@@ -275,22 +281,14 @@ class SettingsViewModel(
     }
 
     /**
-     * Controls visibility of the destructive audio-cache confirmation modal.
-     */
-    fun setClearCacheConfirmOpen(open: Boolean) {
-        _uiState.update { it.copy(showClearCacheConfirm = open) }
-    }
-
-    /**
      * Clears cached streaming audio files and discovery cache, refreshes the displayed cache byte counter, and notifies user.
      */
     fun clearAudioCache() {
-        _uiState.update { it.copy(showClearCacheConfirm = false) }
         scope.launch {
             when (val res = offlineDownloadManager.clearAudioCache()) {
                 is AppResult.Success -> {
                     discoveryRepository?.clearCache()
-                    onDiscoveryCacheCleared?.invoke()
+                    invalidations.publish(DomainInvalidation.DISCOVERY)
                     refreshAudioCacheSize()
                     toastController.show(localizationManager.strings.value["cache_cleared"])
                 }
@@ -300,36 +298,20 @@ class SettingsViewModel(
     }
 
     /**
-     * Controls visibility of the destructive discovery-cache confirmation modal.
-     */
-    fun setClearDiscoveryCacheConfirmOpen(open: Boolean) {
-        _uiState.update { it.copy(showClearDiscoveryCacheConfirm = open) }
-    }
-
-    /**
      * Clears cached charts and search results in [MusicDiscoveryRepository] and triggers fresh discovery loads.
      */
     fun clearDiscoveryCache() {
-        _uiState.update { it.copy(showClearDiscoveryCacheConfirm = false) }
         scope.launch {
             discoveryRepository?.clearCache()
-            onDiscoveryCacheCleared?.invoke()
+            invalidations.publish(DomainInvalidation.DISCOVERY)
             toastController.show(localizationManager.strings.value["discovery_cache_cleared"])
         }
-    }
-
-    /**
-     * Controls visibility of the destructive listening-history confirmation modal.
-     */
-    fun setClearHistoryConfirmOpen(open: Boolean) {
-        _uiState.update { it.copy(showClearHistoryConfirm = open) }
     }
 
     /**
      * Deletes all persisted listening history entries in [LibraryRepository] and notifies the user.
      */
     fun confirmClearHistory() {
-        _uiState.update { it.copy(showClearHistoryConfirm = false) }
         val repo = libraryRepository ?: return
         scope.launch {
             when (val res = repo.clearHistory()) {
@@ -345,26 +327,18 @@ class SettingsViewModel(
     fun refreshAudioCacheSize() {
         scope.launch {
             val bytes = offlineDownloadManager.getAudioCacheBytes()
-            _uiState.update { it.copy(audioCacheBytes = bytes) }
+            updateState { it.copy(audioCacheBytes = bytes) }
         }
     }
 
     /**
-     * Controls visibility of the destructive score-reset confirmation modal.
-     */
-    fun setResetScoresConfirmOpen(open: Boolean) {
-        _uiState.update { it.copy(showResetScoresConfirm = open) }
-    }
-
-    /**
-     * Purges all local recommendation interest scores in [ScoreRepository] and notifies [onScoresCleared].
+     * Purges all local recommendation interest scores in [ScoreRepository] and publishes the invalidation.
      */
     fun confirmResetScores() {
-        _uiState.update { it.copy(showResetScoresConfirm = false) }
         scope.launch {
             when (val res = scoreRepository.clearAllScores()) {
                 is AppResult.Success -> {
-                    onScoresCleared?.invoke()
+                    invalidations.publish(DomainInvalidation.SCORES)
                     toastController.show(localizationManager.strings.value["scores_cleared"])
                 }
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
@@ -373,17 +347,9 @@ class SettingsViewModel(
     }
 
     /**
-     * Controls visibility of the restore-default-preferences confirmation modal.
-     */
-    fun setResetDefaultsConfirmOpen(open: Boolean) {
-        _uiState.update { it.copy(showResetDefaultsConfirm = open) }
-    }
-
-    /**
      * Restores default UI scale (`100%`), English language, `Q196` bitrate, dynamic tint, and `AUTO` layout.
      */
     fun confirmResetDefaults() {
-        _uiState.update { it.copy(showResetDefaultsConfirm = false) }
         scope.launch {
             preferencesRepository.setUiScale(1.0f)
             preferencesRepository.setLanguageCode("en")
@@ -397,14 +363,7 @@ class SettingsViewModel(
     }
 
     /**
-     * Cancels active observation coroutines when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
-    }
-
-    /**
-     * Keeps preferences and update checker state synchronized with [_uiState].
+     * Keeps preferences and update checker state synchronized with [uiState].
      */
     private fun observePreferencesAndUpdates() {
         scope.launch {
@@ -414,7 +373,7 @@ class SettingsViewModel(
             ) { prefs, update ->
                 prefs to update
             }.collectLatest { (prefs, update) ->
-                _uiState.update { current ->
+                updateState { current ->
                     current.copy(
                         uiScale = prefs.uiScale,
                         language = SupportedLanguage.fromCode(prefs.languageCode),

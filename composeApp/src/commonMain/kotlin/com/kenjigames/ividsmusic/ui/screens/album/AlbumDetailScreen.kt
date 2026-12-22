@@ -76,6 +76,7 @@ fun AlbumDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    LaunchedEffect(viewModel) { viewModel.requestFullDetails() }
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     var displayStyle by remember { mutableStateOf(TrackDisplayStyle.LIST) }

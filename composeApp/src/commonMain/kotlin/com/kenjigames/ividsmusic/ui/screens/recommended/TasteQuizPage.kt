@@ -102,7 +102,7 @@ class TasteQuizPage(
     @Composable
     override fun Render(isSidebar: Boolean, modifier: Modifier) {
         val state by viewModel.uiState.collectAsState()
-        val playerState by playerViewModel.uiState.collectAsState()
+        val playerState by playerViewModel.transportState.collectAsState(initial = playerViewModel.uiState.value)
         val strings = LocalStrings.current
         val onCollapseExpanded = LocalExpandedSubpageCollapse.current
 

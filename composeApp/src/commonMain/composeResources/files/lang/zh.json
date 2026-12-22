@@ -369,5 +369,22 @@
   "tv_search_activate": "按确认键输入搜索内容",
   "tv_file_picker_unavailable": "此电视设备不支持文件选择器",
   "tv_menu_actions_hint": "长按确认键或按菜单键查看选项",
-  "tv_open_stage": "打开电视播放界面"
+  "tv_open_stage": "打开电视播放界面",
+  "toast_next": "下一首：{title}",
+  "toast_queue": "已加入队列：{title}",
+  "toast_reduced": "减少与 {title} 类似的推荐",
+  "toast_sleep": "睡眠定时器已暂停播放",
+  "toast_hidden": "已隐藏 {title}",
+  "toast_downloading": "正在下载（{quality}）：{title}",
+  "toast_added": "已添加到播放列表",
+  "toast_created": "已创建 {title}",
+  "toast_updated": "播放列表已更新",
+  "toast_deleted": "播放列表已删除",
+  "toast_profile": "个人资料已保存",
+  "toast_added_to": "已添加到 {title}",
+  "toast_bulk": "已将 {count} 首歌曲加入队列（{quality}）",
+  "toast_queued": "下载已排队（{quality}）",
+  "toast_folder": "保存文件夹已设为 {path}",
+  "toast_scanned": "已扫描 {count} 首离线歌曲",
+  "toast_removed": "已删除离线文件"
 }

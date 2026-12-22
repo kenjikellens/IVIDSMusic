@@ -4,24 +4,16 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.HistoryEntry
-import com.kenjigames.ividsmusic.domain.model.InterestScore
 import com.kenjigames.ividsmusic.domain.model.ScoreEntityType
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.UserProfile
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.PreferencesRepository
 import com.kenjigames.ividsmusic.domain.port.ScoreRepository
+import com.kenjigames.ividsmusic.ui.BaseViewModel
 import com.kenjigames.ividsmusic.ui.components.ToastController
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -76,12 +68,7 @@ class ProfileViewModel(
     private val libraryRepository: LibraryRepository,
     private val scoreRepository: ScoreRepository,
     private val toastController: ToastController
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(ProfileUiState())
-
-    /** Observable listener profile & statistics state consumed by [ProfileScreen]. */
-    val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+) : BaseViewModel<ProfileUiState>(ProfileUiState()) {
 
     init {
         observeProfileData()
@@ -91,8 +78,8 @@ class ProfileViewModel(
      * Opens or closes the local Edit Profile dialog pre-filled with the saved name, bio, and avatar.
      */
     fun setEditModalOpen(open: Boolean) {
-        val current = _uiState.value.profile
-        _uiState.update {
+        val current = uiState.value.profile
+        updateState {
             it.copy(
                 isEditModalOpen = open,
                 editName = current.displayName,
@@ -106,44 +93,37 @@ class ProfileViewModel(
      * Updates the draft listener display name inside the Edit Profile dialog.
      */
     fun onEditNameChanged(name: String) {
-        _uiState.update { it.copy(editName = name.take(30)) }
+        updateState { it.copy(editName = name.take(30)) }
     }
 
     /**
      * Updates the draft listener bio inside the Edit Profile dialog.
      */
     fun onEditBioChanged(bio: String) {
-        _uiState.update { it.copy(editBio = bio.take(120)) }
+        updateState { it.copy(editBio = bio.take(120)) }
     }
 
     /**
      * Updates the draft listener avatar image URI inside the Edit Profile dialog.
      */
     fun onEditAvatarChanged(avatarUri: String) {
-        _uiState.update { it.copy(editAvatarUri = avatarUri.trim()) }
+        updateState { it.copy(editAvatarUri = avatarUri.trim()) }
     }
 
     /**
      * Persists updated display name, bio, and avatar URI locally in DataStore via [PreferencesRepository].
      */
     fun saveProfile() {
-        val name = _uiState.value.editName.trim().ifEmpty { "Listener" }
-        val bio = _uiState.value.editBio.trim()
-        val avatar = _uiState.value.editAvatarUri.trim()
-        _uiState.update { it.copy(isEditModalOpen = false) }
+        val name = uiState.value.editName.trim().ifEmpty { "Listener" }
+        val bio = uiState.value.editBio.trim()
+        val avatar = uiState.value.editAvatarUri.trim()
+        updateState { it.copy(isEditModalOpen = false) }
         scope.launch {
             when (val res = preferencesRepository.updateProfile(name, bio, avatar)) {
-                is AppResult.Success -> toastController.show("Profile saved")
+                is AppResult.Success -> toastController.showLocalized("toast_profile")
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
         }
-    }
-
-    /**
-     * Cancels active flow observers when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
     }
 
     /**
@@ -212,13 +192,13 @@ class ProfileViewModel(
                     mostPlayedTracks = mostPlayedTracks,
                     topArtists = topArtists,
                     topAlbums = topAlbums,
-                    isEditModalOpen = _uiState.value.isEditModalOpen,
-                    editName = _uiState.value.editName,
-                    editBio = _uiState.value.editBio,
-                    editAvatarUri = _uiState.value.editAvatarUri
+                    isEditModalOpen = uiState.value.isEditModalOpen,
+                    editName = uiState.value.editName,
+                    editBio = uiState.value.editBio,
+                    editAvatarUri = uiState.value.editAvatarUri
                 )
             }.collectLatest { nextState ->
-                _uiState.value = nextState
+                updateState { nextState }
             }
         }
     }

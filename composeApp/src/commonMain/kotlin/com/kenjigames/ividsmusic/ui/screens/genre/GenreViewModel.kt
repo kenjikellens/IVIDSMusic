@@ -5,15 +5,9 @@ import androidx.compose.runtime.Stable
 import com.kenjigames.ividsmusic.domain.model.AppResult
 import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.kenjigames.ividsmusic.ui.BaseViewModel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -36,13 +30,8 @@ data class GenreUiState(
 class GenreViewModel(
     private val genreName: String,
     private val discoveryRepository: MusicDiscoveryRepository
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(GenreUiState(genreName = genreName))
+) : BaseViewModel<GenreUiState>(GenreUiState(genreName = genreName)) {
     private var loadJob: Job? = null
-
-    /** Observable genre tracklist state consumed by [GenreDetailScreen]. */
-    val uiState: StateFlow<GenreUiState> = _uiState.asStateFlow()
 
     init {
         load()
@@ -54,16 +43,16 @@ class GenreViewModel(
     fun load() {
         loadJob?.cancel()
         loadJob = scope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            updateState { it.copy(isLoading = true, errorMessage = null) }
             when (val res = discoveryRepository.getGenreTracks(genreName, limit = 40)) {
-                is AppResult.Success -> _uiState.update {
+                is AppResult.Success -> updateState {
                     it.copy(
                         tracks = res.data,
                         isLoading = false,
                         errorMessage = null
                     )
                 }
-                is AppResult.Failure -> _uiState.update {
+                is AppResult.Failure -> updateState {
                     it.copy(
                         isLoading = false,
                         errorMessage = res.error.message
@@ -71,13 +60,5 @@ class GenreViewModel(
                 }
             }
         }
-    }
-
-    /**
-     * Cancels active coroutines when leaving the genre detail route.
-     */
-    fun dispose() {
-        loadJob?.cancel()
-        scope.cancel()
     }
 }

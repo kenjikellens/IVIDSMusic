@@ -10,17 +10,10 @@ import com.kenjigames.ividsmusic.domain.model.getOrNull
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
 import com.kenjigames.ividsmusic.domain.port.RichMetadataRepository
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
+import com.kenjigames.ividsmusic.ui.BaseViewModel
 import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -50,27 +43,26 @@ class ArtistViewModel(
     private val recommendationEngine: RecommendationEngine,
     private val richMetadataRepository: RichMetadataRepository? = null,
     private val localizationManager: LocalizationManager? = null
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(ArtistUiState())
+) : BaseViewModel<ArtistUiState>(ArtistUiState()) {
 
-    /** Observable artist detail payload consumed by [ArtistDetailScreen]. */
-    val uiState: StateFlow<ArtistUiState> = _uiState.asStateFlow()
+    fun recordFullPageVisit(artist: Artist) {
+        scope.launch { recommendationEngine.recordArtistClick(artist.id, artist.name) }
+    }
 
     init {
         load()
     }
 
     /**
-     * Fetches artist details from [MusicDiscoveryRepository] and logs an artist click score.
+     * Fetches metadata for both preview and full page. Only a full visit affects affinity.
      */
     fun load() {
         scope.launch {
-            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            updateState { it.copy(isLoading = true, errorMessage = null) }
             when (val res = discoveryRepository.getArtistDetails(artistId, artistNameHint)) {
                 is AppResult.Success -> {
                     val details = res.data
-                    _uiState.update {
+                    updateState {
                         it.copy(
                             artist = details.artist,
                             topTracks = details.topTracks,
@@ -80,12 +72,11 @@ class ArtistViewModel(
                             errorMessage = null
                         )
                     }
-                    recommendationEngine.recordArtistClick(details.artist.id, details.artist.name)
                     val repo = richMetadataRepository
                     if (repo != null) {
                         val lang = localizationManager?.strings?.value?.language?.code ?: "en"
                         scope.launch {
-                            _uiState.update { it.copy(descriptionState = AsyncFieldState.Loading) }
+                            updateState { it.copy(descriptionState = AsyncFieldState.Loading) }
                             val resolved = AsyncFieldLoader.loadText {
                                 repo.getDescription(
                                     title = details.artist.name,
@@ -94,12 +85,12 @@ class ArtistViewModel(
                                     languageCode = lang
                                 ).getOrNull()
                             }
-                            _uiState.update { it.copy(descriptionState = resolved) }
+                            updateState { it.copy(descriptionState = resolved) }
                         }
                     }
                 }
                 is AppResult.Failure -> {
-                    _uiState.update { it.copy(isLoading = false, errorMessage = res.error.message) }
+                    updateState { it.copy(isLoading = false, errorMessage = res.error.message) }
                 }
             }
         }
@@ -109,17 +100,10 @@ class ArtistViewModel(
      * Records a +3 local interest score for the artist when the user likes them.
      */
     fun likeArtist() {
-        val artist = _uiState.value.artist ?: return
-        _uiState.update { it.copy(isLikedArtist = true) }
+        val artist = uiState.value.artist ?: return
+        updateState { it.copy(isLikedArtist = true) }
         scope.launch {
             recommendationEngine.recordLikeArtist(artist)
         }
-    }
-
-    /**
-     * Cancels active coroutines when the route exits the back-stack.
-     */
-    fun dispose() {
-        scope.cancel()
     }
 }

@@ -369,5 +369,22 @@
   "tv_search_activate": "Apasă OK pentru a căuta",
   "tv_file_picker_unavailable": "Selectorul de fișiere nu este disponibil pe acest TV",
   "tv_menu_actions_hint": "Ține apăsat OK sau apasă Meniu pentru opțiuni",
-  "tv_open_stage": "Deschide ecranul player TV"
+  "tv_open_stage": "Deschide ecranul player TV",
+  "toast_next": "Urmează: {title}",
+  "toast_queue": "Adăugat în coadă: {title}",
+  "toast_reduced": "Mai puține recomandări ca {title}",
+  "toast_sleep": "Temporizatorul a întrerupt redarea",
+  "toast_hidden": "{title} a fost ascuns",
+  "toast_downloading": "Se descarcă ({quality}): {title}",
+  "toast_added": "Adăugat în lista de redare",
+  "toast_created": "S-a creat {title}",
+  "toast_updated": "Lista de redare a fost actualizată",
+  "toast_deleted": "Lista de redare a fost ștearsă",
+  "toast_profile": "Profil salvat",
+  "toast_added_to": "Adăugat în {title}",
+  "toast_bulk": "Piese în coadă: {count} ({quality})",
+  "toast_queued": "Descărcare în coadă ({quality})",
+  "toast_folder": "Folder de destinație: {path}",
+  "toast_scanned": "Piese offline scanate: {count}",
+  "toast_removed": "Fișier offline șters"
 }

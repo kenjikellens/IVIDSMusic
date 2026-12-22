@@ -26,30 +26,33 @@ sealed interface AppRoute {
     data object Downloader : AppRoute
     /** Appearance, 16-language picker, default download quality, update checker, and storage settings. */
     data object Settings : AppRoute
+    /** Destinations that can occupy either a floating card or the full viewport. */
+    sealed interface Subpage : AppRoute
+
     /** Pushed sub-page inside Settings rendering flat YouTube-style selection options for [section]. */
-    data class SettingsDetail(val section: SettingsSection) : AppRoute
+    data class SettingsDetail(val section: SettingsSection) : Subpage
     /** Artist profile, popular tracks, discography, and related artists screen. */
-    data class ArtistDetail(val artistId: String, val artistName: String = "") : AppRoute
+    data class ArtistDetail(val artistId: String, val artistName: String = "") : Subpage
     /** Album cover, metadata, batch actions, and ordered tracklist screen. */
-    data class AlbumDetail(val albumId: String) : AppRoute
+    data class AlbumDetail(val albumId: String) : Subpage
     /** Detailed track view with queue/playlist/download actions and similar tracks. */
     data class SongDetail(
         val trackId: String,
         val preferSidebarOnDesktop: Boolean = false
-    ) : AppRoute
+    ) : Subpage
     /** Custom user playlist detail supporting inline rename, reordering, removal, and deletion. */
-    data class PlaylistDetail(val playlistId: Long) : AppRoute
+    data class PlaylistDetail(val playlistId: Long) : Subpage
     /** Dedicated genre page listing top tracks for [genreName]. */
     data class GenreDetail(val genreName: String) : AppRoute
     /** Active playback queue subpage supporting reorder, jump, autoplay radio, and clear actions. */
-    data object Queue : AppRoute
+    data object Queue : Subpage
     /** Interactive "For You" Interest Test subpage rendered in the Desktop sidebar or full screen. */
-    data object TasteQuiz : AppRoute
+    data object TasteQuiz : Subpage
     /** Dedicated synced or plain lyrics subpage for [trackId] supporting sidebar and full-screen modes. */
     data class Lyrics(
         val trackId: String,
         val preferSidebarOnDesktop: Boolean = true
-    ) : AppRoute
+    ) : Subpage
 }
 
 /**
@@ -57,14 +60,7 @@ sealed interface AppRoute {
  * Desktop's docked right-side sheet overlay.
  */
 val AppRoute.isSubpage: Boolean
-    get() = this is AppRoute.SettingsDetail ||
-        this is AppRoute.ArtistDetail ||
-        this is AppRoute.AlbumDetail ||
-        this is AppRoute.SongDetail ||
-        this is AppRoute.PlaylistDetail ||
-        this is AppRoute.Queue ||
-        this is AppRoute.TasteQuiz ||
-        this is AppRoute.Lyrics
+    get() = this is AppRoute.Subpage
 
 /**
  * Enumerates push sub-pages reachable from [AppRoute.Settings] without modal popups.

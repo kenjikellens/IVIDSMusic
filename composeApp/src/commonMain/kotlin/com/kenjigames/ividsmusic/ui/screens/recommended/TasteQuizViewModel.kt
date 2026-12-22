@@ -12,16 +12,12 @@ import com.kenjigames.ividsmusic.domain.port.ScoreRepository
 import com.kenjigames.ividsmusic.domain.usecase.BuildTasteQuizUseCase
 import com.kenjigames.ividsmusic.domain.usecase.CatalogNoiseFilter
 import com.kenjigames.ividsmusic.domain.usecase.RecommendationEngine
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import com.kenjigames.ividsmusic.ui.BaseViewModel
+import com.kenjigames.ividsmusic.ui.DomainInvalidation
+import com.kenjigames.ividsmusic.ui.DomainInvalidationBus
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -66,24 +62,24 @@ class TasteQuizViewModel(
     private val discoveryRepository: MusicDiscoveryRepository? = null,
     private val noiseFilter: CatalogNoiseFilter = CatalogNoiseFilter(),
     private val scoreRepository: ScoreRepository? = null,
-    private val clockMs: () -> Long = { System.currentTimeMillis() }
-) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _uiState = MutableStateFlow(TasteQuizUiState())
+    private val clockMs: () -> Long = { System.currentTimeMillis() },
+    invalidations: DomainInvalidationBus = DomainInvalidationBus()
+) : BaseViewModel<TasteQuizUiState>(TasteQuizUiState()) {
     private val askedQuestionIds = mutableSetOf<String>()
     private var seenIdsHydrated = false
     private var nextBatchIndex = 0
     private var artistSearchJob: Job? = null
     private var tailRebuildJob: Job? = null
 
-    /** Observable quiz state consumed by [TasteQuizPage]. */
-    val uiState: StateFlow<TasteQuizUiState> = _uiState.asStateFlow()
+    init {
+        invalidations.observe(scope) { if (it == DomainInvalidation.SCORES) resetAfterScoresCleared() }
+    }
 
     /**
      * Loads the initial endless calibration batch when empty or after an error without resetting an active session.
      */
     fun ensureLoaded() {
-        val current = _uiState.value
+        val current = uiState.value
         if (current.isLoading || current.questions.isNotEmpty()) return
         startFreshSession()
     }
@@ -95,12 +91,12 @@ class TasteQuizViewModel(
         tailRebuildJob?.cancel()
         artistSearchJob?.cancel()
         scope.launch {
-            _uiState.value = TasteQuizUiState(isLoading = true)
+            updateState { TasteQuizUiState(isLoading = true) }
             hydrateSeenIdsIfNeeded()
             when (val res = buildQuiz(excludedQuestionIds = askedQuestionIds.toSet(), batchIndex = nextBatchIndex++)) {
                 is AppResult.Success -> {
                     val fresh = res.data.filter { askedQuestionIds.add(it.id) }
-                    _uiState.update {
+                    updateState {
                         it.copy(
                             isLoading = false,
                             questions = fresh,
@@ -109,7 +105,7 @@ class TasteQuizViewModel(
                         )
                     }
                 }
-                is AppResult.Failure -> _uiState.update {
+                is AppResult.Failure -> updateState {
                     it.copy(
                         isLoading = false,
                         errorMessage = res.error.message
@@ -124,16 +120,16 @@ class TasteQuizViewModel(
      */
     fun updateArtistSearchQuery(query: String) {
         artistSearchJob?.cancel()
-        _uiState.update { it.copy(artistSearchQuery = query) }
+        updateState { it.copy(artistSearchQuery = query) }
         val trimmed = query.trim()
         if (trimmed.length < MIN_ARTIST_SEARCH_CHARS || discoveryRepository == null) {
-            _uiState.update { it.copy(artistSearchResults = emptyList(), isSearchingArtists = false) }
+            updateState { it.copy(artistSearchResults = emptyList(), isSearchingArtists = false) }
             return
         }
         artistSearchJob = scope.launch {
-            _uiState.update { it.copy(isSearchingArtists = true) }
+            updateState { it.copy(isSearchingArtists = true) }
             delay(SEARCH_DEBOUNCE_MS)
-            val addedIds = _uiState.value.addedSeedArtists.map { it.id }.toSet()
+            val addedIds = uiState.value.addedSeedArtists.map { it.id }.toSet()
             val results = when (val res = discoveryRepository.searchArtists(trimmed, limit = ARTIST_SEARCH_LIMIT)) {
                 is AppResult.Success -> res.data
                     .filter { artist ->
@@ -145,7 +141,7 @@ class TasteQuizViewModel(
                     .take(MAX_VISIBLE_SEARCH_RESULTS)
                 is AppResult.Failure -> emptyList()
             }
-            _uiState.update { state ->
+            updateState { state ->
                 if (state.artistSearchQuery.trim() == trimmed) {
                     state.copy(artistSearchResults = results, isSearchingArtists = false)
                 } else {
@@ -160,7 +156,7 @@ class TasteQuizViewModel(
      */
     fun clearArtistSearch() {
         artistSearchJob?.cancel()
-        _uiState.update {
+        updateState {
             it.copy(artistSearchQuery = "", artistSearchResults = emptyList(), isSearchingArtists = false)
         }
     }
@@ -177,7 +173,7 @@ class TasteQuizViewModel(
             artist = artist,
             sentiment = TasteSentiment.LIKE
         )
-        _uiState.update { state ->
+        updateState { state ->
             val updatedSeeds = if (state.addedSeedArtists.any { it.id == artist.id }) {
                 state.addedSeedArtists
             } else {
@@ -199,7 +195,7 @@ class TasteQuizViewModel(
      */
     fun removeSeedArtist(artistId: String) {
         if (artistId.isBlank()) return
-        _uiState.update { state ->
+        updateState { state ->
             state.copy(
                 answers = state.answers - "seed_artist_$artistId",
                 addedSeedArtists = state.addedSeedArtists.filterNot { it.id == artistId }
@@ -214,7 +210,7 @@ class TasteQuizViewModel(
      */
     fun submitAnswer(answer: TasteQuizAnswer) {
         persistSeenIds(listOf(answer.questionId))
-        advanceToNext(updatedAnswers = _uiState.value.answers + (answer.questionId to answer))
+        advanceToNext(updatedAnswers = uiState.value.answers + (answer.questionId to answer))
         if (answer is TasteQuizAnswer.GenreAnswer || answer is TasteQuizAnswer.ArtistAnswer) {
             rebuildAdaptiveTail()
         }
@@ -224,15 +220,15 @@ class TasteQuizViewModel(
      * Skips the active question, persists its ID so it does not repeat after restart, and prefetches more questions.
      */
     fun skipCurrent() {
-        _uiState.value.currentQuestion?.id?.let { id -> persistSeenIds(listOf(id)) }
-        advanceToNext(updatedAnswers = _uiState.value.answers)
+        uiState.value.currentQuestion?.id?.let { id -> persistSeenIds(listOf(id)) }
+        advanceToNext(updatedAnswers = uiState.value.answers)
     }
 
     /**
      * Steps backward by one question so the listener can revise an earlier answer.
      */
     fun previousQuestion() {
-        _uiState.update { state ->
+        updateState { state ->
             state.copy(currentIndex = (state.currentIndex - 1).coerceAtLeast(0))
         }
     }
@@ -242,15 +238,15 @@ class TasteQuizViewModel(
      * [askedQuestionIds] so questions never repeat, and invokes [onSaved].
      */
     fun saveAndFinish(onSaved: (appliedCount: Int) -> Unit) {
-        val snapshot = _uiState.value
+        val snapshot = uiState.value
         if (!snapshot.canSave) return
         tailRebuildJob?.cancel()
         artistSearchJob?.cancel()
         scope.launch {
-            _uiState.update { it.copy(isSaving = true) }
+            updateState { it.copy(isSaving = true) }
             val applied = recommendationEngine.applyTasteQuizAnswers(snapshot.answers.values.toList())
             scoreRepository?.markQuizQuestionsSeen(snapshot.answers.keys, clockMs())
-            _uiState.value = TasteQuizUiState()
+            updateState { TasteQuizUiState() }
             onSaved(applied)
         }
     }
@@ -264,7 +260,7 @@ class TasteQuizViewModel(
         askedQuestionIds.clear()
         seenIdsHydrated = false
         nextBatchIndex = 0
-        _uiState.value = TasteQuizUiState()
+        updateState { TasteQuizUiState() }
     }
 
     /** Hydrates persisted seen/skipped question IDs from [scoreRepository] once per lifecycle. */
@@ -288,7 +284,7 @@ class TasteQuizViewModel(
     /** Advances [currentIndex] cleanly and triggers background prefetching when approaching the buffer tail. */
     private fun advanceToNext(updatedAnswers: Map<String, TasteQuizAnswer>) {
         var shouldLoadMore = false
-        _uiState.update { state ->
+        updateState { state ->
             val nextIdx = state.currentIndex + 1
             if (nextIdx >= state.questions.size - PREFETCH_THRESHOLD && !state.isLoadingMore) {
                 shouldLoadMore = true
@@ -301,11 +297,11 @@ class TasteQuizViewModel(
 
     /** Rebuilds the unanswered question tail beyond [TasteQuizUiState.currentIndex] using live session answers. */
     private fun rebuildAdaptiveTail() {
-        val stateSnapshot = _uiState.value
+        val stateSnapshot = uiState.value
         if (stateSnapshot.isLoading || stateSnapshot.isSaving) return
         tailRebuildJob?.cancel()
         tailRebuildJob = scope.launch {
-            val currentState = _uiState.value
+            val currentState = uiState.value
             val prefixCount = if (currentState.questions.isEmpty()) 0 else (currentState.currentIndex + 1).coerceAtMost(currentState.questions.size)
             val prefix = currentState.questions.take(prefixCount)
             val prefixIds = prefix.map { it.id }.toSet()
@@ -318,7 +314,7 @@ class TasteQuizViewModel(
             if (res is AppResult.Success) {
                 val freshTail = res.data.filter { it.id !in prefixIds && askedQuestionIds.add(it.id) }
                 if (freshTail.isNotEmpty()) {
-                    _uiState.update { latest ->
+                    updateState { latest ->
                         val safePrefixCount = if (latest.questions.isEmpty()) 0 else (latest.currentIndex + 1).coerceAtMost(latest.questions.size)
                         val latestPrefix = latest.questions.take(safePrefixCount)
                         val latestPrefixIds = latestPrefix.map { it.id }.toSet()
@@ -332,10 +328,10 @@ class TasteQuizViewModel(
 
     /** Appends a deduplicated batch of new questions to the endless deck without resetting current progress. */
     private fun loadMoreQuestions() {
-        if (_uiState.value.isLoadingMore) return
+        if (uiState.value.isLoadingMore) return
         scope.launch {
-            _uiState.update { it.copy(isLoadingMore = true) }
-            val currentAnswers = _uiState.value.answers.values.toList()
+            updateState { it.copy(isLoadingMore = true) }
+            val currentAnswers = uiState.value.answers.values.toList()
             val res = buildQuiz(
                 excludedQuestionIds = askedQuestionIds.toSet(),
                 batchIndex = nextBatchIndex++,
@@ -344,7 +340,7 @@ class TasteQuizViewModel(
             when (res) {
                 is AppResult.Success -> {
                     val fresh = res.data.filter { askedQuestionIds.add(it.id) }
-                    _uiState.update { state ->
+                    updateState { state ->
                         val wasAtTail = state.currentIndex >= state.questions.lastIndex && fresh.isNotEmpty()
                         val merged = state.questions + fresh
                         state.copy(
@@ -354,16 +350,9 @@ class TasteQuizViewModel(
                         )
                     }
                 }
-                is AppResult.Failure -> _uiState.update { it.copy(isLoadingMore = false) }
+                is AppResult.Failure -> updateState { it.copy(isLoadingMore = false) }
             }
         }
-    }
-
-    /**
-     * Cancels active coroutines when disposed.
-     */
-    fun dispose() {
-        scope.cancel()
     }
 
     private companion object {

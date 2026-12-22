@@ -28,7 +28,6 @@ import com.kenjigames.ividsmusic.domain.model.Track
 import com.kenjigames.ividsmusic.domain.model.UpdateMode
 import com.kenjigames.ividsmusic.domain.model.UserPreferences
 import com.kenjigames.ividsmusic.domain.model.UserProfile
-import com.kenjigames.ividsmusic.ui.navigation.isSubpage
 import com.kenjigames.ividsmusic.domain.port.AudioEngine
 import com.kenjigames.ividsmusic.domain.port.LibraryRepository
 import com.kenjigames.ividsmusic.domain.port.MusicDiscoveryRepository
@@ -53,11 +52,13 @@ import com.kenjigames.ividsmusic.ui.i18n.LocalizationManager
 import com.kenjigames.ividsmusic.ui.i18n.SupportedLanguage
 import com.kenjigames.ividsmusic.ui.navigation.AppNavigator
 import com.kenjigames.ividsmusic.ui.navigation.AppRoute
+import com.kenjigames.ividsmusic.ui.navigation.isSubpage
 import com.kenjigames.ividsmusic.ui.player.PlaybackTransportActions
 import com.kenjigames.ividsmusic.ui.player.PlaybackTransportControls
 import com.kenjigames.ividsmusic.ui.player.PlaybackTransportState
 import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.player.TransportBarStyle
+import com.kenjigames.ividsmusic.ui.screens.settings.SettingsConfirmationAction
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailScreen
 import com.kenjigames.ividsmusic.ui.screens.song.SongDetailViewModel
 import com.kenjigames.ividsmusic.ui.shell.AdaptiveAppShell
@@ -68,6 +69,9 @@ import com.kenjigames.ividsmusic.ui.state.AsyncFieldLoader
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.IvidsTheme
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
@@ -82,9 +86,6 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.yield
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /**
  * Verifies desktop navigation to [SongDetailScreen] inside [AdaptiveAppShell] and startup
@@ -600,6 +601,18 @@ class DesktopUiBehaviorTest {
             assertEquals("al1", songVm.uiState.value.album?.id)
             songVm.dispose()
 
+            val previewVm = SongDetailViewModel(
+                trackId = "t1",
+                discoveryRepository = discovery,
+                libraryRepository = library,
+                deferFullDetails = true
+            )
+            assertEquals("t1", previewVm.uiState.value.track?.id)
+            assertEquals(null, previewVm.uiState.value.album)
+            previewVm.requestFullDetails()
+            assertEquals("al1", previewVm.uiState.value.album?.id)
+            previewVm.dispose()
+
             val pendingRemote = kotlinx.coroutines.CompletableDeferred<AppResult<Track>>()
             val seededDiscovery = object : MusicDiscoveryRepository by discovery {
                 override fun findCachedTrack(trackId: String): Track? =
@@ -668,7 +681,7 @@ class DesktopUiBehaviorTest {
 
             val lyricsRoute = AppRoute.Lyrics(trackId = "t1", preferSidebarOnDesktop = false)
             assertTrue(lyricsRoute.isSubpage)
-            val lyricsPage = com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsPage(
+            val lyricsVm = com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsViewModel(
                 trackId = "t1",
                 discoveryRepository = discovery,
                 libraryRepository = library,
@@ -691,6 +704,7 @@ class DesktopUiBehaviorTest {
                 },
                 playerViewModel = playerVm
             )
+            val lyricsPage = com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsPage(lyricsVm, playerVm)
             val lyricsScene = ImageComposeScene(
                 width = 480,
                 height = 640,
@@ -708,6 +722,7 @@ class DesktopUiBehaviorTest {
                 assertTrue(lImg.width == 480 && lImg.height == 640)
             } finally {
                 lyricsScene.close()
+                lyricsVm.dispose()
             }
 
             val deckScene = ImageComposeScene(
@@ -810,16 +825,6 @@ class DesktopUiBehaviorTest {
                 navigateTo(AppRoute.SettingsDetail(com.kenjigames.ividsmusic.ui.navigation.SettingsSection.INTERFACE_SCALE))
             }
             val activeScale = androidx.compose.runtime.mutableStateOf(1.0f)
-            val richMetadataRepo = object : com.kenjigames.ividsmusic.domain.port.RichMetadataRepository {
-                override suspend fun getDescription(
-                    title: String,
-                    artistHint: String,
-                    entityType: com.kenjigames.ividsmusic.domain.model.MetadataEntityType,
-                    languageCode: String
-                ) = AppResult.Success("")
-                override suspend fun getLyrics(track: Track) =
-                    AppResult.Success(com.kenjigames.ividsmusic.domain.model.TrackLyrics("", emptyList()))
-            }
             val scene = ImageComposeScene(
                 width = 1280,
                 height = 820,
@@ -843,17 +848,9 @@ class DesktopUiBehaviorTest {
                                         com.kenjigames.ividsmusic.ui.shell.DesktopSubpagePreviewHost(
                                             route = route,
                                             sheetWidth = sheetWidth,
-                                            discoveryRepository = discoveryRepo,
-                                            libraryRepository = libraryRepo,
-                                            richMetadataRepository = richMetadataRepo,
-                                            playerState = playerVm.uiState.value,
-                                            playerViewModel = playerVm,
-                                            settingsViewModel = settingsVm,
-                                            playlists = emptyList(),
-                                            likedIds = emptySet(),
-                                            toastController = toast,
-                                            onOpenArtist = { _, _ -> },
-                                            onOpenAlbum = {},
+                                            page = com.kenjigames.ividsmusic.ui.screens.settings.settingsDetailPage(
+                                                (route as AppRoute.SettingsDetail).section, settingsVm, onBack
+                                            ),
                                             onBack = onBack,
                                             onExpand = onExpand,
                                             onClose = onClose
@@ -889,6 +886,34 @@ class DesktopUiBehaviorTest {
                 scene.close()
                 settingsVm.dispose()
                 playerVm.dispose()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun settingsRejectStaleAndDismissedConfirmations() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val bridge = com.kenjigames.ividsmusic.platform.PlatformBridge()
+            val vm = com.kenjigames.ividsmusic.ui.screens.settings.SettingsViewModel(
+                FakePrefsRepo(), FakeScoreRepo(), FakeDownloadMgr(), LocalizationManager(),
+                com.kenjigames.ividsmusic.platform.AppUpdateChecker(bridge), bridge, ToastController()
+            )
+            try {
+                vm.requestConfirmation(SettingsConfirmationAction.ClearHistory)
+                vm.requestConfirmation(SettingsConfirmationAction.ResetScores)
+                vm.confirm(SettingsConfirmationAction.ClearHistory)
+                assertEquals(SettingsConfirmationAction.ResetScores, vm.uiState.value.confirmation)
+                vm.confirm(SettingsConfirmationAction.ResetScores)
+                assertEquals(null, vm.uiState.value.confirmation)
+                vm.requestConfirmation(SettingsConfirmationAction.ResetDefaults)
+                vm.requestConfirmation(null)
+                vm.confirm(SettingsConfirmationAction.ResetDefaults)
+                assertEquals(null, vm.uiState.value.confirmation)
+            } finally {
+                vm.dispose()
             }
         } finally {
             Dispatchers.resetMain()

@@ -80,6 +80,9 @@ fun ArtistDetailScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(viewModel, state.artist?.id) {
+        state.artist?.let(viewModel::recordFullPageVisit)
+    }
     val strings = LocalStrings.current
     val isCompactMobile = LocalLayoutMetrics.current.isCompactMobile
     var displayStyle by remember { mutableStateOf(TrackDisplayStyle.LIST) }

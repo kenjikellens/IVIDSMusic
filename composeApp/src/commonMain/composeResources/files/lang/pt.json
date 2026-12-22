@@ -369,5 +369,22 @@
   "tv_search_activate": "Pressione OK para pesquisar",
   "tv_file_picker_unavailable": "Seletor de arquivos indisponível nesta TV",
   "tv_menu_actions_hint": "Segure OK ou pressione Menu para opções",
-  "tv_open_stage": "Abrir tela de reprodução na TV"
+  "tv_open_stage": "Abrir tela de reprodução na TV",
+  "toast_next": "A seguir: {title}",
+  "toast_queue": "Adicionado à fila: {title}",
+  "toast_reduced": "Menos recomendações como {title}",
+  "toast_sleep": "O temporizador pausou a reprodução",
+  "toast_hidden": "{title} ocultado",
+  "toast_downloading": "Baixando ({quality}): {title}",
+  "toast_added": "Adicionado à playlist",
+  "toast_created": "Playlist {title} criada",
+  "toast_updated": "Playlist atualizada",
+  "toast_deleted": "Playlist excluída",
+  "toast_profile": "Perfil salvo",
+  "toast_added_to": "Adicionado a {title}",
+  "toast_bulk": "Faixas na fila: {count} ({quality})",
+  "toast_queued": "Download na fila ({quality})",
+  "toast_folder": "Pasta de destino: {path}",
+  "toast_scanned": "Faixas offline verificadas: {count}",
+  "toast_removed": "Arquivo offline excluído"
 }

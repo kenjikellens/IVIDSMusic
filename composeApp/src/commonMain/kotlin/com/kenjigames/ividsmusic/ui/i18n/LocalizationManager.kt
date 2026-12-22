@@ -85,6 +85,23 @@ data class AppStrings(
 
     private companion object {
         val COMPOSE_DEFAULT_STRINGS = mapOf(
+            "toast_next" to "Playing next: {title}",
+            "toast_queue" to "Added to queue: {title}",
+            "toast_reduced" to "Reduced recommendations like {title}",
+            "toast_sleep" to "Sleep timer paused playback",
+            "toast_hidden" to "Hidden {title}",
+            "toast_downloading" to "Downloading ({quality}): {title}",
+            "toast_added" to "Added to playlist",
+            "toast_created" to "Created {title}",
+            "toast_updated" to "Playlist updated",
+            "toast_deleted" to "Playlist deleted",
+            "toast_profile" to "Profile saved",
+            "toast_added_to" to "Added to {title}",
+            "toast_bulk" to "Queued {count} tracks ({quality})",
+            "toast_queued" to "Download queued ({quality})",
+            "toast_folder" to "Output folder set to {path}",
+            "toast_scanned" to "Scanned {count} offline tracks",
+            "toast_removed" to "Deleted offline file",
             "home" to "Home",
             "search" to "Search",
             "library" to "Library",

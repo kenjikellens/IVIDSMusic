@@ -369,5 +369,22 @@
   "tv_search_activate": "Appuyez sur OK pour rechercher",
   "tv_file_picker_unavailable": "Sélecteur de fichiers indisponible sur ce téléviseur",
   "tv_menu_actions_hint": "Maintenez OK ou appuyez sur Menu pour les options",
-  "tv_open_stage": "Ouvrir l’écran lecteur TV"
+  "tv_open_stage": "Ouvrir l’écran lecteur TV",
+  "toast_next": "À suivre : {title}",
+  "toast_queue": "Ajouté à la file : {title}",
+  "toast_reduced": "Moins de recommandations comme {title}",
+  "toast_sleep": "Le minuteur a suspendu la lecture",
+  "toast_hidden": "{title} masqué",
+  "toast_downloading": "Téléchargement ({quality}) : {title}",
+  "toast_added": "Ajouté à la playlist",
+  "toast_created": "Création de {title} réussie",
+  "toast_updated": "Playlist mise à jour",
+  "toast_deleted": "Playlist supprimée",
+  "toast_profile": "Profil enregistré",
+  "toast_added_to": "Ajouté à {title}",
+  "toast_bulk": "{count} titres en attente ({quality})",
+  "toast_queued": "Téléchargement en attente ({quality})",
+  "toast_folder": "Dossier de sortie : {path}",
+  "toast_scanned": "Titres hors ligne analysés : {count}",
+  "toast_removed": "Fichier hors ligne supprimé"
 }

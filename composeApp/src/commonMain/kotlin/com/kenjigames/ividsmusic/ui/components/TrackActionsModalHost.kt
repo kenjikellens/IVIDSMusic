@@ -55,7 +55,7 @@ class TrackPlaylistModalState(
         pendingTrack = null
         scope.launch {
             when (val res = libraryRepository.addTrackToPlaylist(playlist.id, target)) {
-                is AppResult.Success -> toastController.show("Added to ${playlist.title}")
+                is AppResult.Success -> toastController.showLocalized("toast_added_to", "title" to playlist.title)
                 is AppResult.Failure -> toastController.show(res.error.message, isError = true)
             }
         }
@@ -74,7 +74,7 @@ class TrackPlaylistModalState(
                     if (target != null) {
                         libraryRepository.addTrackToPlaylist(created.data.id, target)
                     }
-                    toastController.show("Created ${created.data.title}")
+                    toastController.showLocalized("toast_created", "title" to created.data.title)
                 }
                 is AppResult.Failure -> toastController.show(created.error.message, isError = true)
             }

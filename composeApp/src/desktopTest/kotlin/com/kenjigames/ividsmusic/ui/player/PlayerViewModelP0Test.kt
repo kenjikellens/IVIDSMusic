@@ -51,6 +51,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -379,6 +383,145 @@ class PlayerViewModelP0Test {
         runCurrent()
         assertEquals(null, vm.uiState.value.currentTrack)
         vm.dispose()
+    }
+
+    @Test
+    fun slowSessionSaveCannotResurrectClearedQueue() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val storage = FakeSessionRepository(null)
+        val delayed = object : PlaybackSessionRepository by storage {
+            override suspend fun save(snapshot: PlaybackSessionSnapshot): AppResult<Unit> {
+                gate.await()
+                return storage.save(snapshot)
+            }
+        }
+        val queue = PlaybackQueueController()
+        queue.setQueue(listOf(trackOne), 0)
+        val sessions = PlaybackSessionCoordinator(
+            this, MutableStateFlow(PlayerUiState()), queue, delayed, UnconfinedTestDispatcher(testScheduler)
+        )
+        launch { sessions.saveSessionNow() }
+        runCurrent()
+        queue.clear()
+        launch { sessions.clear() }
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(null, storage.load())
+    }
+
+    private fun player(
+        engine: FakeAudioEngine,
+        resolver: StreamResolver = FakeStreamResolver(),
+        discovery: MusicDiscoveryRepository = FakeDiscoveryRepository()
+    ): PlayerViewModel {
+        val library = FakeLibraryRepository()
+        return PlayerViewModel(
+            engine, PlaybackQueueController(), ResolveTrackStreamUseCase(library, resolver), library,
+            RecommendationEngine(FakeScoreRepository(), discovery) { 1_000L },
+            FakePreferencesRepository(UserPreferences(autoplayEnabled = true)),
+            FakeDownloadManager(), ToastController(), discoveryRepository = discovery
+        )
+    }
+
+    @Test
+    fun rapidSwitchIgnoresTheFirstStreamWhenItFinishesLast() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        val gate = CompletableDeferred<Unit>()
+        val engine = FakeAudioEngine()
+        val resolver = object : StreamResolver by FakeStreamResolver() {
+            override suspend fun resolve(track: Track, preferredQuality: AudioQuality): AppResult<StreamSource> {
+                if (track.id == trackOne.id) withContext(NonCancellable) { gate.await() }
+                return FakeStreamResolver().resolve(track, preferredQuality)
+            }
+        }
+        val vm = player(engine, resolver)
+        try {
+            vm.playTrack(trackOne)
+            runCurrent()
+            assertTrue(vm.uiState.value.isResolving)
+            vm.playTrack(trackTwo)
+            runCurrent()
+            assertEquals(1, engine.playCalls)
+            gate.complete(Unit)
+            runCurrent()
+            assertEquals(1, engine.playCalls)
+            assertEquals(trackTwo.id, vm.uiState.value.currentTrack?.id)
+            assertTrue(vm.uiState.value.isPlaying)
+        } finally {
+            vm.dispose()
+        }
+    }
+
+    @Test
+    fun lateStreamCannotRestartClearedOrRemovedQueue() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        for (removeLast in listOf(false, true)) {
+            val engine = FakeAudioEngine()
+            val gate = CompletableDeferred<Unit>()
+            val resolver = object : StreamResolver by FakeStreamResolver() {
+                override suspend fun resolve(track: Track, preferredQuality: AudioQuality): AppResult<StreamSource> {
+                    withContext(NonCancellable) { gate.await() }
+                    return FakeStreamResolver().resolve(track, preferredQuality)
+                }
+            }
+            val vm = player(engine, resolver)
+            try {
+                vm.playTrack(trackOne)
+                runCurrent()
+                assertTrue(vm.uiState.value.isResolving)
+                if (removeLast) vm.removeFromQueue(0) else vm.clearQueue()
+                gate.complete(Unit)
+                runCurrent()
+                assertEquals(0, engine.playCalls)
+                assertFalse(vm.uiState.value.isResolving)
+                assertFalse(vm.uiState.value.isBuffering)
+                assertTrue(vm.uiState.value.queue.isEmpty())
+            } finally {
+                vm.dispose()
+            }
+        }
+    }
+
+    @Test
+    fun lateRadioCannotReplaceManualChoiceOrRefillClearedQueue() = runTest {
+        Dispatchers.setMain(UnconfinedTestDispatcher(testScheduler))
+        for (action in listOf("switch", "clear", "disable", "proactive")) {
+            val gate = CompletableDeferred<Unit>()
+            val started = CompletableDeferred<Unit>()
+            val discovery = object : MusicDiscoveryRepository by FakeDiscoveryRepository() {
+                override suspend fun getRelatedTracks(trackId: String, limit: Int): AppResult<List<Track>> {
+                    started.complete(Unit)
+                    withContext(NonCancellable) { gate.await() }
+                    return AppResult.Success(listOf(Track("r1", "Radio Pick", "Artist C", durationSeconds = 210)))
+                }
+            }
+            val engine = FakeAudioEngine()
+            val vm = player(engine, discovery = discovery)
+            try {
+                vm.playTrack(trackOne)
+                runCurrent()
+                if (action == "proactive") advanceTimeBy(3000L) else engine.emitEnded()
+                runCurrent()
+                assertTrue(started.isCompleted)
+                when (action) {
+                    "clear" -> vm.clearQueue()
+                    "disable" -> vm.toggleAutoplay()
+                    else -> vm.playTrack(trackTwo)
+                }
+                gate.complete(Unit)
+                runCurrent()
+                val expected = when (action) {
+                    "clear" -> emptyList()
+                    "disable" -> listOf("t1")
+                    else -> listOf("t2")
+                }
+                assertEquals(expected, vm.uiState.value.queue.map { it.id }, action)
+                assertEquals(expected.firstOrNull(), vm.uiState.value.currentTrack?.id)
+            } finally {
+                vm.dispose()
+            }
+        }
     }
 
     private class FakeAudioEngine : AudioEngine {

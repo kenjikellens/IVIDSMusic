@@ -369,5 +369,22 @@
   "tv_search_activate": "決定キーで検索入力",
   "tv_file_picker_unavailable": "このTVではファイル選択を利用できません",
   "tv_menu_actions_hint": "決定長押しまたはメニューでオプション表示",
-  "tv_open_stage": "TV再生ステージを開く"
+  "tv_open_stage": "TV再生ステージを開く",
+  "toast_next": "次に再生：{title}",
+  "toast_queue": "キューに追加：{title}",
+  "toast_reduced": "{title} に似たおすすめを減らしました",
+  "toast_sleep": "スリープタイマーで再生を一時停止しました",
+  "toast_hidden": "{title} を非表示にしました",
+  "toast_downloading": "ダウンロード中（{quality}）：{title}",
+  "toast_added": "プレイリストに追加しました",
+  "toast_created": "{title} を作成しました",
+  "toast_updated": "プレイリストを更新しました",
+  "toast_deleted": "プレイリストを削除しました",
+  "toast_profile": "プロフィールを保存しました",
+  "toast_added_to": "{title} に追加しました",
+  "toast_bulk": "{count} 曲をキューに追加しました（{quality}）",
+  "toast_queued": "ダウンロード待機中（{quality}）",
+  "toast_folder": "保存先：{path}",
+  "toast_scanned": "オフラインの曲を {count} 曲スキャンしました",
+  "toast_removed": "オフラインファイルを削除しました"
 }

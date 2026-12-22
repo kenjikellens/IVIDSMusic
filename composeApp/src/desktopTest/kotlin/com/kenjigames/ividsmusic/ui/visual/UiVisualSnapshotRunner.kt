@@ -757,10 +757,31 @@ class UiVisualSnapshotRunner {
             val image = scene.render(nanoTime = 3_500_000_000L)
             val data = image.encodeToData(EncodedImageFormat.PNG)
                 ?: error("Failed to encode PNG for $fileName")
-            File(outDir, fileName).writeBytes(data.bytes)
+            val output = File(outDir, fileName)
+            output.writeBytes(data.bytes)
+            if (fileName.endsWith("_settings.png")) compareSettingsSnapshot(output)
         } finally {
             scene.close()
         }
+    }
+
+    /** Allow minor font rasterization differences while detecting shifted controls or missing panels. */
+    private fun compareSettingsSnapshot(output: File) {
+        val expected = javax.imageio.ImageIO.read(File("src/desktopTest/snapshots", output.name))
+        val actual = javax.imageio.ImageIO.read(output)
+        assertTrue(expected.width == actual.width && expected.height == actual.height)
+        var changed = 0
+        for (y in 0 until actual.height) {
+            for (x in 0 until actual.width) {
+                val a = expected.getRGB(x, y)
+                val b = actual.getRGB(x, y)
+                if (a == b) continue
+                fun delta(shift: Int) = kotlin.math.abs(((a shr shift) and 255) - ((b shr shift) and 255))
+                if (maxOf(delta(0), delta(8), delta(16)) > 48) changed++
+            }
+        }
+        val fraction = changed.toDouble() / (actual.width * actual.height)
+        assertTrue(fraction < 0.015, "Settings layout changed in $output ($changed pixels)")
     }
 
     /** Loads English JSON strings directly from `composeResources/files/lang/en.json`. */

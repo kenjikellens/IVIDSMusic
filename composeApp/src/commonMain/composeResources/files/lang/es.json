@@ -369,5 +369,22 @@
   "tv_search_activate": "Pulsa OK para buscar",
   "tv_file_picker_unavailable": "El selector de archivos no está disponible en este TV",
   "tv_menu_actions_hint": "Mantén OK o pulsa Menú para ver opciones",
-  "tv_open_stage": "Abrir pantalla de reproducción TV"
+  "tv_open_stage": "Abrir pantalla de reproducción TV",
+  "toast_next": "A continuación: {title}",
+  "toast_queue": "Añadido a la cola: {title}",
+  "toast_reduced": "Menos recomendaciones como {title}",
+  "toast_sleep": "El temporizador pausó la reproducción",
+  "toast_hidden": "{title} oculto",
+  "toast_downloading": "Descargando ({quality}): {title}",
+  "toast_added": "Añadido a la lista",
+  "toast_created": "Se creó {title}",
+  "toast_updated": "Lista actualizada",
+  "toast_deleted": "Lista eliminada",
+  "toast_profile": "Perfil guardado",
+  "toast_added_to": "Añadido a {title}",
+  "toast_bulk": "Pistas en cola: {count} ({quality})",
+  "toast_queued": "Descarga en cola ({quality})",
+  "toast_folder": "Carpeta de destino: {path}",
+  "toast_scanned": "Pistas sin conexión analizadas: {count}",
+  "toast_removed": "Archivo sin conexión eliminado"
 }

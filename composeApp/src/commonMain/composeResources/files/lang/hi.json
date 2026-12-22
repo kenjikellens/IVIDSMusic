@@ -369,5 +369,22 @@
   "tv_search_activate": "खोजने के लिए OK दबाएँ",
   "tv_file_picker_unavailable": "इस टीवी डिवाइस पर फ़ाइल पिकर उपलब्ध नहीं है",
   "tv_menu_actions_hint": "विकल्पों के लिए OK दबाए रखें या मेनू दबाएँ",
-  "tv_open_stage": "टीवी प्लेयर स्क्रीन खोलें"
+  "tv_open_stage": "टीवी प्लेयर स्क्रीन खोलें",
+  "toast_next": "अगला गाना: {title}",
+  "toast_queue": "कतार में जोड़ा गया: {title}",
+  "toast_reduced": "{title} जैसे सुझाव कम किए गए",
+  "toast_sleep": "स्लीप टाइमर ने प्लेबैक रोक दिया",
+  "toast_hidden": "{title} छिपाया गया",
+  "toast_downloading": "डाउनलोड हो रहा है ({quality}): {title}",
+  "toast_added": "प्लेलिस्ट में जोड़ा गया",
+  "toast_created": "{title} बनाई गई",
+  "toast_updated": "प्लेलिस्ट अपडेट हुई",
+  "toast_deleted": "प्लेलिस्ट हटाई गई",
+  "toast_profile": "प्रोफ़ाइल सहेजी गई",
+  "toast_added_to": "{title} में जोड़ा गया",
+  "toast_bulk": "कतार में {count} गाने जोड़े गए ({quality})",
+  "toast_queued": "डाउनलोड कतार में है ({quality})",
+  "toast_folder": "सेव करने का फ़ोल्डर: {path}",
+  "toast_scanned": "{count} ऑफ़लाइन गाने स्कैन किए गए",
+  "toast_removed": "ऑफ़लाइन फ़ाइल हटाई गई"
 }

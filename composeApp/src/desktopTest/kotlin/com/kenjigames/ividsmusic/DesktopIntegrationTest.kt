@@ -55,10 +55,19 @@ class DesktopIntegrationTest {
         assertTrue(langDir.isDirectory, "Expected composeResources/files/lang directory at ${langDir.absolutePath}")
 
         val json = Json { ignoreUnknownKeys = true }
+        val english = json.parseToJsonElement(File(langDir, "en.json").readText()).jsonObject
+        val notices = english.filterKeys { it.startsWith("toast_") }
+        assertTrue(notices.isNotEmpty())
+        fun tokens(text: String) = Regex("""\{\w+}""").findAll(text).map { it.value }.sorted().toList()
         SupportedLanguage.entries.forEach { lang ->
             val file = File(langDir, "${lang.code}.json")
             assertTrue(file.exists() && file.length() > 100L, "Missing or empty ${lang.code}.json")
             val parsed = json.parseToJsonElement(file.readText(Charsets.UTF_8)).jsonObject
+            notices.forEach { (key, original) ->
+                val translation = parsed.getValue(key).jsonPrimitive.content
+                assertTrue(translation.isNotBlank())
+                assertTrue(tokens(original.jsonPrimitive.content) == tokens(translation), "$lang $key")
+            }
             assertTrue(parsed.containsKey("home"), "Missing 'home' key in ${lang.code}.json")
             assertTrue(parsed["settings"]?.jsonPrimitive?.content?.isNotBlank() == true)
         }

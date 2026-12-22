@@ -369,5 +369,22 @@
   "tv_search_activate": "اضغط موافق للبحث",
   "tv_file_picker_unavailable": "منتقي الملفات غير متوفر على هذا التلفاز",
   "tv_menu_actions_hint": "اضغط مطولاً على موافق أو القائمة للخيارات",
-  "tv_open_stage": "فتح شاشة مشغل التلفاز"
+  "tv_open_stage": "فتح شاشة مشغل التلفاز",
+  "toast_next": "التالي: {title}",
+  "toast_queue": "أضيف إلى قائمة الانتظار: {title}",
+  "toast_reduced": "تقليل التوصيات المشابهة لـ {title}",
+  "toast_sleep": "أوقف مؤقت النوم التشغيل مؤقتًا",
+  "toast_hidden": "تم إخفاء {title}",
+  "toast_downloading": "جارٍ التنزيل ({quality}): {title}",
+  "toast_added": "أضيف إلى قائمة التشغيل",
+  "toast_created": "تم إنشاء {title}",
+  "toast_updated": "تم تحديث قائمة التشغيل",
+  "toast_deleted": "تم حذف قائمة التشغيل",
+  "toast_profile": "تم حفظ الملف الشخصي",
+  "toast_added_to": "أضيف إلى {title}",
+  "toast_bulk": "عدد المقاطع في قائمة الانتظار: {count} ({quality})",
+  "toast_queued": "التنزيل في قائمة الانتظار ({quality})",
+  "toast_folder": "مجلد الحفظ: {path}",
+  "toast_scanned": "عدد المقاطع المحلية التي تم فحصها: {count}",
+  "toast_removed": "تم حذف الملف المحلي"
 }

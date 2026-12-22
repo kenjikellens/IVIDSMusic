@@ -369,5 +369,22 @@
   "tv_search_activate": "확인 버튼을 눌러 검색하세요",
   "tv_file_picker_unavailable": "이 TV 기기에서는 파일 선택기를 사용할 수 없습니다",
   "tv_menu_actions_hint": "확인을 길게 누르거나 메뉴를 눌러 옵션 보기",
-  "tv_open_stage": "TV 재생 화면 열기"
+  "tv_open_stage": "TV 재생 화면 열기",
+  "toast_next": "다음 곡: {title}",
+  "toast_queue": "대기열에 추가됨: {title}",
+  "toast_reduced": "{title}와 비슷한 추천을 줄였습니다",
+  "toast_sleep": "취침 타이머로 재생을 일시 중지했습니다",
+  "toast_hidden": "{title} 숨김",
+  "toast_downloading": "다운로드 중({quality}): {title}",
+  "toast_added": "재생목록에 추가했습니다",
+  "toast_created": "{title} 생성 완료",
+  "toast_updated": "재생목록을 업데이트했습니다",
+  "toast_deleted": "재생목록을 삭제했습니다",
+  "toast_profile": "프로필을 저장했습니다",
+  "toast_added_to": "{title}에 추가했습니다",
+  "toast_bulk": "대기열에 {count}곡을 추가했습니다({quality})",
+  "toast_queued": "다운로드 대기 중({quality})",
+  "toast_folder": "저장 폴더: {path}",
+  "toast_scanned": "오프라인 곡 {count}개를 확인했습니다",
+  "toast_removed": "오프라인 파일을 삭제했습니다"
 }

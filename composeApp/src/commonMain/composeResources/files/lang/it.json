@@ -369,5 +369,22 @@
   "tv_search_activate": "Premi OK per cercare",
   "tv_file_picker_unavailable": "Selettore file non disponibile su questa TV",
   "tv_menu_actions_hint": "Tieni premuto OK o premi Menu per le opzioni",
-  "tv_open_stage": "Apri schermata riproduzione TV"
+  "tv_open_stage": "Apri schermata riproduzione TV",
+  "toast_next": "Prossimo brano: {title}",
+  "toast_queue": "Aggiunto alla coda: {title}",
+  "toast_reduced": "Meno suggerimenti simili a {title}",
+  "toast_sleep": "Il timer ha messo in pausa la riproduzione",
+  "toast_hidden": "{title} nascosto",
+  "toast_downloading": "Download ({quality}): {title}",
+  "toast_added": "Aggiunto alla playlist",
+  "toast_created": "Creata la playlist {title}",
+  "toast_updated": "Playlist aggiornata",
+  "toast_deleted": "Playlist eliminata",
+  "toast_profile": "Profilo salvato",
+  "toast_added_to": "Aggiunto a {title}",
+  "toast_bulk": "Brani in coda: {count} ({quality})",
+  "toast_queued": "Download in coda ({quality})",
+  "toast_folder": "Cartella di destinazione: {path}",
+  "toast_scanned": "Brani offline analizzati: {count}",
+  "toast_removed": "File offline eliminato"
 }
