@@ -84,6 +84,17 @@ class PlayerViewModel(
         pipeline.launchTrackPlayback(chosen)
     }
 
+    fun playPreservingQueue(track: Track) {
+        val current = queueController.state.value
+        val index = current.queue.indexOfFirst { it.id == track.id }
+        if (index >= 0) {
+            jumpToQueueIndex(index)
+        } else {
+            queueController.playNext(track)
+            jumpToQueueIndex(current.currentIndex + 1)
+        }
+    }
+
     /**
      * Replaces the active queue with [tracks] starting at [startIndex], optionally enabling shuffle.
      */

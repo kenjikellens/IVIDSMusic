@@ -4,8 +4,15 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.PointerEventType
+import com.kenjigames.ividsmusic.ui.player.NowPlayingQueueList
+import com.kenjigames.ividsmusic.ui.shell.resolveLayoutMetrics
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import androidx.compose.ui.unit.Density
 import com.kenjigames.ividsmusic.domain.model.Album
 import com.kenjigames.ividsmusic.domain.model.AlbumDetails
@@ -914,6 +921,69 @@ class DesktopUiBehaviorTest {
                 assertEquals(null, vm.uiState.value.confirmation)
             } finally {
                 vm.dispose()
+            }
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun mobileQueueHandleMovesOnlyOnDropAndPreservesCurrentTrack() {
+        System.setProperty("skiko.renderApi", "SOFTWARE")
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        try {
+            val tracks = List(5) { Track(id = "track$it", title = "Track $it", artist = "Artist") }
+            val queue = PlaybackQueueController().apply { setQueue(tracks, startIndex = 0) }
+            val library = FakeLibraryRepo(tracks.first())
+            val player = PlayerViewModel(
+                audioEngine = FakeAudioEngineImpl(),
+                queueController = queue,
+                resolveStream = ResolveTrackStreamUseCase(library, FakeStreamResolverImpl()),
+                libraryRepository = library,
+                recommendationEngine = RecommendationEngine(FakeScoreRepo(), FakeDiscoveryRepo(tracks.first())) { 1_000L },
+                preferencesRepository = FakePrefsRepo(),
+                offlineDownloadManager = FakeDownloadMgr(),
+                toastController = ToastController()
+            )
+            val scene = ImageComposeScene(width = 358, height = 400, density = Density(1f)) {
+                IvidsTheme(dynamicTintEnabled = false) {
+                    CompositionLocalProvider(
+                        LocalStrings provides AppStrings(),
+                        LocalLayoutMetrics provides resolveLayoutMetrics(ShellMode.MOBILE)
+                    ) {
+                        val state by player.uiState.collectAsState()
+                        NowPlayingQueueList(state.queue, state.currentIndex, player)
+                    }
+                }
+            }
+            try {
+                scene.render(1_000_000_000L)
+                val handle = Offset(270f, 92f)
+                val destination = Offset(270f, 216f)
+                scene.sendPointerEvent(PointerEventType.Press, handle)
+                scene.sendPointerEvent(PointerEventType.Move, destination)
+                scene.render(1_100_000_000L)
+                assertEquals(tracks, queue.state.value.queue)
+                scene.sendPointerEvent(PointerEventType.Release, destination)
+                scene.render(1_500_000_000L)
+                assertEquals(listOf(tracks[0], tracks[2], tracks[3], tracks[1], tracks[4]), queue.state.value.queue)
+                assertEquals(tracks.first(), queue.state.value.currentTrack)
+
+                val longQueue = List(20) { Track(id = "long$it", title = "Track $it", artist = "Artist") }
+                queue.setQueue(longQueue, startIndex = 0)
+                scene.render(2_000_000_000L)
+                scene.render(2_500_000_000L)
+                val bottom = Offset(270f, 398f)
+                scene.sendPointerEvent(PointerEventType.Press, handle)
+                scene.sendPointerEvent(PointerEventType.Move, bottom)
+                repeat(40) { scene.render(2_600_000_000L + it * 20_000_000L) }
+                scene.sendPointerEvent(PointerEventType.Release, bottom)
+                scene.render(3_600_000_000L)
+                assertTrue(queue.state.value.queue.indexOf(longQueue[1]) > 5)
+                assertEquals(longQueue.first(), queue.state.value.currentTrack)
+            } finally {
+                scene.close()
+                player.dispose()
             }
         } finally {
             Dispatchers.resetMain()

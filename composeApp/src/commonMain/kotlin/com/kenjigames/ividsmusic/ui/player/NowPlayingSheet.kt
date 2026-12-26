@@ -9,6 +9,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.semantics.Role
+import com.kenjigames.ividsmusic.ui.shell.MobileNavigationIcon
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +38,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.HorizontalDivider
@@ -44,7 +51,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,7 +73,11 @@ import com.kenjigames.ividsmusic.ui.components.BlurredArtworkBackdrop
 import com.kenjigames.ividsmusic.ui.components.IvidsIconButton
 import com.kenjigames.ividsmusic.ui.components.PlaylistPickerDialog
 import com.kenjigames.ividsmusic.ui.i18n.LocalStrings
+import com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsContent
+import com.kenjigames.ividsmusic.ui.screens.lyrics.LyricsUiState
+import com.kenjigames.ividsmusic.ui.screens.lyrics.fetchLyrics
 import com.kenjigames.ividsmusic.ui.shell.shouldDismissVerticalSwipe
+import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
 import com.kenjigames.ividsmusic.ui.theme.LocalIsTvMode
 import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
@@ -72,7 +85,7 @@ import com.kenjigames.ividsmusic.ui.theme.tvFocusGroup
 import kotlin.math.roundToInt
 
 /** Portrait sub-tabs shown inside [NowPlayingSheet] on compact screens to separate player and queue. */
-internal enum class MobileSheetTab { PLAYER, QUEUE }
+internal enum class MobileSheetTab { PLAYER, LYRICS, QUEUE }
 
 /**
  * Resolves the next upcoming [Track] to display in the mobile player's bottom queue trigger,
@@ -91,7 +104,7 @@ internal fun resolveUpcomingPreviewTrack(
 
 /**
  * Full-screen expandable Now Playing sheet featuring [BlurredArtworkBackdrop], split-pane Desktop
- * layout, portrait Player/Queue tabs with vertical swipe-to-dismiss, cover swipe track skip, and
+ * layout, portrait Player/Lyrics/Queue tabs with vertical swipe-to-dismiss, cover swipe track skip, and
  * adaptive system navigation bar insets.
  */
 @Composable
@@ -112,6 +125,9 @@ fun NowPlayingSheet(
     val track = playerState.currentTrack
     var showPlaylistPicker by remember { mutableStateOf(false) }
     var activeMobileTab by remember { mutableStateOf(MobileSheetTab.PLAYER) }
+    LaunchedEffect(track?.id) {
+        if (track == null && activeMobileTab == MobileSheetTab.LYRICS) activeMobileTab = MobileSheetTab.PLAYER
+    }
     var dismissOffsetPx by remember { mutableStateOf(0f) }
     val animatedDismissOffsetPx by animateFloatAsState(
         targetValue = dismissOffsetPx,
@@ -179,7 +195,8 @@ fun NowPlayingSheet(
             alpha = (1f - (animatedDismissOffsetPx / maxDismissOffsetPx) * 0.35f).coerceIn(0.65f, 1f)
         )
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isWideSplit = !metrics.isCompactMobile && maxWidth >= 908.dp
             BlurredArtworkBackdrop(
                 artworkUrl = track?.coverUrl,
                 tintColor = null,
@@ -225,11 +242,47 @@ fun NowPlayingSheet(
                                 tint = IvidsColorTokens.ChalkInk
                             )
                         }
-                        Text(
-                            text = strings["now_playing"],
-                            style = MaterialTheme.typography.titleMedium,
-                            color = IvidsColorTokens.ChalkInk
-                        )
+                        if (!isWideSplit) {
+                            Row(
+                                modifier = Modifier.selectableGroup().clip(CircleShape)
+                                    .background(IvidsColorTokens.ChalkInk.copy(alpha = 0.06f))
+                                    .padding(horizontal = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                MobileSheetTab.entries.forEach { tab ->
+                                    val icon = when (tab) {
+                                        MobileSheetTab.PLAYER -> Icons.Rounded.Album
+                                        MobileSheetTab.LYRICS -> Icons.Rounded.Lyrics
+                                        MobileSheetTab.QUEUE -> Icons.AutoMirrored.Rounded.QueueMusic
+                                    }
+                                    val label = when (tab) {
+                                        MobileSheetTab.PLAYER -> strings["tab_player"]
+                                        MobileSheetTab.LYRICS -> strings["lyrics"]
+                                        MobileSheetTab.QUEUE -> strings["tab_queue"]
+                                    }
+                                    val interaction = remember { MutableInteractionSource() }
+                                    Box(
+                                        modifier = Modifier.size(56.dp, 48.dp).selectable(
+                                            selected = activeMobileTab == tab,
+                                            enabled = tab != MobileSheetTab.LYRICS || track != null,
+                                            role = Role.Tab,
+                                            interactionSource = interaction,
+                                            indication = null,
+                                            onClick = { activeMobileTab = tab }
+                                        ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        MobileNavigationIcon(icon, label, activeMobileTab == tab, interaction)
+                                    }
+                                }
+                            }
+                        } else {
+                            Text(
+                                text = strings["now_playing"],
+                                style = MaterialTheme.typography.titleMedium,
+                                color = IvidsColorTokens.ChalkInk
+                            )
+                        }
                         IvidsIconButton(
                             onClick = {
                                 if (track != null) {
@@ -252,7 +305,6 @@ fun NowPlayingSheet(
                 BoxWithConstraints(
                     modifier = Modifier.weight(1f).widthIn(max = 1140.dp).fillMaxWidth()
                 ) {
-                    val isWideSplit = maxWidth >= 860.dp
                     val splitCoverLimit = if (maxHeight < 500.dp) 156.dp else 310.dp
                     val portraitCoverLimit = when {
                         maxHeight < 460.dp -> 136.dp
@@ -325,91 +377,89 @@ fun NowPlayingSheet(
                             }
                         }
                     } else {
-                        AnimatedContent(
-                            targetState = activeMobileTab,
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                            label = "MobileNowPlayingView",
-                            modifier = Modifier.fillMaxSize().widthIn(max = 760.dp)
-                        ) { tab ->
-                            when (tab) {
-                                MobileSheetTab.PLAYER -> {
-                                    val playerScrollState = rememberScrollState()
-                                    val nextTrack = resolveUpcomingPreviewTrack(
-                                        queue = playerState.queue,
-                                        currentIndex = playerState.currentIndex,
-                                        repeatMode = playerState.repeatMode
-                                    )
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .then(if (playerScrollState.value == 0) swipeDismissModifier else Modifier)
-                                            .verticalScroll(playerScrollState)
-                                            .padding(vertical = 8.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Spacer(modifier = Modifier.height(4.dp))
-                                        NowPlayingHeroCard(
-                                            track = track,
-                                            playerState = playerState,
-                                            onOpenArtist = {
-                                                if (track != null) {
-                                                    onDismiss()
-                                                    onOpenArtist(track.artistId, track.artist)
-                                                }
-                                            },
-                                            onOpenPlaylistPicker = { showPlaylistPicker = true },
-                                            playerViewModel = playerViewModel,
-                                            showVolumeControls = !metrics.isCompactMobile,
-                                            maxArtworkSize = portraitCoverLimit,
-                                            onSwipePrevious = playerViewModel::previous,
-                                            onSwipeNext = playerViewModel::next
+                        PlayerTabBackHandler(activeMobileTab != MobileSheetTab.PLAYER && !showPlaylistPicker) {
+                            activeMobileTab = MobileSheetTab.PLAYER
+                        }
+                        Column(Modifier.fillMaxSize()) {
+                            AnimatedContent(
+                                targetState = activeMobileTab,
+                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                                label = "MobileNowPlayingView",
+                                modifier = Modifier.fillMaxSize().widthIn(max = 760.dp)
+                            ) { tab ->
+                                when (tab) {
+                                    MobileSheetTab.PLAYER -> {
+                                        val playerScrollState = rememberScrollState()
+                                        val nextTrack = resolveUpcomingPreviewTrack(
+                                            queue = playerState.queue,
+                                            currentIndex = playerState.currentIndex,
+                                            repeatMode = playerState.repeatMode
                                         )
-                                        MobileNextUpQueueTrigger(
-                                            nextTrack = nextTrack,
-                                            queueSize = playerState.queue.size,
-                                            onOpenQueue = { activeMobileTab = MobileSheetTab.QUEUE },
-                                            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .then(if (playerScrollState.value == 0) swipeDismissModifier else Modifier)
+                                                .verticalScroll(playerScrollState)
+                                                .padding(vertical = 8.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            NowPlayingHeroCard(
+                                                track = track,
+                                                playerState = playerState,
+                                                onOpenArtist = {
+                                                    if (track != null) {
+                                                        onDismiss()
+                                                        onOpenArtist(track.artistId, track.artist)
+                                                    }
+                                                },
+                                                onOpenPlaylistPicker = { showPlaylistPicker = true },
+                                                playerViewModel = playerViewModel,
+                                                showVolumeControls = !metrics.isCompactMobile,
+                                                maxArtworkSize = portraitCoverLimit,
+                                                onSwipePrevious = playerViewModel::previous,
+                                                onSwipeNext = playerViewModel::next
+                                            )
+                                            MobileNextUpQueueTrigger(
+                                                nextTrack = nextTrack,
+                                                queueSize = playerState.queue.size,
+                                                onOpenQueue = { activeMobileTab = MobileSheetTab.QUEUE },
+                                                modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                                            )
+                                        }
                                     }
-                                }
 
-                                MobileSheetTab.QUEUE -> {
-                                    Surface(
-                                        modifier = Modifier.fillMaxSize(),
-                                        shape = RoundedCornerShape(20.dp),
-                                        color = IvidsColorTokens.GlassSurface.copy(alpha = 0.78f)
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxSize().padding(14.dp)) {
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                IvidsIconButton(
-                                                    onClick = { activeMobileTab = MobileSheetTab.PLAYER },
-                                                    size = 38.dp
+                                    MobileSheetTab.LYRICS -> {
+                                        if (track != null) {
+                                            key(track.id) {
+                                                var attempt by remember { mutableStateOf(0) }
+                                                val lyrics by produceState(
+                                                    LyricsUiState(track), attempt, richMetadataRepository
                                                 ) {
-                                                    Icon(
-                                                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                                        contentDescription = strings["back"],
-                                                        tint = IvidsColorTokens.ChalkInk
-                                                    )
+                                                    value = LyricsUiState(track)
+                                                    value = richMetadataRepository?.let { fetchLyrics(track, it) }
+                                                        ?: LyricsUiState(track, AsyncFieldState.Empty)
                                                 }
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    NowPlayingQueueHeader(
-                                                        hasItems = playerState.queue.isNotEmpty(),
-                                                        autoplayEnabled = playerState.autoplayEnabled,
-                                                        sleepTimerState = playerState.sleepTimerState,
-                                                        onToggleAutoplay = playerViewModel::toggleAutoplay,
-                                                        onSelectSleepTimer = playerViewModel::setSleepTimer,
-                                                        onClear = playerViewModel::clearQueue
-                                                    )
+                                                LyricsContent(lyrics, playerViewModel, false, Modifier.fillMaxSize()) {
+                                                    attempt++
                                                 }
                                             }
-                                            HorizontalDivider(
-                                                color = IvidsColorTokens.HairlineSubtle,
-                                                modifier = Modifier.padding(vertical = 8.dp)
+                                        }
+                                    }
+
+                                    MobileSheetTab.QUEUE -> {
+                                        Column(
+                                            modifier = Modifier.fillMaxSize().padding(top = 8.dp),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            NowPlayingQueueHeader(
+                                                hasItems = playerState.queue.isNotEmpty(),
+                                                autoplayEnabled = playerState.autoplayEnabled,
+                                                sleepTimerState = playerState.sleepTimerState,
+                                                onToggleAutoplay = playerViewModel::toggleAutoplay,
+                                                onSelectSleepTimer = playerViewModel::setSleepTimer,
+                                                onClear = playerViewModel::clearQueue
                                             )
                                             if (playerState.queue.isEmpty()) {
                                                 Box(

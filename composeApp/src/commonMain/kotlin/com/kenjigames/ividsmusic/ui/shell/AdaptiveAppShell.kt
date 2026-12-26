@@ -213,7 +213,11 @@ fun AdaptiveAppShell(
         internalNowPlayingExpanded = expanded
         onNowPlayingExpandedChange?.invoke(expanded)
     }
-    val layoutMetrics = remember(shellMode) { resolveLayoutMetrics(shellMode) }
+    val layoutMetrics = remember(shellMode, canNavigateBack) {
+        resolveLayoutMetrics(shellMode).copy(
+            hasMobileTopHeader = shellMode == ShellMode.MOBILE && canNavigateBack
+        )
+    }
     val transitionType by navigator.transitionType.collectAsState()
 
     CompositionLocalProvider(LocalLayoutMetrics provides layoutMetrics) {
@@ -231,7 +235,7 @@ fun AdaptiveAppShell(
                             .displayCutoutPadding()
                             .then(if (imeVisible) Modifier.imePadding() else Modifier)
                     ) {
-                        if (canNavigateBack) {
+                        if (layoutMetrics.hasMobileTopHeader) {
                             MobileTopHeader(
                                 currentRoute = currentRoute,
                                 onBack = { navigator.navigateBack() }

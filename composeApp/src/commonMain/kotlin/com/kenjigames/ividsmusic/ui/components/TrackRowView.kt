@@ -45,9 +45,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -80,6 +80,7 @@ internal fun TrackRowView(
     val metrics = LocalLayoutMetrics.current
     val track = state.track
     val isQueue = style == TrackDisplayStyle.QUEUE
+    val isMobileQueue = isQueue && metrics.isCompactMobile
     var menuExpanded by remember { mutableStateOf(false) }
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
@@ -88,6 +89,8 @@ internal fun TrackRowView(
 
     val rowBg by animateColorAsState(
         targetValue = when {
+            metrics.isCompactMobile && state.isCurrentlyPlaying -> IvidsColorTokens.RecessedTrough
+            metrics.isCompactMobile -> IvidsColorTokens.GlassSurface
             isQueue && state.isCurrentlyPlaying -> Color(0x1CFFFFFF)
             isQueue -> Color(0x0EFFFFFF)
             state.isCurrentlyPlaying -> Color(0xFF161616)
@@ -102,10 +105,10 @@ internal fun TrackRowView(
         animationSpec = tween(140, easing = FastOutSlowInEasing),
         label = "TrackRowPlayOverlay"
     )
-    val thumbSize = if (isQueue) 40.dp else if (metrics.isCompactMobile) 44.dp else 46.dp
+    val thumbSize = if (metrics.isCompactMobile) 44.dp else if (isQueue) 40.dp else 46.dp
     val iconButtonSize = if (metrics.isCompactMobile) 42.dp else 36.dp
     val rowShape: Shape = when {
-        metrics.isCompactMobile -> RectangleShape
+        metrics.isCompactMobile -> RoundedCornerShape(12.dp)
         isQueue -> RoundedCornerShape(10.dp)
         else -> RoundedCornerShape(12.dp)
     }
@@ -138,7 +141,7 @@ internal fun TrackRowView(
                 pressedScale = 0.985f
             )
             .pointerHoverIcon(PointerIcon.Hand)
-            .tvFocusable(shape = RoundedCornerShape(12.dp))
+            .tvFocusable(shape = rowShape)
             .combinedClickable(
                 interactionSource = interactionSource,
                 indication = ividsPressRipple(IvidsHoverStyle.NEUTRAL),
@@ -157,11 +160,22 @@ internal fun TrackRowView(
                 .fillMaxWidth()
                 .ividsHoverZoom(hovered = effectiveHovered, shape = rowShape, hoverColor = trackHoverColor)
                 .padding(
-                    horizontal = if (isQueue) 10.dp else if (metrics.isCompactMobile) 16.dp else 14.dp,
-                    vertical = if (isQueue) 5.dp else if (metrics.isCompactMobile) 6.dp else 6.dp
+                    horizontal = when {
+                        metrics.isCompactMobile -> 16.dp
+                        isQueue -> 10.dp
+                        else -> 14.dp
+                    },
+                    vertical = if (isQueue && !isMobileQueue) 5.dp else 6.dp
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (isQueue) 10.dp else if (metrics.isCompactMobile) 12.dp else 14.dp)
+            horizontalArrangement = Arrangement.spacedBy(
+                when {
+                    isMobileQueue -> 0.dp
+                    isQueue -> 10.dp
+                    metrics.isCompactMobile -> 12.dp
+                    else -> 14.dp
+                }
+            )
         ) {
             if (!isQueue && state.index != null) {
                 Box(
@@ -190,12 +204,12 @@ internal fun TrackRowView(
                 }
             }
 
-            MediaArtworkBox(
+            if (state.showArtwork) MediaArtworkBox(
                 artworkUrl = track.coverUrl,
                 contentDescription = track.title,
-                shape = RoundedCornerShape(if (isQueue) 8.dp else 10.dp),
-                placeholderIconSize = if (isQueue) 18.dp else 22.dp,
-                backgroundColor = if (isQueue) IvidsColorTokens.RecessedTrough else IvidsColorTokens.GlassSurface,
+                shape = RoundedCornerShape(if (isQueue && !isMobileQueue) 8.dp else 10.dp),
+                placeholderIconSize = if (isQueue && !isMobileQueue) 18.dp else 22.dp,
+                backgroundColor = if (metrics.isCompactMobile || isQueue) IvidsColorTokens.RecessedTrough else IvidsColorTokens.GlassSurface,
                 modifier = Modifier.size(thumbSize)
             ) {
                 if (playOverlayAlpha > 0.02f) {
@@ -215,11 +229,12 @@ internal fun TrackRowView(
                     }
                 }
             }
-
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f).padding(start = if (isMobileQueue && state.showArtwork) 12.dp else 0.dp)
+            ) {
                 Text(
                     text = track.title,
-                    style = if (isQueue) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
+                    style = if (isQueue && !isMobileQueue) MaterialTheme.typography.titleSmall else MaterialTheme.typography.titleMedium,
                     color = if (state.isCurrentlyPlaying) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.ChalkInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -252,16 +267,14 @@ internal fun TrackRowView(
                                 }
                             )
                     )
-                    if (!isQueue && state.isDownloaded) {
+                    if (!isQueue && !metrics.isCompactMobile && state.isDownloaded) {
                         Icon(
                             imageVector = Icons.Rounded.DownloadDone,
                             contentDescription = strings["saved_offline"],
                             tint = IvidsColorTokens.SuccessMint,
                             modifier = Modifier.size(14.dp)
                         )
-                    }
-                    if (!isQueue && !metrics.isCompactMobile) {
-                        track.bitrateKbps?.takeIf { state.isDownloaded && it > 0 }?.let { kbps ->
+                        track.bitrateKbps?.takeIf { it > 0 }?.let { kbps ->
                             Surface(
                                 color = IvidsColorTokens.RecessedTrough,
                                 shape = RoundedCornerShape(6.dp)
@@ -309,28 +322,24 @@ internal fun TrackRowView(
                         imageVector = Icons.Rounded.GraphicEq,
                         contentDescription = null,
                         tint = IvidsColorTokens.PrimaryCyan,
-                        modifier = Modifier.size(18.dp)
+                        modifier = if (isMobileQueue) Modifier.size(48.dp).padding(14.dp) else Modifier.size(18.dp)
                     )
+                } else if (isMobileQueue && trailingContent != null) {
+                    trailingContent()
                 } else {
                     if (state.canMoveUp && actions.onMoveUp != null) {
-                        IconButton(onClick = actions.onMoveUp, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.ArrowUpward, strings["move_up"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(15.dp))
-                        }
+                        QueueActionButton(Icons.Rounded.ArrowUpward, strings["move_up"], actions.onMoveUp, isMobileQueue)
                     }
                     if (state.canMoveDown && actions.onMoveDown != null) {
-                        IconButton(onClick = actions.onMoveDown, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.ArrowDownward, strings["move_down"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(15.dp))
-                        }
+                        QueueActionButton(Icons.Rounded.ArrowDownward, strings["move_down"], actions.onMoveDown, isMobileQueue)
                     }
                 }
                 actions.onRemove?.let { onRemove ->
-                    IconButton(onClick = onRemove, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Rounded.Close, strings["remove"], tint = IvidsColorTokens.SlateMuted, modifier = Modifier.size(15.dp))
-                    }
+                    QueueActionButton(Icons.Rounded.Close, strings["remove"], onRemove, isMobileQueue)
                 }
             }
 
-            trailingContent?.invoke()
+            if (!isMobileQueue) trailingContent?.invoke()
 
             if (style.showsOverflowMenu()) {
                 TrackOverflowMenu(
@@ -343,5 +352,21 @@ internal fun TrackRowView(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun QueueActionButton(icon: ImageVector, label: String, onClick: () -> Unit, compact: Boolean) {
+    val content: @Composable () -> Unit = {
+        Icon(
+            icon, label,
+            tint = IvidsColorTokens.SlateMuted,
+            modifier = Modifier.size(if (compact) 20.dp else 15.dp)
+        )
+    }
+    if (compact) {
+        IvidsIconButton(onClick = onClick, size = 48.dp) { content() }
+    } else {
+        IconButton(onClick = onClick, modifier = Modifier.size(28.dp)) { content() }
     }
 }

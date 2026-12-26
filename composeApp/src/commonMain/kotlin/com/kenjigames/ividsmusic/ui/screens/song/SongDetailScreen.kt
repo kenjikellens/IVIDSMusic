@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -252,10 +253,10 @@ fun SongDetailScreen(
                                         onClick = { playlistModal.openPicker(track) }
                                     ),
                                     IvidsActionItem(
-                                        icon = if (isDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+                                        icon = if (isDownloaded && !isCompactMobile) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                                         label = if (isDownloaded) strings["saved_offline"] else strings["download_track"],
                                         role = IvidsActionRole.POSITIVE,
-                                        active = isDownloaded,
+                                        active = isDownloaded && !isCompactMobile,
                                         onClick = { playerViewModel.downloadTrack(track) }
                                     ),
                                     IvidsActionItem(
@@ -268,7 +269,7 @@ fun SongDetailScreen(
                                 ) + listOfNotNull(
                                     onOpenLyrics?.let { openLyrics ->
                                         IvidsActionItem(
-                                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                                            icon = Icons.Rounded.Lyrics,
                                             label = strings["lyrics"],
                                             onClick = { openLyrics(track.id) }
                                         )

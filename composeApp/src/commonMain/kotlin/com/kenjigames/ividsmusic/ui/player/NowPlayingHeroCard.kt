@@ -240,30 +240,40 @@ internal fun NowPlayingHeroCard(
                     tint = IvidsColorTokens.ChalkInk
                 )
             }
-            IvidsTonalPill(
-                onClick = { playerViewModel.downloadCurrent() },
-                baseColor = IvidsColorTokens.GlassSurface.copy(alpha = 0.85f),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Icon(
-                    imageVector = if (playerState.isCurrentDownloaded) {
-                        Icons.Rounded.DownloadDone
-                    } else {
-                        Icons.Rounded.Download
-                    },
-                    contentDescription = strings["download_track"],
-                    tint = if (playerState.isCurrentDownloaded) {
-                        IvidsColorTokens.SuccessMint
-                    } else {
-                        IvidsColorTokens.ChalkInk
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = playerState.activeQuality.label,
-                    style = IvidsTextStyles.tabularBadge(),
-                    color = IvidsColorTokens.ChalkInk
-                )
+            if (LocalLayoutMetrics.current.isCompactMobile) {
+                IvidsIconButton(onClick = { playerViewModel.downloadCurrent() }, size = 44.dp) {
+                    Icon(
+                        imageVector = Icons.Rounded.Download,
+                        contentDescription = strings[if (playerState.isCurrentDownloaded) "saved_offline" else "download_track"],
+                        tint = IvidsColorTokens.ChalkInk
+                    )
+                }
+            } else {
+                IvidsTonalPill(
+                    onClick = { playerViewModel.downloadCurrent() },
+                    baseColor = IvidsColorTokens.GlassSurface.copy(alpha = 0.85f),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Icon(
+                        imageVector = if (playerState.isCurrentDownloaded) {
+                            Icons.Rounded.DownloadDone
+                        } else {
+                            Icons.Rounded.Download
+                        },
+                        contentDescription = strings["download_track"],
+                        tint = if (playerState.isCurrentDownloaded) {
+                            IvidsColorTokens.SuccessMint
+                        } else {
+                            IvidsColorTokens.ChalkInk
+                        },
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = playerState.activeQuality.label,
+                        style = IvidsTextStyles.tabularBadge(),
+                        color = IvidsColorTokens.ChalkInk
+                    )
+                }
             }
         }
 

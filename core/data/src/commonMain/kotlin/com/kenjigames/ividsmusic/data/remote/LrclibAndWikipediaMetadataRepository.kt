@@ -148,24 +148,20 @@ class LrclibAndWikipediaMetadataRepository(
                 if (album.isNotBlank()) parameter("album_name", album)
                 if (durationSeconds > 0) parameter("duration", durationSeconds)
             }
-        }.getOrNull()
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
 
         if (directResp != null && directResp.status.isSuccess()) {
-            val dto = runCatching { json.decodeFromString<LrclibEntryDto>(readBoundedResponseText(directResp)) }.getOrNull()
+            val dto = runCatching { json.decodeFromString<LrclibEntryDto>(readBoundedResponseText(directResp)) }
+                .onFailure { if (it is CancellationException) throw it }.getOrNull()
             mapLyricsDto(dto)?.let { return it }
         }
 
-        val searchResp = runCatching {
-            httpClient.get("https://lrclib.net/api/search") {
-                parameter("track_name", title)
-                parameter("artist_name", artist)
-            }
-        }.getOrNull() ?: return null
-
-        if (!searchResp.status.isSuccess()) return null
-        val list = runCatching { json.decodeFromString<List<LrclibEntryDto>>(readBoundedResponseText(searchResp)) }
-            .getOrNull()
-            .orEmpty()
+        val searchResp = httpClient.get("https://lrclib.net/api/search") {
+            parameter("track_name", title)
+            parameter("artist_name", artist)
+        }
+        check(searchResp.status.isSuccess()) { "LRCLIB search returned HTTP ${searchResp.status.value}" }
+        val list = json.decodeFromString<List<LrclibEntryDto>>(readBoundedResponseText(searchResp))
         val best = if (durationSeconds > 0) {
             list.minByOrNull { candidate ->
                 val candSec = candidate.duration?.toInt() ?: durationSeconds

@@ -31,7 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.DropdownMenu
@@ -469,7 +469,7 @@ fun TrackSortFilterRow(
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.DownloadDone,
+                imageVector = Icons.Rounded.Download,
                 contentDescription = null,
                 tint = if (offlineOnly) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
                 modifier = Modifier.size(15.dp)

@@ -76,6 +76,24 @@ class LrclibAndWikipediaMetadataRepositoryTest {
         assertEquals(1, calls)
     }
 
+    @Test
+    fun failedLyricsSearchCanBeRetriedAndEmptyResultsAreDistinct() = runTest {
+        var searchCount = 0
+        val engine = MockEngine { request ->
+            when {
+                request.url.encodedPath.endsWith("/get") -> respond("", HttpStatusCode.NotFound)
+                ++searchCount == 1 -> respond("", HttpStatusCode.ServiceUnavailable)
+                else -> respond("[]", HttpStatusCode.OK)
+            }
+        }
+        val repo = LrclibAndWikipediaMetadataRepository(HttpClient(engine), json)
+        val track = Track(id = "retry", title = "Example", artist = "Artist", durationSeconds = 120)
+
+        assertTrue(repo.getLyrics(track) is AppResult.Failure)
+        assertNull((repo.getLyrics(track) as AppResult.Success).data)
+        assertEquals(2, searchCount)
+    }
+
     /** Confirms Wikipedia summaries reject non-music homonyms and accept verified artist bios. */
     @Test
     fun getDescriptionFiltersOutNonMusicArticles() = runTest {

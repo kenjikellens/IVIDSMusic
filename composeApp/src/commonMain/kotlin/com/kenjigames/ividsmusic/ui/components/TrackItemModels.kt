@@ -68,7 +68,8 @@ data class TrackItemState(
     val isLiked: Boolean = track.isLiked,
     val isDownloaded: Boolean = track.isDownloaded,
     val canMoveUp: Boolean = false,
-    val canMoveDown: Boolean = false
+    val canMoveDown: Boolean = false,
+    val showArtwork: Boolean = true
 )
 
 /**

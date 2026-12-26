@@ -38,7 +38,8 @@ data class IvidsLayoutMetrics(
     val tvOverscanHorizontal: Dp = 0.dp,
     val tvOverscanVertical: Dp = 0.dp,
     val showTouchPlayFab: Boolean = false,
-    val useDesktopPointerStyle: Boolean = !isCompactMobile && !isTvMode
+    val useDesktopPointerStyle: Boolean = !isCompactMobile && !isTvMode,
+    val hasMobileTopHeader: Boolean = false
 )
 
 val LocalLayoutMetrics = staticCompositionLocalOf { IvidsLayoutMetrics() }

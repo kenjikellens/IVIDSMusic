@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -181,13 +182,7 @@ internal fun MobileBottomBar(
             ) {
                 items.forEach { entry ->
                     val selected = entry.matcher(currentRoute)
-                    val indicatorColor by animateColorAsState(
-                        targetValue = if (selected) IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f) else Color.Transparent,
-                        animationSpec = tween(150, easing = FastOutSlowInEasing),
-                        label = "BottomNavIndicator"
-                    )
                     val tabInteraction = remember { MutableInteractionSource() }
-                    val iconTint = if (selected) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted
                     val labelColor = if (selected) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted
 
                     Column(
@@ -203,26 +198,12 @@ internal fun MobileBottomBar(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(width = 48.dp, height = 30.dp)
-                                .clip(CircleShape)
-                                .background(indicatorColor)
-                                .indication(
-                                    interactionSource = tabInteraction,
-                                    indication = ividsPressRipple(
-                                        if (selected) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
-                                    )
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = entry.icon,
-                                contentDescription = strings[entry.labelKey],
-                                tint = iconTint,
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
+                        MobileNavigationIcon(
+                            icon = entry.icon,
+                            label = strings[entry.labelKey],
+                            selected = selected,
+                            interactionSource = tabInteraction
+                        )
                         Spacer(modifier = Modifier.height(3.dp))
                         Text(
                             text = strings[entry.labelKey],
@@ -438,5 +419,44 @@ internal fun MiniPlayerBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun MobileNavigationIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    interactionSource: MutableInteractionSource
+) {
+    val focused by interactionSource.collectIsFocusedAsState()
+    val indicatorColor by animateColorAsState(
+        targetValue = when {
+            focused -> IvidsColorTokens.PrimaryCyan.copy(alpha = 0.32f)
+            selected -> IvidsColorTokens.PrimaryCyan.copy(alpha = 0.16f)
+            else -> Color.Transparent
+        },
+        animationSpec = tween(150, easing = FastOutSlowInEasing),
+        label = "MobileNavigationIndicator"
+    )
+    Box(
+        modifier = Modifier
+            .size(width = 48.dp, height = 30.dp)
+            .clip(CircleShape)
+            .background(indicatorColor)
+            .indication(
+                interactionSource = interactionSource,
+                indication = ividsPressRipple(
+                    if (selected) IvidsHoverStyle.PRIMARY_ACCENT else IvidsHoverStyle.NEUTRAL
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) IvidsColorTokens.PrimaryCyan else IvidsColorTokens.SlateMuted,
+            modifier = Modifier.size(21.dp)
+        )
     }
 }

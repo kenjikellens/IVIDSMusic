@@ -1,17 +1,17 @@
 package com.kenjigames.ividsmusic.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -43,7 +43,7 @@ data class IvidsActionItem(
 )
 
 /**
- * Renders [actions] either as a single icon-only horizontal row ([iconOnly] = true) or a wrapping
+ * Renders [actions] either as a wrapping icon-only row ([iconOnly] = true) or a wrapping
  * [FlowRow] of labeled pills ([iconOnly] = false) using semantic [IvidsActionRole] styling.
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -54,40 +54,45 @@ fun IvidsActionBar(
     modifier: Modifier = Modifier
 ) {
     if (iconOnly) {
-        Row(
-            modifier = modifier,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            actions.forEach { action ->
-                if (action.role == IvidsActionRole.PRIMARY) {
-                    IvidsPlayCircleButton(
-                        isPlaying = false,
-                        isBuffering = false,
-                        contentDescription = action.label,
-                        onClick = action.onClick,
-                        enabled = action.enabled,
-                        size = 44.dp,
-                        iconSize = 24.dp
-                    )
-                } else {
-                    val tint = resolveActionTint(action)
-                    val hoverStyle = if (action.active && action.role == IvidsActionRole.DESTRUCTIVE) {
-                        IvidsHoverStyle.DESTRUCTIVE
-                    } else {
-                        IvidsHoverStyle.NEUTRAL
-                    }
-                    IvidsIconButton(
-                        onClick = action.onClick,
-                        enabled = action.enabled,
-                        size = 44.dp,
-                        hoverStyle = hoverStyle
-                    ) {
-                        Icon(
-                            imageVector = action.icon,
+        BoxWithConstraints(modifier = modifier) {
+            val buttonSize = 44.dp
+            val fitsOneRow = maxWidth >= buttonSize * actions.size
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                maxItemsInEachRow = if (fitsOneRow) Int.MAX_VALUE else (actions.size + 1) / 2,
+                horizontalArrangement = if (fitsOneRow) Arrangement.SpaceBetween else Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                actions.forEach { action ->
+                    if (action.role == IvidsActionRole.PRIMARY) {
+                        IvidsPlayCircleButton(
+                            isPlaying = false,
+                            isBuffering = false,
                             contentDescription = action.label,
-                            tint = tint
+                            onClick = action.onClick,
+                            enabled = action.enabled,
+                            size = buttonSize,
+                            iconSize = 24.dp
                         )
+                    } else {
+                        val tint = resolveActionTint(action)
+                        val hoverStyle = if (action.active && action.role == IvidsActionRole.DESTRUCTIVE) {
+                            IvidsHoverStyle.DESTRUCTIVE
+                        } else {
+                            IvidsHoverStyle.NEUTRAL
+                        }
+                        IvidsIconButton(
+                            onClick = action.onClick,
+                            enabled = action.enabled,
+                            size = buttonSize,
+                            hoverStyle = hoverStyle
+                        ) {
+                            Icon(
+                                imageVector = action.icon,
+                                contentDescription = action.label,
+                                tint = tint
+                            )
+                        }
                     }
                 }
             }

@@ -4,6 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,11 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +56,7 @@ import com.kenjigames.ividsmusic.ui.player.PlayerViewModel
 import com.kenjigames.ividsmusic.ui.screens.IvidsSubpage
 import com.kenjigames.ividsmusic.ui.state.AsyncFieldState
 import com.kenjigames.ividsmusic.ui.theme.IvidsColorTokens
+import com.kenjigames.ividsmusic.ui.theme.LocalLayoutMetrics
 import com.kenjigames.ividsmusic.ui.theme.ividsScreenPadding
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -73,216 +78,11 @@ class LyricsPage(
      */
     @Composable
     override fun Render(isSidebar: Boolean, modifier: Modifier) {
-        val strings = LocalStrings.current
-        val playerState by playerViewModel.transportState.collectAsState(initial = playerViewModel.uiState.value)
-        val onCollapseExpanded = LocalExpandedSubpageCollapse.current
         val state by viewModel.uiState.collectAsState()
         val activeTrack = state.track
-        val lyricsState = state.lyrics
         LaunchedEffect(activeTrack?.coverUrl) { onArtworkResolved(activeTrack?.coverUrl) }
-        val isActivelyPlaying = activeTrack != null && playerState.currentTrack?.id == activeTrack.id
-        val isPlayingNow = isActivelyPlaying && playerState.isPlaying
-        val isBufferingNow = isActivelyPlaying && playerState.isBuffering
-
         val content: @Composable (Modifier) -> Unit = { containerModifier ->
-            Column(
-                modifier = containerModifier.padding(
-                    horizontal = if (isSidebar) 18.dp else 28.dp,
-                    vertical = if (isSidebar) 12.dp else 20.dp
-                ),
-                verticalArrangement = Arrangement.spacedBy(if (isSidebar) 14.dp else 20.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(if (isSidebar) 48.dp else 60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(IvidsColorTokens.RecessedTrough),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IvidsArtworkImage(
-                            artworkUrl = activeTrack?.coverUrl,
-                            contentDescription = activeTrack?.title ?: strings["lyrics"],
-                            loaderSize = 22.dp,
-                            fallbackIcon = Icons.Rounded.MusicNote,
-                            fallbackIconSize = 24.dp,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = strings["lyrics"].uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = IvidsColorTokens.PrimaryCyan
-                        )
-                        Text(
-                            text = activeTrack?.title ?: strings["lyrics"],
-                            style = if (isSidebar) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
-                            color = IvidsColorTokens.ChalkInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (!activeTrack?.artist.isNullOrBlank()) {
-                            Text(
-                                text = activeTrack?.artist.orEmpty(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = IvidsColorTokens.SlateMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    if (activeTrack != null) {
-                        IvidsPlayCircleButton(
-                            isPlaying = isPlayingNow,
-                            isBuffering = isBufferingNow,
-                            onClick = {
-                                if (isActivelyPlaying) playerViewModel.togglePlayPause()
-                                else playerViewModel.playTrack(activeTrack, listOf(activeTrack))
-                            },
-                            contentDescription = if (isPlayingNow) strings["pause"] else strings["play"],
-                            size = if (isSidebar) 40.dp else 46.dp,
-                            iconSize = if (isSidebar) 20.dp else 24.dp
-                        )
-                    }
-
-                    if (!isSidebar && onCollapseExpanded != null) {
-                        IvidsIconButton(onClick = onCollapseExpanded, size = 38.dp) {
-                            IvidsExpandChevronsIcon(
-                                expanded = true,
-                                tint = IvidsColorTokens.ChalkInk,
-                                contentDescription = strings["collapse"],
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-                }
-
-                when (val state = lyricsState) {
-                    AsyncFieldState.Loading -> Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        IvidsLoadingIndicator(
-                            style = IvidsLoaderStyle.Spinner(size = 28.dp),
-                            layout = IvidsLoaderLayout.CENTERED_BLOCK,
-                            label = strings["lyrics_loading"]
-                        )
-                    }
-
-                    AsyncFieldState.Empty -> Box(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = strings["lyrics_unavailable"],
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = IvidsColorTokens.SlateMuted
-                        )
-                    }
-
-                    is AsyncFieldState.Ready -> {
-                        val lyrics = state.value
-                        when {
-                            lyrics.isInstrumental -> Box(
-                                modifier = Modifier.fillMaxWidth().weight(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = strings["lyrics_instrumental"],
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = IvidsColorTokens.SlateMuted
-                                )
-                            }
-
-                            lyrics.syncedLines.isNotEmpty() -> {
-                                val listState = rememberLazyListState()
-                                val activeIndex by remember(lyrics, activeTrack?.id, playerViewModel) {
-                                    playerViewModel.uiState.map { state ->
-                                        if (state.currentTrack?.id != activeTrack?.id) -1
-                                        else lyrics.syncedLines.indexOfLast { it.timeMs <= state.positionMs }
-                                    }.distinctUntilChanged()
-                                }.collectAsState(initial = -1)
-                                LaunchedEffect(activeIndex) {
-                                    if (activeIndex >= 0) {
-                                        listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
-                                    }
-                                }
-                                LazyColumn(
-                                    state = listState,
-                                    modifier = Modifier.fillMaxWidth().weight(1f),
-                                    contentPadding = PaddingValues(vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(if (isSidebar) 10.dp else 14.dp)
-                                ) {
-                                    itemsIndexed(lyrics.syncedLines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
-                                        val isCurrent = idx == activeIndex
-                                        val textColor by animateColorAsState(
-                                            targetValue = if (isCurrent) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
-                                            animationSpec = tween(180),
-                                            label = "LyricsLineColor"
-                                        )
-                                        Text(
-                                            text = line.text,
-                                            style = if (isSidebar) {
-                                                MaterialTheme.typography.bodyLarge.copy(
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                            } else {
-                                                MaterialTheme.typography.headlineSmall.copy(
-                                                    fontSize = if (isCurrent) 24.sp else 20.sp,
-                                                    lineHeight = 32.sp,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                            },
-                                            color = textColor,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .then(
-                                                    if (isActivelyPlaying) {
-                                                        Modifier
-                                                            .pointerHoverIcon(PointerIcon.Hand)
-                                                            .clickable { playerViewModel.seekTo(line.timeMs) }
-                                                    } else {
-                                                        Modifier
-                                                    }
-                                                )
-                                                .padding(vertical = 4.dp, horizontal = 4.dp)
-                                        )
-                                    }
-                                }
-                            }
-
-                            else -> Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f)
-                                    .verticalScroll(rememberScrollState())
-                            ) {
-                                Text(
-                                    text = lyrics.plainText,
-                                    style = if (isSidebar) {
-                                        MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
-                                    } else {
-                                        MaterialTheme.typography.titleLarge.copy(
-                                            fontSize = 21.sp,
-                                            lineHeight = 32.sp,
-                                            fontWeight = FontWeight.Normal
-                                        )
-                                    },
-                                    color = IvidsColorTokens.ChalkInk
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            LyricsContent(state, playerViewModel, isSidebar, containerModifier, viewModel::retry)
         }
 
         if (isSidebar) {
@@ -301,6 +101,248 @@ class LyricsPage(
                     contentAlignment = Alignment.TopCenter
                 ) {
                     content(Modifier.fillMaxWidth().widthIn(max = 760.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LyricsContent(
+    state: LyricsUiState,
+    playerViewModel: PlayerViewModel,
+    isSidebar: Boolean,
+    containerModifier: Modifier,
+    onRetry: () -> Unit
+) {
+    val compact = LocalLayoutMetrics.current.isCompactMobile
+    val strings = LocalStrings.current
+    val playerState by playerViewModel.transportState.collectAsState(initial = playerViewModel.uiState.value)
+    val onCollapseExpanded = LocalExpandedSubpageCollapse.current
+    val activeTrack = state.track
+    val lyricsState = state.lyrics
+    val isActivelyPlaying = activeTrack != null && playerState.currentTrack?.id == activeTrack.id
+    val isPlayingNow = isActivelyPlaying && playerState.isPlaying
+    val isBufferingNow = isActivelyPlaying && playerState.isBuffering
+
+    Column(
+        modifier = containerModifier.padding(
+            horizontal = if (compact) 4.dp else if (isSidebar) 18.dp else 28.dp,
+            vertical = if (compact) 6.dp else if (isSidebar) 12.dp else 20.dp
+        ),
+        verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else if (isSidebar) 14.dp else 20.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().widthIn(max = 760.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(if (isSidebar || compact) 48.dp else 60.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(IvidsColorTokens.RecessedTrough),
+                contentAlignment = Alignment.Center
+            ) {
+                IvidsArtworkImage(
+                    artworkUrl = activeTrack?.coverUrl,
+                    contentDescription = activeTrack?.title ?: strings["lyrics"],
+                    loaderSize = 22.dp,
+                    fallbackIcon = Icons.Rounded.MusicNote,
+                    fallbackIconSize = 24.dp,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (!compact) {
+                    Text(
+                        text = strings["lyrics"].uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = IvidsColorTokens.PrimaryCyan
+                    )
+                }
+                Text(
+                    text = activeTrack?.title ?: strings["lyrics"],
+                    style = if (isSidebar) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+                    color = IvidsColorTokens.ChalkInk,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!activeTrack?.artist.isNullOrBlank()) {
+                    Text(
+                        text = activeTrack?.artist.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = IvidsColorTokens.SlateMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            if (activeTrack != null) {
+                IvidsPlayCircleButton(
+                    isPlaying = isPlayingNow,
+                    isBuffering = isBufferingNow,
+                    onClick = {
+                        if (isActivelyPlaying) playerViewModel.togglePlayPause()
+                        else playerViewModel.playPreservingQueue(activeTrack)
+                    },
+                    contentDescription = if (isPlayingNow) strings["pause"] else strings["play"],
+                    size = if (isSidebar) 40.dp else 46.dp,
+                    iconSize = if (isSidebar) 20.dp else 24.dp
+                )
+            }
+
+            if (!isSidebar && onCollapseExpanded != null) {
+                IvidsIconButton(onClick = onCollapseExpanded, size = 38.dp) {
+                    IvidsExpandChevronsIcon(
+                        expanded = true,
+                        tint = IvidsColorTokens.ChalkInk,
+                        contentDescription = strings["collapse"],
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+
+        if (state.failed) {
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(strings["lyrics_error"], color = IvidsColorTokens.ChalkInk)
+                TextButton(onClick = onRetry) { Text(strings["retry"]) }
+            }
+            return@Column
+        }
+        when (val state = lyricsState) {
+            AsyncFieldState.Loading -> Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                IvidsLoadingIndicator(
+                    style = IvidsLoaderStyle.Spinner(size = 28.dp),
+                    layout = IvidsLoaderLayout.CENTERED_BLOCK,
+                    label = strings["lyrics_loading"]
+                )
+            }
+
+            AsyncFieldState.Empty -> Box(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = strings["lyrics_unavailable"],
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = IvidsColorTokens.SlateMuted
+                )
+            }
+
+            is AsyncFieldState.Ready -> {
+                val lyrics = state.value
+                when {
+                    lyrics.isInstrumental -> Box(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = strings["lyrics_instrumental"],
+                            style = MaterialTheme.typography.titleMedium,
+                            color = IvidsColorTokens.SlateMuted
+                        )
+                    }
+
+                    lyrics.syncedLines.isNotEmpty() -> {
+                        val listState = rememberLazyListState()
+                        val activeIndex by remember(lyrics, activeTrack?.id, playerViewModel) {
+                            playerViewModel.uiState.map { state ->
+                                if (state.currentTrack?.id != activeTrack?.id) -1
+                                else lyrics.syncedLines.indexOfLast { it.timeMs <= state.positionMs }
+                            }.distinctUntilChanged()
+                        }.collectAsState(initial = -1)
+                        var following by remember { mutableStateOf(true) }
+                        val dragging by listState.interactionSource.collectIsDraggedAsState()
+                        LaunchedEffect(dragging) {
+                            if (dragging) following = false
+                        }
+                        LaunchedEffect(activeIndex, following) {
+                            if (following && activeIndex >= 0) {
+                                listState.animateScrollToItem((activeIndex - 2).coerceAtLeast(0))
+                            }
+                        }
+                        if (!following && activeIndex >= 0) {
+                            TextButton(onClick = { following = true }) { Text(strings["lyrics_follow"]) }
+                        }
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxWidth().weight(1f),
+                            contentPadding = PaddingValues(vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(if (isSidebar) 10.dp else 14.dp)
+                        ) {
+                            itemsIndexed(lyrics.syncedLines, key = { idx, line -> "${idx}_${line.timeMs}" }) { idx, line ->
+                                val isCurrent = idx == activeIndex
+                                val textColor by animateColorAsState(
+                                    targetValue = if (isCurrent) IvidsColorTokens.ChalkInk else IvidsColorTokens.SlateMuted,
+                                    animationSpec = tween(180),
+                                    label = "LyricsLineColor"
+                                )
+                                Text(
+                                    text = line.text,
+                                    style = if (isSidebar) {
+                                        MaterialTheme.typography.bodyLarge.copy(
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    } else {
+                                        MaterialTheme.typography.headlineSmall.copy(
+                                            fontSize = if (isCurrent) 24.sp else 20.sp,
+                                            lineHeight = 32.sp,
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    color = textColor,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .then(
+                                            if (isActivelyPlaying) {
+                                                Modifier
+                                                    .pointerHoverIcon(PointerIcon.Hand)
+                                                    .clickable {
+                                                        following = true
+                                                        playerViewModel.seekTo(line.timeMs)
+                                                    }
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    else -> Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = lyrics.plainText,
+                            style = if (isSidebar) {
+                                MaterialTheme.typography.bodyLarge.copy(lineHeight = 26.sp)
+                            } else {
+                                MaterialTheme.typography.titleLarge.copy(
+                                    fontSize = 21.sp,
+                                    lineHeight = 32.sp,
+                                    fontWeight = FontWeight.Normal
+                                )
+                            },
+                            color = IvidsColorTokens.ChalkInk
+                        )
+                    }
                 }
             }
         }

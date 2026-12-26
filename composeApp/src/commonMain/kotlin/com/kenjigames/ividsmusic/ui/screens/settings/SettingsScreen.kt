@@ -80,6 +80,8 @@ fun SettingsScreen(
         )
     }
 
+    fun description(key: String) = if (metrics.isCompactMobile) null else strings[key]
+
     val rowHPad = 24.dp
     val (updateStatusText, updateStatusColor) = when (val upd = state.updateState) {
         is AppUpdateState.Idle -> "${strings["version"]} ${state.appVersion}" to IvidsColorTokens.SlateMuted
@@ -144,11 +146,11 @@ fun SettingsScreen(
             key = "row_autoplay",
             icon = Icons.Rounded.AutoAwesome,
             title = strings["autoplay_radio"],
-            subtitle = strings["autoplay_radio_desc"],
+            subtitle = description("autoplay_radio_desc"),
             checked = state.autoplayEnabled,
             onCheckedChange = viewModel::setAutoplayEnabled
         ),
-        *(if (state.isDesktop) {
+        *(if (state.isDesktop && !metrics.isCompactMobile) {
             arrayOf(
                 SettingsItemSpec.Toggle(
                     key = "row_tray_close",
@@ -222,14 +224,14 @@ fun SettingsScreen(
             key = "row_export_backup",
             icon = Icons.Rounded.Backup,
             title = strings["export_backup"],
-            subtitle = strings["export_backup_desc"],
+            subtitle = description("export_backup_desc"),
             onClick = viewModel::exportLibraryBackup
         ),
         SettingsItemSpec.Action(
             key = "row_import_backup",
             icon = Icons.Rounded.Restore,
             title = strings["import_backup"],
-            subtitle = strings["import_backup_desc"],
+            subtitle = description("import_backup_desc"),
             onClick = viewModel::importLibraryBackup
         ),
         SettingsItemSpec.Action(
@@ -244,7 +246,7 @@ fun SettingsScreen(
             key = "row_clear_discovery_cache",
             icon = Icons.Rounded.DeleteSweep,
             title = strings["clear_discovery_cache"],
-            subtitle = strings["clear_discovery_cache_desc"],
+            subtitle = description("clear_discovery_cache_desc"),
             isDestructive = true,
             onClick = { viewModel.requestConfirmation(SettingsConfirmationAction.ClearDiscoveryCache) }
         ),
@@ -295,12 +297,14 @@ fun SettingsScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(if (metrics.useDesktopPointerStyle) 4.dp else 0.dp)
         ) {
-            Text(
-                text = strings["settings"],
-                style = MaterialTheme.typography.headlineMedium,
-                color = IvidsColorTokens.ChalkInk,
-                modifier = Modifier.padding(horizontal = rowHPad, vertical = 8.dp)
-            )
+            if (!metrics.hasMobileTopHeader) {
+                Text(
+                    text = strings["settings"],
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = IvidsColorTokens.ChalkInk,
+                    modifier = Modifier.padding(horizontal = rowHPad, vertical = 8.dp)
+                )
+            }
 
             settingsItems.forEach { spec ->
                 key(spec.key) {
