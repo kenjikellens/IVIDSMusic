@@ -118,6 +118,22 @@ class UpdateCheckerLogicTest {
         assertEquals("v0.3.1", releaseUpgrade.version)
     }
 
+    @Test
+    fun developerModeComparesApkVersionEvenWhenCommitIsDelayed() {
+        val commit = parseMainBinaryCommitJson(
+            kotlinx.serialization.json.Json.parseToJsonElement(
+                """[{"sha":"abcdef1234567890","commit":{"committer":{"date":"2026-12-01T14:20:00Z"},"message":"Build APK\n\nAPK-Version-Code: 36"}}]"""
+            ) as kotlinx.serialization.json.JsonArray
+        )!!
+        assertEquals("Build APK", commit.message)
+        fun check(installed: Int) = resolveUpdateDecision(
+            UpdateMode.DEVELOPER, "0.3.1", commit.commitEpochMs - 600_000L, null, commit,
+            "https://raw.githubusercontent.com/kenjikellens/IVIDSMusic/main/IVIDSMusic.apk", installed
+        )
+        assertEquals(AppUpdateState.UpToDate, check(36))
+        assertTrue(check(35) is AppUpdateState.Available)
+    }
+
     /** Verifies update URL validator rejects cleartext HTTP, userinfo, and untrusted non-GitHub hosts. */
     @Test
     fun trustedUpdateUrlValidatorRequiresHttpsGitHubHosts() {

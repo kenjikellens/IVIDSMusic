@@ -29,7 +29,8 @@ internal data class MainBinaryCommitInfo(
     val fullSha: String,
     val shortSha: String,
     val commitEpochMs: Long,
-    val message: String
+    val message: String,
+    val apkVersionCode: Int? = null
 )
 
 /**
@@ -120,13 +121,18 @@ internal fun resolveUpdateDecision(
     buildEpochMs: Long,
     latestRelease: LatestReleaseInfo?,
     mainBinaryCommit: MainBinaryCommitInfo?,
-    mainRawDownloadUrl: String
+    mainRawDownloadUrl: String,
+    installedApkVersionCode: Int? = null
 ): AppUpdateState {
     if (updateMode == UpdateMode.DEVELOPER && mainBinaryCommit != null) {
         val newerThanLatestRelease = latestRelease == null ||
             mainBinaryCommit.commitEpochMs > latestRelease.publishedEpochMs
-        val newerThanInstalledBuild = buildEpochMs == Long.MIN_VALUE ||
-            (buildEpochMs != Long.MAX_VALUE && mainBinaryCommit.commitEpochMs > buildEpochMs + DEV_BUILD_GRACE_MS)
+        val newerThanInstalledBuild = if (installedApkVersionCode != null && mainBinaryCommit.apkVersionCode != null) {
+            mainBinaryCommit.apkVersionCode > installedApkVersionCode
+        } else {
+            buildEpochMs == Long.MIN_VALUE ||
+                (buildEpochMs != Long.MAX_VALUE && mainBinaryCommit.commitEpochMs > buildEpochMs + DEV_BUILD_GRACE_MS)
+        }
         if (newerThanLatestRelease && newerThanInstalledBuild) {
             return AppUpdateState.Available(
                 version = "main (${mainBinaryCommit.shortSha})",
@@ -165,16 +171,16 @@ internal fun parseMainBinaryCommitJson(jsonArray: JsonArray): MainBinaryCommitIn
     val dateStr = commitObj["committer"]?.jsonObject?.get("date")?.jsonPrimitive?.content
         ?: commitObj["author"]?.jsonObject?.get("date")?.jsonPrimitive?.content
     val epochMs = parseIsoUtcEpochMs(dateStr) ?: return null
-    val message = commitObj["message"]?.jsonPrimitive?.content
-        ?.lineSequence()
-        ?.firstOrNull()
-        ?.trim()
-        .orEmpty()
+    val message = commitObj["message"]?.jsonPrimitive?.content.orEmpty()
+    val apkVersionCode = message.lineSequence()
+        .firstOrNull { it.startsWith("APK-Version-Code:") }
+        ?.substringAfter(':')?.trim()?.toIntOrNull()?.takeIf { it > 0 }
     return MainBinaryCommitInfo(
         fullSha = fullSha,
         shortSha = fullSha.take(7),
         commitEpochMs = epochMs,
-        message = message
+        message = message.lineSequence().firstOrNull()?.trim().orEmpty(),
+        apkVersionCode = apkVersionCode
     )
 }
 

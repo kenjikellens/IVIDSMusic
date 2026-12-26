@@ -203,6 +203,7 @@ actual class AppUpdateChecker(
                     buildEpochMs = platformBridge.buildEpochMs,
                     latestRelease = latestRelease,
                     mainBinaryCommit = mainCommit,
+                    installedApkVersionCode = BuildConfig.VERSION_CODE,
                     mainRawDownloadUrl = GITHUB_MAIN_RAW_APK_URL
                 )
             } catch (cancel: CancellationException) {
